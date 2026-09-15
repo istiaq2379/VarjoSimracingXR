@@ -1,0 +1,1 @@
+Copyright (c) 2019-2024 The Khronos Group Inc. https://github.com/KhronosGroup/OpenXR-SDK/blob/main/.reuse/dep5

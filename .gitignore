@@ -1,0 +1,13 @@
+# CMake / MSVC build output
+build/
+out/
+*.user
+*.suo
+*.sdf
+*.opensdf
+*.VC.db
+*.VC.opendb
+.vs/
+
+# Runtime-generated calibration
+rig_calibration.txt
