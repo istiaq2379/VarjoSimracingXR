@@ -42,20 +42,10 @@ set_target_properties(OpenXRLoader PROPERTIES
 )
 add_library(OpenXRLoader::OpenXRLoader ALIAS OpenXRLoader)
 
-# Add library: GLEW
-add_library(GLEW STATIC  IMPORTED GLOBAL)
-set_target_properties(GLEW PROPERTIES
-    INTERFACE_INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/vendor/Glew/include"
-    IMPORTED_LOCATION_DEBUG "${CMAKE_CURRENT_SOURCE_DIR}/vendor/Glew/lib/${_arch}/Debug/libglew32d.lib"
-    IMPORTED_LOCATION_RELEASE "${CMAKE_CURRENT_SOURCE_DIR}/vendor/Glew/lib/${_arch}/Release/libglew32.lib"
-    IMPORTED_LOCATION_RELWITHDEBINFO "${CMAKE_CURRENT_SOURCE_DIR}/vendor/Glew/lib/${_arch}/RelWithDebInfo/libglew32.lib"
-    INTERFACE_COMPILE_DEFINITIONS "GLEW_STATIC"
-)
-add_library(Glew::Glew ALIAS GLEW)
-
 # Add library: GLM
 add_library(GLM INTERFACE)
 target_include_directories(GLM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/vendor/GLM/include)
 add_library(GLM::GLM ALIAS GLM)
 
-target_link_libraries(${_target} OpenXR OpenXRLoader d3d12 GLEW GLM "pathcch.lib" "shlwapi.lib" windowscodecs)
+# d3d11, dxgi and d3dcompiler are linked with #pragma comment(lib, ...) in main.cpp.
+target_link_libraries(${_target} OpenXR OpenXRLoader GLM "pathcch.lib" "shlwapi.lib" windowscodecs)

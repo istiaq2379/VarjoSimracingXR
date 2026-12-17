@@ -3,33 +3,16 @@
 #include <unordered_map>
 #include <unordered_set>
 #include <iostream>
-#include <limits>
 #include <string>
 #include <sstream>
 #include <chrono>
 #include <cstdio>
-#include <cinttypes>
-#include "OpenGLRenderer.hpp"
+#include <cmath>
 #include "D3D11Renderer.hpp"
-#include "D3D12Renderer.hpp"
 #include "Window.h"
 #include "SpatialEntityHelpers.hpp"
 #include "RigCalibration.hpp"
 #include "HandGestures.hpp"
-
-#include <glm/glm.hpp>
-#include <glm/gtc/quaternion.hpp>
-
-#ifdef USE_EXPERIMENTAL_API
-#include <include_experimental/varjo_openxr_experimental.h>
-#include <include_experimental/ext_view_configuration_views_change.h>
-#endif
-
-#ifdef USE_EYE_TRACKING_ANALYTICS_API_PREVIEW
-// The XR_VARJO_eye_tracking_analytics API is in preview. For instructions on how to enable it,
-// see https://developer.varjo.com/docs/openxr/eye-tracking
-#include "varjo_eye_tracking_analytics.h"
-#endif
 
 #pragma comment(lib, "d3dcompiler.lib")
 #pragma comment(lib, "d3d11.lib")
@@ -57,13 +40,7 @@ struct SwapChain {
     uint32_t height;
 };
 
-enum class GraphicsAPI {
-    D3D11,
-    OpenGL,
-    D3D12,
-};
-
-enum Key { NOOP, Quit, ViewOffset, Passthrough, EyeTrackingAnalytics, CreateSpatialAnchor, DeleteSpatialAnchors };
+enum Key { NOOP, Quit, ViewOffset, Passthrough, CreateSpatialAnchor, DeleteSpatialAnchors };
 
 Key gotKey(char* rawChar = nullptr)
 {
@@ -81,8 +58,6 @@ Key gotKey(char* rawChar = nullptr)
                 return ViewOffset;
             } else if (tolower(input.Event.KeyEvent.uChar.AsciiChar) == 'p') {
                 return Passthrough;
-            } else if (tolower(input.Event.KeyEvent.uChar.AsciiChar) == 'e') {
-                return EyeTrackingAnalytics;
             } else if (tolower(input.Event.KeyEvent.uChar.AsciiChar) == 'a') {
                 return CreateSpatialAnchor;
             } else if (tolower(input.Event.KeyEvent.uChar.AsciiChar) == 'd') {
@@ -102,20 +77,6 @@ bool shouldLogControllersNow()
         return true;
     }
     return false;
-}
-
-void actionStateChanged(
-    std::unordered_map<XrAction, std::unordered_map<XrPath, bool>>& changedMap, XrAction action, XrPath subactionPath, XrBool32 changedSinceLastSync)
-{
-    changedMap[action][subactionPath] |= (changedSinceLastSync == XR_TRUE);
-}
-
-bool didActionStateChange(std::unordered_map<XrAction, std::unordered_map<XrPath, bool>>& changedMap, XrAction action, XrPath subactionPath)
-{
-    bool& didChange = changedMap[action][subactionPath];
-    const bool result = didChange;
-    didChange = false;
-    return result;
 }
 
 #pragma region State Management
@@ -170,56 +131,6 @@ std::string pathToString(XrInstance instance, XrPath path)
     uint32_t profileNameLength = 0;
     xrPathToString(instance, path, static_cast<uint32_t>(std::size(profileName)), &profileNameLength, profileName.data());
     return profileName.data();
-}
-
-XrPosef getCubeXrPose(float x, float y, float z, float angle)
-{
-    XrPosef pose;
-    pose.position.x = x;
-    pose.position.y = y;
-    pose.position.z = z;
-    const glm::quat orientation = glm::quat(glm::vec3(0, angle, 0));
-    pose.orientation.x = orientation.x;
-    pose.orientation.y = orientation.y;
-    pose.orientation.z = orientation.z;
-    pose.orientation.w = orientation.w;
-    return pose;
-}
-
-void cubeRayInLocalDirection(
-    std::vector<Cube>& outCubes, glm::vec3 localDir, XrPosef origin, int numCubes = 10, float scale = 0.02f, float alpha = 1.f, bool includeOrigin = false)
-{
-    const glm::quat rot{origin.orientation.w, origin.orientation.x, origin.orientation.y, origin.orientation.z};
-    const glm::vec3 pos = rot * localDir;
-
-    for (int i = 0; i < numCubes; ++i) {
-        if (i != 0 || !includeOrigin) {
-            origin.position.x += pos.x;
-            origin.position.y += pos.y;
-            origin.position.z += pos.z;
-        }
-
-        outCubes.emplace_back(origin, scale, alpha, false);
-    }
-}
-
-void cubeCoordinateAxis(std::vector<Cube>& outCubes, XrPosef origin, float scale = 0.02f, float alpha = 1.f)
-{
-    const int numCubes = 4;
-    const float dist = 0.01f;
-    cubeRayInLocalDirection(outCubes, {dist, 0.f, 0.f}, origin, numCubes, scale, alpha);
-    cubeRayInLocalDirection(outCubes, {0.f, dist, 0.f}, origin, numCubes, scale, alpha);
-    cubeRayInLocalDirection(outCubes, {0.f, 0.f, dist}, origin, numCubes, scale, alpha);
-}
-
-// Helper function to destroy swapchains
-void destroySwapchains(const std::vector<SwapChain>& swapchains)
-{
-    for (const auto& swapchain : swapchains) {
-        if (swapchain.handle != XR_NULL_HANDLE) {
-            xrDestroySwapchain(swapchain.handle);
-        }
-    }
 }
 
 // Helper function to create swapchains for current view configuration
@@ -290,10 +201,6 @@ bool createSwapchainsForViews(XrSession session, const std::vector<XrViewConfigu
 
 int main(int argc, char** argv)
 {
-    const bool useDx12 = hasArgument(argc, argv, "--use-dx12");
-    const bool useOpengl = hasArgument(argc, argv, "--use-opengl");
-    const bool staticScene = hasArgument(argc, argv, "--static-scene");
-    const bool mrDisabled = hasArgument(argc, argv, "--use-vr");
     const bool useDepthTest = hasArgument(argc, argv, "--use-depth-test");
     const bool useDepthTestRange = hasArgument(argc, argv, "--use-depth-test-range");
     const bool useEnvironmentDepthEstimation = hasArgument(argc, argv, "--use-environment-depth-estimation");
@@ -320,39 +227,14 @@ int main(int argc, char** argv)
         std::cout << "    " << ext.extensionName << ", " << ext.extensionVersion << std::endl;
     }
 
-    if (useOpengl && useDx12) {
-        printf("Please select only one renderer\n");
-        exit(-1);
-    }
-
-    const GraphicsAPI graphicsAPI = useOpengl ? GraphicsAPI::OpenGL : useDx12 ? GraphicsAPI::D3D12 : GraphicsAPI::D3D11;
-
     //  xrCreateInstance
     std::vector<const char*> requiredExtensions;
 
-    if (graphicsAPI == GraphicsAPI::D3D11) {
-        if (hasExtension(extensions, XR_KHR_D3D11_ENABLE_EXTENSION_NAME)) {
-            requiredExtensions.push_back(XR_KHR_D3D11_ENABLE_EXTENSION_NAME);
-        } else {
-            printf(XR_KHR_D3D11_ENABLE_EXTENSION_NAME " extension not available\n");
-            exit(-1);
-        }
-    } else if (graphicsAPI == GraphicsAPI::OpenGL) {
-        if (hasExtension(extensions, XR_KHR_OPENGL_ENABLE_EXTENSION_NAME)) {
-            requiredExtensions.push_back(XR_KHR_OPENGL_ENABLE_EXTENSION_NAME);
-        } else {
-            printf(XR_KHR_OPENGL_ENABLE_EXTENSION_NAME " extension not available\n");
-            exit(-1);
-        }
-    } else if (graphicsAPI == GraphicsAPI::D3D12) {
-        if (hasExtension(extensions, XR_KHR_D3D12_ENABLE_EXTENSION_NAME)) {
-            requiredExtensions.push_back(XR_KHR_D3D12_ENABLE_EXTENSION_NAME);
-        } else {
-            printf(XR_KHR_D3D12_ENABLE_EXTENSION_NAME " extension not available\n");
-            exit(-1);
-        }
+    // D3D11 is the only renderer.
+    if (hasExtension(extensions, XR_KHR_D3D11_ENABLE_EXTENSION_NAME)) {
+        requiredExtensions.push_back(XR_KHR_D3D11_ENABLE_EXTENSION_NAME);
     } else {
-        printf("Unsupported graphics API selected\n");
+        printf(XR_KHR_D3D11_ENABLE_EXTENSION_NAME " extension not available\n");
         exit(-1);
     }
 
@@ -366,12 +248,6 @@ int main(int argc, char** argv)
 
     if (useSpatialEntityMarkers) {
         requiredExtensions.push_back(XR_EXT_SPATIAL_MARKER_TRACKING_EXTENSION_NAME);
-    }
-
-    bool palmPoseExtensionsEnabled = false;
-    if (hasExtension(extensions, XR_EXT_PALM_POSE_EXTENSION_NAME)) {
-        requiredExtensions.push_back(XR_EXT_PALM_POSE_EXTENSION_NAME);
-        palmPoseExtensionsEnabled = true;
     }
 
     if (hasExtension(extensions, XR_VARJO_QUAD_VIEWS_EXTENSION_NAME)) {
@@ -447,10 +323,7 @@ int main(int argc, char** argv)
 
     bool environmentDepthEstimationEnabled = false;
     if (useEnvironmentDepthEstimation) {
-        if (mrDisabled) {
-            printf("Please enable mr to use environment depth estimation\n");
-            abort();
-        } else if (!depthExtEnabled) {
+        if (!depthExtEnabled) {
             printf("Cannot enable environment depth estimation - " XR_KHR_COMPOSITION_LAYER_DEPTH_EXTENSION_NAME " extension not supported\n");
             abort();
         } else if (!hasExtension(extensions, XR_VARJO_ENVIRONMENT_DEPTH_ESTIMATION_EXTENSION_NAME)) {
@@ -473,53 +346,10 @@ int main(int argc, char** argv)
         }
     }
 
-    bool viveTrackersEnabled = false;
-    if (hasExtension(extensions, XR_HTCX_VIVE_TRACKER_INTERACTION_EXTENSION_NAME)) {
-        viveTrackersEnabled = true;
-        requiredExtensions.push_back(XR_HTCX_VIVE_TRACKER_INTERACTION_EXTENSION_NAME);
-    }
-
     bool viewOffsetAvailable = false;
     if (hasExtension(extensions, XR_VARJO_VIEW_OFFSET_EXTENSION_NAME)) {
         viewOffsetAvailable = true;
         requiredExtensions.push_back(XR_VARJO_VIEW_OFFSET_EXTENSION_NAME);
-    }
-
-    bool userPresenceEnabled = false;
-    if (hasExtension(extensions, XR_EXT_USER_PRESENCE_EXTENSION_NAME)) {
-        userPresenceEnabled = true;
-        requiredExtensions.push_back(XR_EXT_USER_PRESENCE_EXTENSION_NAME);
-    }
-
-    bool varjoControllerInteractionEnabled = false;
-    bool eyeFoveationEnabled = false;
-    bool eyeTrackingAnalyticsEnabled = false;
-
-#ifdef USE_EXPERIMENTAL_API
-    if (hasExtension(extensions, XR_EXT_EYE_FOVEATION_EXTENSION_NAME)) {
-        eyeFoveationEnabled = true;
-        requiredExtensions.push_back(XR_EXT_EYE_FOVEATION_EXTENSION_NAME);
-    }
-#endif
-
-#ifdef USE_EYE_TRACKING_ANALYTICS_API_PREVIEW
-    if (hasExtension(extensions, XR_VARJO_EYE_TRACKING_ANALYTICS_EXTENSION_NAME)) {
-        eyeTrackingAnalyticsEnabled = true;
-        requiredExtensions.push_back(XR_VARJO_EYE_TRACKING_ANALYTICS_EXTENSION_NAME);
-    }
-#endif
-
-#ifdef USE_EXPERIMENTAL_API
-    bool dynamicViewsEnabled = false;
-    if (hasExtension(extensions, XR_EXT_VIEW_CONFIGURATION_VIEWS_CHANGE_EXTENSION_NAME)) {
-        dynamicViewsEnabled = true;
-        requiredExtensions.push_back(XR_EXT_VIEW_CONFIGURATION_VIEWS_CHANGE_EXTENSION_NAME);
-    }
-#endif
-
-    if (hasExtension(extensions, XR_VARJO_XR4_CONTROLLER_INTERACTION_EXTENSION_NAME)) {
-        varjoControllerInteractionEnabled = true;
-        requiredExtensions.push_back(XR_VARJO_XR4_CONTROLLER_INTERACTION_EXTENSION_NAME);
     }
 
     XrInstanceCreateInfo createInfo{XR_TYPE_INSTANCE_CREATE_INFO};
@@ -538,12 +368,6 @@ int main(int argc, char** argv)
         SetConsoleTitle(title.c_str());
     }
 
-    PFN_xrEnumerateViveTrackerPathsHTCX xrEnumerateViveTrackerPathsHTCX = nullptr;
-    std::vector<XrViveTrackerPathsHTCX> activeTrackers;
-    if (viveTrackersEnabled) {
-        LOAD_XR_FUNCTION(instance, xrEnumerateViveTrackerPathsHTCX);
-    }
-
     // ACTION SETUP
     XrActionSetCreateInfo actionSetInfo{XR_TYPE_ACTION_SET_CREATE_INFO};
     strcpy_s(actionSetInfo.actionSetName, "gameplay");
@@ -555,385 +379,6 @@ int main(int argc, char** argv)
     XrPath leftSubactionPath, rightSubactionPath;
     XRCHECK(xrStringToPath(instance, "/user/hand/left", &leftSubactionPath));
     XRCHECK(xrStringToPath(instance, "/user/hand/right", &rightSubactionPath));
-    std::array<XrPath, 2> handSubactionPaths{leftSubactionPath, rightSubactionPath};
-
-    // Create an input action for gripping objects with the left and right hands.
-    XrActionCreateInfo actionInfo{XR_TYPE_ACTION_CREATE_INFO};
-
-    // action_type_vector1f
-    actionInfo.actionType = XR_ACTION_TYPE_FLOAT_INPUT;
-    strcpy_s(actionInfo.actionName, "grip_object");
-    strcpy_s(actionInfo.localizedActionName, "Grip Object");
-    actionInfo.countSubactionPaths = static_cast<uint32_t>(handSubactionPaths.size());
-    actionInfo.subactionPaths = handSubactionPaths.data();
-    XrAction gripAction;
-    XRCHECK(xrCreateAction(gameplayActionSet, &actionInfo, &gripAction));
-
-    strcpy_s(actionInfo.actionName, "trigger_value");
-    strcpy_s(actionInfo.localizedActionName, "trigger_value");
-    XrAction triggerValueAction;
-    XRCHECK(xrCreateAction(gameplayActionSet, &actionInfo, &triggerValueAction));
-
-    strcpy_s(actionInfo.actionName, "joystick_x");
-    strcpy_s(actionInfo.localizedActionName, "joystick_x");
-    XrAction thumbstickXAction;
-    XRCHECK(xrCreateAction(gameplayActionSet, &actionInfo, &thumbstickXAction));
-
-    strcpy_s(actionInfo.actionName, "joystick_y");
-    strcpy_s(actionInfo.localizedActionName, "joystick_y");
-    XrAction thumbstickYAction;
-    XRCHECK(xrCreateAction(gameplayActionSet, &actionInfo, &thumbstickYAction));
-
-    // action_type_vector2f
-    actionInfo.actionType = XR_ACTION_TYPE_VECTOR2F_INPUT;
-    strcpy_s(actionInfo.actionName, "joystick");
-    strcpy_s(actionInfo.localizedActionName, "joystick");
-    actionInfo.countSubactionPaths = static_cast<uint32_t>(handSubactionPaths.size());
-    actionInfo.subactionPaths = handSubactionPaths.data();
-    XrAction thumbstickAction;
-    XRCHECK(xrCreateAction(gameplayActionSet, &actionInfo, &thumbstickAction));
-
-    // action_type_boolean
-    actionInfo.actionType = XR_ACTION_TYPE_BOOLEAN_INPUT;
-    strcpy_s(actionInfo.actionName, "select");
-    strcpy_s(actionInfo.localizedActionName, "Select");
-    actionInfo.countSubactionPaths = static_cast<uint32_t>(handSubactionPaths.size());
-    actionInfo.subactionPaths = handSubactionPaths.data();
-    XrAction aAction;
-    XRCHECK(xrCreateAction(gameplayActionSet, &actionInfo, &aAction));
-
-    strcpy_s(actionInfo.actionName, "deselect");
-    strcpy_s(actionInfo.localizedActionName, "Deselect");
-    actionInfo.countSubactionPaths = static_cast<uint32_t>(handSubactionPaths.size());
-    actionInfo.subactionPaths = handSubactionPaths.data();
-    XrAction bAction;
-    XRCHECK(xrCreateAction(gameplayActionSet, &actionInfo, &bAction));
-
-    strcpy_s(actionInfo.actionName, "track_touch");
-    strcpy_s(actionInfo.localizedActionName, "track_touch");
-    actionInfo.countSubactionPaths = static_cast<uint32_t>(handSubactionPaths.size());
-    actionInfo.subactionPaths = handSubactionPaths.data();
-    XrAction trackTouchAction;
-    XRCHECK(xrCreateAction(gameplayActionSet, &actionInfo, &trackTouchAction));
-
-    strcpy_s(actionInfo.actionName, "track_click");
-    strcpy_s(actionInfo.localizedActionName, "track_click");
-    actionInfo.countSubactionPaths = static_cast<uint32_t>(handSubactionPaths.size());
-    actionInfo.subactionPaths = handSubactionPaths.data();
-    XrAction trackClickAction;
-    XRCHECK(xrCreateAction(gameplayActionSet, &actionInfo, &trackClickAction));
-
-    strcpy_s(actionInfo.actionName, "trigger");
-    strcpy_s(actionInfo.localizedActionName, "trigger");
-    XrAction triggerAction;
-    XRCHECK(xrCreateAction(gameplayActionSet, &actionInfo, &triggerAction));
-
-    // action_type_pose
-    actionInfo.actionType = XR_ACTION_TYPE_POSE_INPUT;
-    actionInfo.countSubactionPaths = static_cast<uint32_t>(handSubactionPaths.size());
-    actionInfo.subactionPaths = handSubactionPaths.data();
-    XrAction gripPoseAction, palmPoseAction, aimPoseAction;
-
-    strcpy_s(actionInfo.actionName, "grip_pose");
-    strcpy_s(actionInfo.localizedActionName, "grip_pose");
-    XRCHECK(xrCreateAction(gameplayActionSet, &actionInfo, &gripPoseAction));
-
-    strcpy_s(actionInfo.actionName, "palm_pose_ext");
-    strcpy_s(actionInfo.localizedActionName, "palm_pose_ext");
-    XRCHECK(xrCreateAction(gameplayActionSet, &actionInfo, &palmPoseAction));
-
-    strcpy_s(actionInfo.actionName, "aim_pose");
-    strcpy_s(actionInfo.localizedActionName, "aim_pose");
-    XRCHECK(xrCreateAction(gameplayActionSet, &actionInfo, &aimPoseAction));
-
-    XrPath aButtonClickLeft, aButtonClickRight;
-    XrPath bButtonClickLeft, bButtonClickRight;
-    XrPath gripPoseLeft, gripPoseRight;
-    XrPath gripValueLeft, gripValueRight;
-    XrPath gripForceLeft, gripForceRight;
-    XrPath triggerClickLeft, triggerClickRight;
-    XrPath triggerValueLeft, triggerValueRight;
-    XrPath thumbstickXLeft, thumbstickXRight;
-    XrPath thumbstickYLeft, thumbstickYRight;
-    XrPath thumbstickLeft, thumbstickRight;
-    XRCHECK(xrStringToPath(instance, "/user/hand/left/input/a/click", &aButtonClickLeft));
-    XRCHECK(xrStringToPath(instance, "/user/hand/right/input/a/click", &aButtonClickRight));
-    XRCHECK(xrStringToPath(instance, "/user/hand/left/input/b/click", &bButtonClickLeft));
-    XRCHECK(xrStringToPath(instance, "/user/hand/right/input/b/click", &bButtonClickRight));
-    XRCHECK(xrStringToPath(instance, "/user/hand/left/input/trigger/click", &triggerClickLeft));
-    XRCHECK(xrStringToPath(instance, "/user/hand/right/input/trigger/click", &triggerClickRight));
-    XRCHECK(xrStringToPath(instance, "/user/hand/left/input/trigger/value", &triggerValueLeft));
-    XRCHECK(xrStringToPath(instance, "/user/hand/right/input/trigger/value", &triggerValueRight));
-    XRCHECK(xrStringToPath(instance, "/user/hand/left/input/grip/pose", &gripPoseLeft));
-    XRCHECK(xrStringToPath(instance, "/user/hand/right/input/grip/pose", &gripPoseRight));
-    XRCHECK(xrStringToPath(instance, "/user/hand/left/input/squeeze/value", &gripValueLeft));
-    XRCHECK(xrStringToPath(instance, "/user/hand/right/input/squeeze/value", &gripValueRight));
-    XRCHECK(xrStringToPath(instance, "/user/hand/left/input/squeeze/force", &gripForceLeft));
-    XRCHECK(xrStringToPath(instance, "/user/hand/right/input/squeeze/force", &gripForceRight));
-    XRCHECK(xrStringToPath(instance, "/user/hand/left/input/thumbstick/x", &thumbstickXLeft));
-    XRCHECK(xrStringToPath(instance, "/user/hand/right/input/thumbstick/x", &thumbstickXRight));
-    XRCHECK(xrStringToPath(instance, "/user/hand/left/input/thumbstick/y", &thumbstickYLeft));
-    XRCHECK(xrStringToPath(instance, "/user/hand/right/input/thumbstick/y", &thumbstickYRight));
-    XRCHECK(xrStringToPath(instance, "/user/hand/left/input/thumbstick", &thumbstickLeft));
-    XRCHECK(xrStringToPath(instance, "/user/hand/right/input/thumbstick", &thumbstickRight));
-
-    XrPath gripClickLeft, gripClickRight;
-    XrPath menuClickLeft, menuClickRight;
-    XrPath trackpadClickLeft, trackpadClickRight;
-    XrPath trackpadTouchLeft, trackpadTouchRight;
-    XrPath trackpadXLeft, trackpadXRight;
-    XrPath trackpadYLeft, trackpadYRight;
-    XrPath trackpadLeft, trackpadRight;
-    XRCHECK(xrStringToPath(instance, "/user/hand/left/input/squeeze/click", &gripClickLeft));
-    XRCHECK(xrStringToPath(instance, "/user/hand/right/input/squeeze/click", &gripClickRight));
-    XRCHECK(xrStringToPath(instance, "/user/hand/left/input/menu/click", &menuClickLeft));
-    XRCHECK(xrStringToPath(instance, "/user/hand/right/input/menu/click", &menuClickRight));
-    XRCHECK(xrStringToPath(instance, "/user/hand/left/input/trackpad/click", &trackpadClickLeft));
-    XRCHECK(xrStringToPath(instance, "/user/hand/right/input/trackpad/click", &trackpadClickRight));
-    XRCHECK(xrStringToPath(instance, "/user/hand/left/input/trackpad/touch", &trackpadTouchLeft));
-    XRCHECK(xrStringToPath(instance, "/user/hand/right/input/trackpad/touch", &trackpadTouchRight));
-    XRCHECK(xrStringToPath(instance, "/user/hand/left/input/trackpad/x", &trackpadXLeft));
-    XRCHECK(xrStringToPath(instance, "/user/hand/right/input/trackpad/x", &trackpadXRight));
-    XRCHECK(xrStringToPath(instance, "/user/hand/left/input/trackpad/y", &trackpadYLeft));
-    XRCHECK(xrStringToPath(instance, "/user/hand/right/input/trackpad/y", &trackpadYRight));
-    XRCHECK(xrStringToPath(instance, "/user/hand/left/input/trackpad", &trackpadLeft));
-    XRCHECK(xrStringToPath(instance, "/user/hand/right/input/trackpad", &trackpadRight));
-
-    XrPath selectClickLeft, selectClickRight;
-    XRCHECK(xrStringToPath(instance, "/user/hand/left/input/select/click", &selectClickLeft));
-    XRCHECK(xrStringToPath(instance, "/user/hand/right/input/select/click", &selectClickRight));
-
-    XrPath aimPoseLeft, aimPoseRight;
-    XRCHECK(xrStringToPath(instance, "/user/hand/left/input/aim/pose", &aimPoseLeft));
-    XRCHECK(xrStringToPath(instance, "/user/hand/right/input/aim/pose", &aimPoseRight));
-
-    XrPath palmExtPoseLeft, palmExtPoseRight;
-    XRCHECK(xrStringToPath(instance, "/user/hand/left/input/palm_ext/pose", &palmExtPoseLeft));
-    XRCHECK(xrStringToPath(instance, "/user/hand/right/input/palm_ext/pose", &palmExtPoseRight));
-
-    XrPath varjoControllerInteractionProfilePath;
-    XRCHECK(xrStringToPath(instance, "/interaction_profiles/varjo/xr-4_controller", &varjoControllerInteractionProfilePath));
-
-    XrPath knucklesInteractionProfilePath;
-    XRCHECK(xrStringToPath(instance, "/interaction_profiles/valve/index_controller", &knucklesInteractionProfilePath));
-
-    XrPath viveControllerInteractionProfilePath;
-    XRCHECK(xrStringToPath(instance, "/interaction_profiles/htc/vive_controller", &viveControllerInteractionProfilePath));
-
-    XrPath simpleControllerInteractionProfilePath;
-    XRCHECK(xrStringToPath(instance, "/interaction_profiles/khr/simple_controller", &simpleControllerInteractionProfilePath));
-
-    // clang-format off
-    std::vector<XrActionSuggestedBinding> varjoControllerBindings{{
-        {aAction, aButtonClickLeft},
-        {aAction, aButtonClickRight},
-        {bAction, bButtonClickLeft},
-        {bAction, bButtonClickRight},
-        {gripPoseAction, gripPoseLeft},
-        {gripPoseAction, gripPoseRight},
-        {aimPoseAction, aimPoseLeft},
-        {aimPoseAction, aimPoseRight},
-        {gripAction, gripValueLeft},
-        {gripAction, gripValueRight},
-        {triggerValueAction, triggerValueLeft},
-        {triggerValueAction, triggerValueRight},
-        {thumbstickXAction, thumbstickXLeft},
-        {thumbstickXAction, thumbstickXRight},
-        {thumbstickYAction, thumbstickYLeft},
-        {thumbstickYAction, thumbstickYRight},
-        {thumbstickAction, thumbstickLeft},
-        {thumbstickAction, thumbstickRight}
-    }};
-
-    std::vector<XrActionSuggestedBinding> knucklesBindings{{
-        {aAction, aButtonClickLeft},
-        {aAction, aButtonClickRight},
-        {bAction, bButtonClickLeft},
-        {bAction, bButtonClickRight},
-        {gripPoseAction, gripPoseLeft},
-        {gripPoseAction, gripPoseRight},
-        {aimPoseAction, aimPoseLeft},
-        {aimPoseAction, aimPoseRight},
-        {gripAction, gripValueLeft},
-        {gripAction, gripValueRight},
-        {triggerAction, triggerClickLeft},
-        {triggerAction, triggerClickRight},
-        {triggerValueAction, triggerValueLeft},
-        {triggerValueAction, triggerValueRight},
-        {thumbstickXAction, thumbstickXLeft},
-        {thumbstickXAction, thumbstickXRight},
-        {thumbstickYAction, thumbstickYLeft},
-        {thumbstickYAction, thumbstickYRight},
-        {thumbstickAction, thumbstickLeft},
-        {thumbstickAction, thumbstickRight}
-    }};
-
-    std::vector<XrActionSuggestedBinding> viveControllerBindings{{
-        {aAction, gripClickLeft},
-        {aAction, gripClickRight},
-        {bAction, menuClickLeft},
-        {bAction, menuClickRight},
-        {triggerAction, triggerClickLeft},
-        {triggerAction, triggerClickRight},
-        {trackClickAction, trackpadClickLeft},
-        {trackClickAction, trackpadClickRight},
-        {trackTouchAction, trackpadTouchLeft},
-        {trackTouchAction, trackpadTouchRight},
-        {triggerValueAction, triggerValueLeft},
-        {triggerValueAction, triggerValueRight},
-        {thumbstickXAction, trackpadXLeft},
-        {thumbstickXAction, trackpadXRight},
-        {thumbstickYAction, trackpadYLeft},
-        {thumbstickYAction, trackpadYRight},
-        {gripPoseAction, gripPoseLeft},
-        {gripPoseAction, gripPoseRight},
-        {aimPoseAction, aimPoseLeft},
-        {aimPoseAction, aimPoseRight},
-        {thumbstickAction, trackpadLeft},
-        {thumbstickAction, trackpadRight},
-    }};
-
-    std::vector<XrActionSuggestedBinding> simpleControllerBindings {{
-        {aAction, selectClickLeft},
-        {aAction, selectClickRight},
-        {bAction, menuClickLeft},
-        {bAction, menuClickRight},
-        {gripPoseAction, gripPoseLeft},
-        {gripPoseAction, gripPoseRight},
-        {aimPoseAction, aimPoseLeft},
-        {aimPoseAction, aimPoseRight},
-    }};
-
-    if(palmPoseExtensionsEnabled)
-    {
-        varjoControllerBindings.emplace_back(XrActionSuggestedBinding{palmPoseAction, palmExtPoseLeft});
-        varjoControllerBindings.emplace_back(XrActionSuggestedBinding{palmPoseAction, palmExtPoseRight});
-
-        knucklesBindings.emplace_back(XrActionSuggestedBinding{palmPoseAction, palmExtPoseLeft});
-        knucklesBindings.emplace_back(XrActionSuggestedBinding{palmPoseAction, palmExtPoseRight});
-
-        viveControllerBindings.emplace_back(XrActionSuggestedBinding{palmPoseAction, palmExtPoseLeft});
-        viveControllerBindings.emplace_back(XrActionSuggestedBinding{palmPoseAction, palmExtPoseRight});
-
-        simpleControllerBindings.emplace_back(XrActionSuggestedBinding{palmPoseAction, palmExtPoseLeft});
-        simpleControllerBindings.emplace_back(XrActionSuggestedBinding{palmPoseAction, palmExtPoseRight});
-    }
-
-    // clang-format on
-    XrInteractionProfileSuggestedBinding suggestedBindings{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
-    suggestedBindings.interactionProfile = knucklesInteractionProfilePath;
-    suggestedBindings.suggestedBindings = &knucklesBindings[0];
-    suggestedBindings.countSuggestedBindings = static_cast<uint32_t>(knucklesBindings.size());
-    XrResult res = xrSuggestInteractionProfileBindings(instance, &suggestedBindings);
-
-    suggestedBindings.interactionProfile = viveControllerInteractionProfilePath;
-    suggestedBindings.suggestedBindings = &viveControllerBindings[0];
-    suggestedBindings.countSuggestedBindings = static_cast<uint32_t>(viveControllerBindings.size());
-    res = xrSuggestInteractionProfileBindings(instance, &suggestedBindings);
-
-    suggestedBindings.interactionProfile = simpleControllerInteractionProfilePath;
-    suggestedBindings.suggestedBindings = &simpleControllerBindings[0];
-    suggestedBindings.countSuggestedBindings = static_cast<uint32_t>(simpleControllerBindings.size());
-    res = xrSuggestInteractionProfileBindings(instance, &suggestedBindings);
-
-    if (varjoControllerInteractionEnabled) {
-        suggestedBindings.interactionProfile = varjoControllerInteractionProfilePath;
-        suggestedBindings.suggestedBindings = &varjoControllerBindings[0];
-        suggestedBindings.countSuggestedBindings = static_cast<uint32_t>(varjoControllerBindings.size());
-        res = xrSuggestInteractionProfileBindings(instance, &suggestedBindings);
-    }
-
-#pragma region Vive Tracker
-    struct ViveTrackerAction {
-        std::string rolePath;
-        XrAction triggerClick{XR_NULL_HANDLE};
-        XrAction triggerValue{XR_NULL_HANDLE};
-        XrAction menuClick{XR_NULL_HANDLE};
-        XrAction gripPose{XR_NULL_HANDLE};
-        XrSpace space{XR_NULL_HANDLE};
-    };
-
-    // clang-format off
-    std::vector<ViveTrackerAction> viveTrackerActionSpaces ={
-        {"/user/vive_tracker_htcx/role/handheld_object"},
-        {"/user/vive_tracker_htcx/role/left_foot"},
-        {"/user/vive_tracker_htcx/role/right_foot"},
-        {"/user/vive_tracker_htcx/role/left_shoulder"},
-        {"/user/vive_tracker_htcx/role/right_shoulder"},
-        {"/user/vive_tracker_htcx/role/left_elbow"},
-        {"/user/vive_tracker_htcx/role/right_elbow"},
-        {"/user/vive_tracker_htcx/role/left_knee"},
-        {"/user/vive_tracker_htcx/role/right_knee"},
-        {"/user/vive_tracker_htcx/role/left_wrist"},
-        {"/user/vive_tracker_htcx/role/right_wrist"},
-        {"/user/vive_tracker_htcx/role/left_ankle"},
-        {"/user/vive_tracker_htcx/role/right_ankle"},
-        {"/user/vive_tracker_htcx/role/waist"},
-        {"/user/vive_tracker_htcx/role/chest"},
-        {"/user/vive_tracker_htcx/role/camera"},
-        {"/user/vive_tracker_htcx/role/keyboard"}
-    };
-    // clang-format on
-
-    if (viveTrackersEnabled) {
-        XrPath viveTrackerInteractionProfilePath{XR_NULL_PATH};
-        XRCHECK(xrStringToPath(instance, "/interaction_profiles/htc/vive_tracker_htcx", &viveTrackerInteractionProfilePath));
-
-        std::vector<XrActionSuggestedBinding> suggestedBindings;
-
-        for (ViveTrackerAction& tracker : viveTrackerActionSpaces) {
-            // tracker.space is initialized later when XrSession was created
-            const std::string roleName = tracker.rolePath.substr(tracker.rolePath.find_last_of('/') + 1);
-            XrPath rolePath{XR_NULL_PATH};
-            XRCHECK(xrStringToPath(instance, tracker.rolePath.c_str(), &rolePath));
-
-            XrActionCreateInfo actionCreateInfo{XR_TYPE_ACTION_CREATE_INFO};
-            actionCreateInfo.subactionPaths = &rolePath;
-            actionCreateInfo.countSubactionPaths = 1;
-
-            strcpy_s(actionCreateInfo.actionName, (roleName + "_tracker_grip_pose").c_str());
-            strcpy_s(actionCreateInfo.localizedActionName, (roleName + " Tracker Grip Pose").c_str());
-            actionCreateInfo.actionType = XR_ACTION_TYPE_POSE_INPUT;
-            XRCHECK(xrCreateAction(gameplayActionSet, &actionCreateInfo, &tracker.gripPose));
-            XrPath gripPosePath{XR_NULL_PATH};
-            XRCHECK(xrStringToPath(instance, (tracker.rolePath + "/input/grip/pose").c_str(), &gripPosePath));
-            suggestedBindings.emplace_back(XrActionSuggestedBinding{tracker.gripPose, gripPosePath});
-
-            strcpy_s(actionCreateInfo.actionName, (roleName + "_tracker_menu_click").c_str());
-            strcpy_s(actionCreateInfo.localizedActionName, (roleName + " Tracker Menu Click").c_str());
-            actionCreateInfo.actionType = XR_ACTION_TYPE_BOOLEAN_INPUT;
-            XRCHECK(xrCreateAction(gameplayActionSet, &actionCreateInfo, &tracker.menuClick));
-            XrPath menuClickPath{XR_NULL_PATH};
-            XRCHECK(xrStringToPath(instance, (tracker.rolePath + "/input/menu/click").c_str(), &menuClickPath));
-            suggestedBindings.emplace_back(XrActionSuggestedBinding{tracker.menuClick, menuClickPath});
-
-            strcpy_s(actionCreateInfo.actionName, (roleName + "_tracker_trigger_click").c_str());
-            strcpy_s(actionCreateInfo.localizedActionName, (roleName + " Tracker Trigger Click").c_str());
-            actionCreateInfo.actionType = XR_ACTION_TYPE_BOOLEAN_INPUT;
-            XRCHECK(xrCreateAction(gameplayActionSet, &actionCreateInfo, &tracker.triggerClick));
-            XrPath triggerClickPath{XR_NULL_PATH};
-            XRCHECK(xrStringToPath(instance, (tracker.rolePath + "/input/trigger/click").c_str(), &triggerClickPath));
-            suggestedBindings.emplace_back(XrActionSuggestedBinding{tracker.triggerClick, triggerClickPath});
-
-            strcpy_s(actionCreateInfo.actionName, (roleName + "_tracker_trigger_value").c_str());
-            strcpy_s(actionCreateInfo.localizedActionName, (roleName + " Tracker Trigger Value").c_str());
-            actionCreateInfo.actionType = XR_ACTION_TYPE_FLOAT_INPUT;
-            XRCHECK(xrCreateAction(gameplayActionSet, &actionCreateInfo, &tracker.triggerValue));
-            XrPath triggerValuePath{XR_NULL_PATH};
-            XRCHECK(xrStringToPath(instance, (tracker.rolePath + "/input/trigger/value").c_str(), &triggerValuePath));
-            suggestedBindings.emplace_back(XrActionSuggestedBinding{tracker.triggerValue, triggerValuePath});
-        }
-
-        XrInteractionProfileSuggestedBinding profileSuggBindings{XR_TYPE_INTERACTION_PROFILE_SUGGESTED_BINDING};
-        profileSuggBindings.interactionProfile = viveTrackerInteractionProfilePath;
-        profileSuggBindings.suggestedBindings = suggestedBindings.data();
-        profileSuggBindings.countSuggestedBindings = static_cast<uint32_t>(suggestedBindings.size());
-
-        const XrResult xrRes = xrSuggestInteractionProfileBindings(instance, &profileSuggBindings);
-        XRCHECK(xrRes);
-    }  //! viveTrackersEnabled
-
-#pragma endregion Vive Tracker
 
     PFN_xrSetViewOffsetVARJO xrSetViewOffsetVARJO = nullptr;
     if (viewOffsetAvailable) {
@@ -975,8 +420,8 @@ int main(int argc, char** argv)
         instance, systemId, viewConfigType, environmentBlendModeCount, &environmentBlendModeCount, environmentBlendModes.data()));
 
     // Default blend mode is ALPHA when a XR3 is plugged in
-    XrEnvironmentBlendMode environmentBlendMode = mrDisabled ? XR_ENVIRONMENT_BLEND_MODE_OPAQUE : environmentBlendModes[0];
-    if (!mrDisabled && std::find(environmentBlendModes.cbegin(), environmentBlendModes.cend(), XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND) != environmentBlendModes.cend()) {
+    XrEnvironmentBlendMode environmentBlendMode = environmentBlendModes[0];
+    if (std::find(environmentBlendModes.cbegin(), environmentBlendModes.cend(), XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND) != environmentBlendModes.cend()) {
         environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND;
     }
     printf("Environment blend mode: %s\n",
@@ -1014,42 +459,7 @@ int main(int argc, char** argv)
         systemProperties.next = &markerTrackingProperties;
     }
 
-    XrSystemUserPresencePropertiesEXT userPresenceProperties{XR_TYPE_SYSTEM_USER_PRESENCE_PROPERTIES_EXT};
-    if (userPresenceEnabled) {
-        userPresenceProperties.next = systemProperties.next;
-        systemProperties.next = &userPresenceProperties;
-    }
-
-#ifdef USE_EXPERIMENTAL_API
-    XrSystemEyeFoveationPropertiesEXT eyeFoveationProperties{XR_TYPE_SYSTEM_EYE_FOVEATION_PROPERTIES_EXT};
-    if (eyeFoveationEnabled) {
-        eyeFoveationProperties.next = systemProperties.next;
-        systemProperties.next = &eyeFoveationProperties;
-    }
-#endif
-
-#ifdef USE_EYE_TRACKING_ANALYTICS_API_PREVIEW
-    XrSystemEyeTrackingAnalyticsPropertiesVARJO eyeTrackingAnalyticsProperties{XR_TYPE_SYSTEM_EYE_TRACKING_ANALYTICS_PROPERTIES_VARJO};
-    if (eyeTrackingAnalyticsEnabled) {
-        eyeTrackingAnalyticsProperties.next = systemProperties.next;
-        systemProperties.next = &eyeTrackingAnalyticsProperties;
-    }
-#endif
-
     XRCHECK(xrGetSystemProperties(instance, systemId, &systemProperties));
-
-#ifdef USE_EXPERIMENTAL_API
-    bool supportsDynamicViews = false;
-    if (dynamicViewsEnabled) {
-        XrSystemViewConfigurationViewsPropertiesEXT dynamicViewsProperties{XR_TYPE_SYSTEM_VIEW_CONFIGURATION_VIEWS_PROPERTIES_EXT};
-        XrSystemProperties systemPropertiesChain{XR_TYPE_SYSTEM_PROPERTIES};
-        systemPropertiesChain.next = &dynamicViewsProperties;
-        XRCHECK(xrGetSystemProperties(instance, systemId, &systemPropertiesChain));
-        supportsDynamicViews = dynamicViewsProperties.supportsDynamicViews == XR_TRUE;
-
-        printf("Dynamic view configuration changes: %s\n", supportsDynamicViews ? "SUPPORTED" : "NOT SUPPORTED");
-    }
-#endif
 
     if (markersEnabled) {
         printf("Marker tracking supported: %s\n", markerTrackingProperties.supportsMarkerTracking ? "Yes" : "No");
@@ -1074,26 +484,9 @@ int main(int argc, char** argv)
     }
 
     std::vector<XrView> views(viewCount, {XR_TYPE_VIEW});
-#ifdef USE_EXPERIMENTAL_API
-    std::vector<XrViewFoveaMappingInfoEXT> viewsFoveation(viewCount, {XR_TYPE_VIEW_FOVEA_MAPPING_INFO_EXT});
-    if (eyeFoveationEnabled && eyeFoveationProperties.supportsEyeFoveation) {
-        for (uint32_t i = 0; i < viewCount; i++) {
-            views[i].next = &viewsFoveation[i];
-        }
-    }
-#endif
 
     std::unique_ptr<IRenderer> renderer;
-    if (graphicsAPI == GraphicsAPI::D3D11) {
-        renderer = std::make_unique<D3D11Renderer>(instance, systemId, markersEnabled, noSrgb);
-    } else if (graphicsAPI == GraphicsAPI::OpenGL) {
-        renderer = std::make_unique<OpenGLRenderer>(instance, systemId, noSrgb);
-    } else if (graphicsAPI == GraphicsAPI::D3D12) {
-        renderer = std::make_unique<D3D12Renderer>(instance, systemId, noSrgb);
-    } else {
-        printf("Unsupported graphics API selected\n");
-        exit(-1);
-    }
+    renderer = std::make_unique<D3D11Renderer>(instance, systemId, markersEnabled, noSrgb);
 
     // xrCreateSession
     XrSession session;
@@ -1116,33 +509,6 @@ int main(int argc, char** argv)
         spatialContext = entityHelper->createSpatialContext(true, useSpatialEntityMarkers);
     }
 
-#ifdef USE_EYE_TRACKING_ANALYTICS_API_PREVIEW
-    if (eyeTrackingAnalyticsEnabled && !eyeTrackingAnalyticsProperties.supportsEyeTrackingAnalytics) {
-        eyeTrackingAnalyticsEnabled = false;
-    }
-
-    PFN_xrCreateEyeTrackerVARJO xrCreateEyeTrackerVARJO = nullptr;
-    PFN_xrDestroyEyeTrackerVARJO xrDestroyEyeTrackerVARJO = nullptr;
-    PFN_xrGetEyeTrackingAnalyticsDataVARJO xrGetEyeTrackingAnalyticsDataVARJO = nullptr;
-    if (eyeTrackingAnalyticsEnabled) {
-        LOAD_XR_FUNCTION(instance, xrCreateEyeTrackerVARJO);
-        LOAD_XR_FUNCTION(instance, xrDestroyEyeTrackerVARJO);
-        LOAD_XR_FUNCTION(instance, xrGetEyeTrackingAnalyticsDataVARJO);
-    }
-
-    XrEyeTrackerVARJO eyeAnalyticsTracker;
-    if (eyeTrackingAnalyticsEnabled) {
-        XrEyeTrackerCreateInfoVARJO createInfo{XR_TYPE_EYE_TRACKER_CREATE_INFO_VARJO};
-        const XrResult result = xrCreateEyeTrackerVARJO(session, &createInfo, &eyeAnalyticsTracker);
-        if (result == XR_ERROR_PERMISSION_DENIED_VARJO) {
-            printf("Eye tracking analytics not allowed, disabling\n");
-            eyeTrackingAnalyticsEnabled = false;
-        } else {
-            XRCHECK(result);
-        }
-    }
-#endif
-
     // xrEnumerateSwapchainFormats
     uint32_t swapchainFormatCount;
     XRCHECK(xrEnumerateSwapchainFormats(session, 0, &swapchainFormatCount, nullptr));
@@ -1157,7 +523,7 @@ int main(int argc, char** argv)
 
     if (depthExtEnabled) {
         if (std::find(swapchainFormats.cbegin(), swapchainFormats.cend(), renderer->getDepthMapTextureFormat()) == swapchainFormats.cend()) {
-            printf("Can't find %s as a supported texture format", useOpengl ? "GL_DEPTH24_STENCIL8" : "DXGI_FORMAT_D24_UNORM_S8_UINT");
+            printf("Can't find %s as a supported texture format", "DXGI_FORMAT_D24_UNORM_S8_UINT");
             exit(0);
         }
     }
@@ -1175,13 +541,6 @@ int main(int argc, char** argv)
         LOAD_XR_FUNCTION(instance, xrGetMarkerSizeVARJO);
         XRCHECK(xrSetMarkerTrackingVARJO(session, true));
     }
-
-    ///
-    uint32_t spaceCount;
-    XRCHECK(xrEnumerateReferenceSpaces(session, 0, &spaceCount, nullptr));
-    std::vector<XrReferenceSpaceType> spaces(spaceCount);
-    XRCHECK(xrEnumerateReferenceSpaces(session, spaceCount, &spaceCount, spaces.data()));
-    ///
 
     std::vector<SwapChain> swapchains;
     std::vector<SwapChain> depthSwapchains;
@@ -1201,56 +560,6 @@ int main(int argc, char** argv)
     XrSpace appSpace;
     XRCHECK(xrCreateReferenceSpace(session, &referenceSpaceCreateInfo, &appSpace));
 
-    // ACTION SPACE SETUP
-    XrSpace leftGripPoseSpace, rightGripPoseSpace;
-    XrSpace leftAimPoseSpace, rightAimPoseSpace;
-    XrSpace leftPalmPoseSpace, rightPalmPoseSpace;
-
-    XrActionSpaceCreateInfo actionSpace{XR_TYPE_ACTION_SPACE_CREATE_INFO};
-    actionSpace.poseInActionSpace.orientation.w = 1.0f;
-
-    actionSpace.action = gripPoseAction;
-    actionSpace.subactionPath = leftSubactionPath;
-    XRCHECK(xrCreateActionSpace(session, &actionSpace, &leftGripPoseSpace));
-    actionSpace.subactionPath = rightSubactionPath;
-    XRCHECK(xrCreateActionSpace(session, &actionSpace, &rightGripPoseSpace));
-
-    actionSpace.action = aimPoseAction;
-    actionSpace.subactionPath = leftSubactionPath;
-    XRCHECK(xrCreateActionSpace(session, &actionSpace, &leftAimPoseSpace));
-    actionSpace.subactionPath = rightSubactionPath;
-    XRCHECK(xrCreateActionSpace(session, &actionSpace, &rightAimPoseSpace));
-
-    actionSpace.action = palmPoseAction;
-    actionSpace.subactionPath = leftSubactionPath;
-    XRCHECK(xrCreateActionSpace(session, &actionSpace, &leftPalmPoseSpace));
-    actionSpace.subactionPath = rightSubactionPath;
-    XRCHECK(xrCreateActionSpace(session, &actionSpace, &rightPalmPoseSpace));
-
-    struct PoseActionSpaceMapping {
-        std::string name;
-        XrAction action;
-        XrSpace space[2];  // left, right
-    };
-
-    // clang-format off
-    const std::vector<PoseActionSpaceMapping> controllerPoseActions
-    {
-        {"Grip", gripPoseAction, {leftGripPoseSpace, rightGripPoseSpace}},
-        {"Aim", aimPoseAction, {leftAimPoseSpace, rightAimPoseSpace}},
-        {"Palm", palmPoseAction, {leftPalmPoseSpace, rightPalmPoseSpace}}
-    };
-
-    if (viveTrackersEnabled) {
-        // Create action space for locating tracker
-        XrActionSpaceCreateInfo actionSpaceInfo{XR_TYPE_ACTION_SPACE_CREATE_INFO};
-        actionSpaceInfo.subactionPath = XR_NULL_PATH;
-        actionSpaceInfo.poseInActionSpace.orientation.w = 1.0f;
-        for (ViveTrackerAction& tracker : viveTrackerActionSpaces) {
-            actionSpaceInfo.action = tracker.gripPose;
-            XRCHECK(xrCreateActionSpace(session, &actionSpaceInfo, &tracker.space));
-        }
-    }
 #pragma endregion Boilerplate
 
 #pragma region Hand Tracking
@@ -1420,30 +729,9 @@ int main(int argc, char** argv)
         XRCHECK(xrSuggestInteractionProfileBindings(instance, &suggestedGazeBindings));
     }
 
-    std::vector<XrAction> booleanActions{aAction, bAction, triggerAction, trackClickAction, trackTouchAction};
-    // clang-format off
-    std::unordered_map<XrAction, std::string> actionNames{
-        {aAction, "knuckles A button | Vive Grip button"},
-        {bAction, "knuckles B button | Vive Menu button"},
-        {gripAction, "Grip"},
-        {triggerAction, "Trigger"},
-        {triggerValueAction, "Trigger Value"},
-        {thumbstickXAction, "knuckles Thumbstick X | Vive Trackpad X"},
-        {thumbstickYAction, "knuckles Thumbstick Y | Vive Trackpad Y"},
-        {thumbstickAction, "knuckles Thumbstick XY | Vive Trackpad XY"},
-        {trackClickAction, "Vive Trackpad Click"},
-        {trackTouchAction, "Vive Trackpad Touch"},
-    };
-    // clang-format on
-    std::vector<XrAction> vectorActions{gripAction, triggerValueAction, thumbstickXAction, thumbstickYAction};
-    std::vector<XrAction> vector2fActions{thumbstickAction};
-
-    std::unordered_map<XrAction, std::unordered_map<XrPath, bool>> changedSinceLastPrint;
-
     XrSessionBeginInfo sessionBeginInfo{XR_TYPE_SESSION_BEGIN_INFO};
     sessionBeginInfo.primaryViewConfigurationType = viewConfigType;
-    res = xrBeginSession(session, &sessionBeginInfo);
-    XRCHECK(res);
+    XRCHECK(xrBeginSession(session, &sessionBeginInfo));
 
     XrSessionActionSetsAttachInfo attachInfo{XR_TYPE_SESSION_ACTION_SETS_ATTACH_INFO, nullptr, 1, &gameplayActionSet};
     XRCHECK(xrAttachSessionActionSets(session, &attachInfo));
@@ -1452,16 +740,11 @@ int main(int argc, char** argv)
         XRCHECK(xrSetEnvironmentDepthEstimationVARJO(session, XR_TRUE));
     }
 
-    XrTime previousDisplayTime = -1;
-
     std::unordered_map<uint64_t, XrSpace> markerSpaces;
 
     std::vector<Cube> cubes;
-    float cubeRotationAngle = 0.35f;
     float viewOffset = 1.f;
     bool enablePassthrough = true;
-
-    std::vector<Cube> eyeTrackingAnalyticsCubes;
 
     RigCalibration rigCalibration("rig_calibration.txt");
     GestureRecognizer gestureRecognizer;
@@ -1534,17 +817,6 @@ int main(int argc, char** argv)
 
                     std::vector topLevelPaths = {leftSubactionPath, rightSubactionPath};
 
-                    if (viveTrackersEnabled) {
-                        const auto roles = {"", "handheld_object", "left_foot", "right_foot", "left_shoulder", "right_shoulder", "left_elbow", "right_elbow",
-                            "left_knee", "right_knee", "left_wrist", "right_wrist", "left_ankle", "right_ankle", "waist", "chest", "camera", "keyboard"};
-                        for (const auto& role : roles) {
-                            XrPath rolePath;
-                            const char* separator = std::strlen(role) > 0 ? "/" : "";
-                            XRCHECK(xrStringToPath(instance, (std::string("/user/vive_tracker_htcx/role") + separator + role).c_str(), &rolePath));
-                            topLevelPaths.push_back(rolePath);
-                        }
-                    }
-
                     printf("Interaction profile changed, new profiles:\n");
                     for (const XrPath topLevelPath : topLevelPaths) {
                         if (XR_SUCCEEDED(xrGetCurrentInteractionProfile(session, topLevelPath, &interactionProfileState)) &&
@@ -1603,30 +875,6 @@ int main(int argc, char** argv)
                     break;
                 }
 
-                case XR_TYPE_EVENT_DATA_VIVE_TRACKER_CONNECTED_HTCX: {
-                    const XrEventDataViveTrackerConnectedHTCX& viveTrackerConnected = *reinterpret_cast<XrEventDataViveTrackerConnectedHTCX*>(&buffer);
-                    std::printf("Vive Tracker connected: %s \n", pathToString(instance, viveTrackerConnected.paths->persistentPath).c_str());
-                    if (viveTrackerConnected.paths->rolePath != XR_NULL_PATH) {
-                        std::printf("  New role is: %s\n\n", pathToString(instance, viveTrackerConnected.paths->rolePath).c_str());
-                    } else {
-                        std::printf("  No role path.\n\n");
-                    }
-                    break;
-                }
-
-                case XR_TYPE_EVENT_DATA_VISIBILITY_MASK_CHANGED_KHR: {
-                    const XrEventDataVisibilityMaskChangedKHR& visibilityMaskChangedData = *reinterpret_cast<XrEventDataVisibilityMaskChangedKHR*>(&buffer);
-                    std::printf("Visibility mask changed for Configuration %d, View %d\n", static_cast<int>(visibilityMaskChangedData.viewConfigurationType),
-                        visibilityMaskChangedData.viewIndex);
-                    break;
-                }
-
-                case XR_TYPE_EVENT_DATA_USER_PRESENCE_CHANGED_EXT: {
-                    const XrEventDataUserPresenceChangedEXT& userPresenceChangedData = *reinterpret_cast<XrEventDataUserPresenceChangedEXT*>(&buffer);
-                    std::printf("User presence changed: %s\n", (userPresenceChangedData.isUserPresent == XR_TRUE) ? "present" : "not present");
-                    break;
-                }
-
                 case XR_TYPE_EVENT_DATA_SPATIAL_DISCOVERY_RECOMMENDED_EXT: {
                     std::printf("Spatial discovery event received\n");
                     if (spatialEntitiesEnabled && useSpatialEntityMarkers) {
@@ -1637,66 +885,6 @@ int main(int argc, char** argv)
                     }
                     break;
                 }
-
-#ifdef USE_EXPERIMENTAL_API
-                case XR_TYPE_EVENT_DATA_VIEW_CONFIGURATION_VIEWS_CHANGED_EXT: {
-                    if (supportsDynamicViews) {
-                        const auto& viewsChangedEvent = *reinterpret_cast<const XrEventDataViewConfigurationViewsChangedEXT*>(&buffer);
-
-                        printf("\n=== VIEW CONFIGURATION CHANGED ===\n");
-                        printf("  System ID: %llu\n", viewsChangedEvent.systemId);
-                        printf("  View Configuration Type: %d (%s)\n", viewsChangedEvent.viewConfigurationType,
-                            viewsChangedEvent.viewConfigurationType == XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO ? "PRIMARY_STEREO" : "PRIMARY_QUAD_VARJO");
-
-                        // Only process if event is for our active view configuration
-                        if (viewsChangedEvent.viewConfigurationType == viewConfigType) {
-                            // Re-query view configuration with updated dimensions
-                            uint32_t newViewCount = 0;
-                            XRCHECK(xrEnumerateViewConfigurationViews(instance, systemId, viewConfigType, 0, &newViewCount, nullptr));
-
-                            if (newViewCount != configViews.size()) {
-                                printf("  WARNING: View count changed from %zu to %u\n", configViews.size(), newViewCount);
-                            }
-
-                            configViews.resize(newViewCount, {XR_TYPE_VIEW_CONFIGURATION_VIEW});
-                            XRCHECK(xrEnumerateViewConfigurationViews(instance, systemId, viewConfigType, newViewCount, &newViewCount, configViews.data()));
-
-                            // Re-query foveated views if supported
-                            if (foveationSupported) {
-                                std::vector<XrFoveatedViewConfigurationViewVARJO> requestFoveatedConfig{
-                                    newViewCount, {XR_TYPE_FOVEATED_VIEW_CONFIGURATION_VIEW_VARJO, nullptr, XR_TRUE}};
-                                foveatedViews.resize(newViewCount, {XR_TYPE_VIEW_CONFIGURATION_VIEW});
-                                for (uint32_t i = 0; i < newViewCount; i++) {
-                                    foveatedViews[i].next = &requestFoveatedConfig[i];
-                                }
-                                XRCHECK(
-                                    xrEnumerateViewConfigurationViews(instance, systemId, viewConfigType, newViewCount, &newViewCount, foveatedViews.data()));
-                            }
-
-                            printf("  New view sizes:\n  ");
-                            printViewSizes(foveationSupported, configViews, foveatedViews);
-
-                            // Destroy old swapchains
-                            printf("  Destroying old swapchains...\n");
-                            destroySwapchains(swapchains);
-                            destroySwapchains(depthSwapchains);
-
-                            // Create new swapchains with updated dimensions
-                            printf("  Creating new swapchains...\n");
-                            if (!createSwapchainsForViews(
-                                    session, configViews, foveatedViews, foveationSupported, depthExtEnabled, renderer.get(), swapchains, depthSwapchains)) {
-                                printf("  FATAL ERROR: Failed to recreate swapchains after resolution change!\n");
-                                exit(-1);
-                            }
-
-                            printf("=== VIEW CONFIGURATION CHANGE COMPLETE ===\n\n");
-                        } else {
-                            printf("  Ignoring event for view configuration type %d\n\n", viewsChangedEvent.viewConfigurationType);
-                        }
-                    }
-                    break;
-                }
-#endif
             }
         }
 
@@ -1760,137 +948,6 @@ int main(int argc, char** argv)
             }
         }
 
-        if (viveTrackersEnabled) {
-            uint32_t pathCount{0};
-            XRCHECK(xrEnumerateViveTrackerPathsHTCX(instance, 0, &pathCount, nullptr));
-            const std::vector<XrViveTrackerPathsHTCX> prevTrackers = activeTrackers;
-            activeTrackers.resize(pathCount);
-
-            XRCHECK(xrEnumerateViveTrackerPathsHTCX(instance, pathCount, &pathCount, activeTrackers.data()));
-
-            if (!std::equal(prevTrackers.begin(), prevTrackers.end(), activeTrackers.begin(), activeTrackers.end(),
-                    [](const XrViveTrackerPathsHTCX& lhs, const XrViveTrackerPathsHTCX& rhs) -> bool {
-                        return lhs.persistentPath == rhs.persistentPath && lhs.rolePath == rhs.rolePath;
-                    })) {
-                printf("Enumerate HTC Trackers: %u active\n", pathCount);
-
-                for (const XrViveTrackerPathsHTCX& tracker : activeTrackers) {
-                    const std::string persistent = pathToString(instance, tracker.persistentPath);
-                    const std::string role = pathToString(instance, tracker.rolePath);
-                    printf(" role: %s tracker: %s\n", role.c_str(), persistent.c_str());
-                }
-            }
-
-            for (const ViveTrackerAction& tracker : viveTrackerActionSpaces) {
-                XrSpaceLocation spaceLocation{XR_TYPE_SPACE_LOCATION};
-                XRCHECK(xrLocateSpace(tracker.space, appSpace, frameState.predictedDisplayTime, &spaceLocation));
-                if ((spaceLocation.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) != 0 &&
-                    (spaceLocation.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT) != 0) {
-                    cubes.emplace_back(spaceLocation.pose, 0.4f, 1.0f, false);
-
-                    if (shouldLogControllersThisFrame) {
-                        const auto position = spaceLocation.pose.position;
-                        const auto oValid = (spaceLocation.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT) != 0 ? "valid" : "";
-                        const auto oTracked = (spaceLocation.locationFlags & XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT) != 0 ? "tracked" : "";
-                        printf("%s %f, %f, %f orientation: {%s %s}, position: {valid tracked}\n", tracker.rolePath.c_str(), position.x, position.y, position.z,
-                            oValid, oTracked);
-                    }
-                }
-
-                XrActionStateGetInfo getInfo{XR_TYPE_ACTION_STATE_GET_INFO};
-                getInfo.subactionPath = XR_NULL_PATH;
-                XrActionStateBoolean booleanState{XR_TYPE_ACTION_STATE_BOOLEAN};
-
-                getInfo.action = tracker.menuClick;
-                XRCHECK(xrGetActionStateBoolean(session, &getInfo, &booleanState));
-                actionStateChanged(changedSinceLastPrint, getInfo.action, XR_NULL_PATH, booleanState.changedSinceLastSync);
-                if (shouldLogControllersThisFrame && booleanState.isActive && didActionStateChange(changedSinceLastPrint, getInfo.action, XR_NULL_PATH)) {
-                    printf(" %s Menu Click changed state: %s\n", tracker.rolePath.c_str(), booleanState.currentState ? "pressed" : "released");
-                }
-
-                getInfo.action = tracker.triggerClick;
-                XRCHECK(xrGetActionStateBoolean(session, &getInfo, &booleanState));
-                actionStateChanged(changedSinceLastPrint, getInfo.action, XR_NULL_PATH, booleanState.changedSinceLastSync);
-                if (shouldLogControllersThisFrame && booleanState.isActive && didActionStateChange(changedSinceLastPrint, getInfo.action, XR_NULL_PATH)) {
-                    printf(" %s Trigger Click changed state: %s\n", tracker.rolePath.c_str(), booleanState.currentState ? "pressed" : "released");
-                }
-
-                getInfo.action = tracker.triggerValue;
-                XrActionStateFloat floatState{XR_TYPE_ACTION_STATE_FLOAT};
-                XRCHECK(xrGetActionStateFloat(session, &getInfo, &floatState));
-                actionStateChanged(changedSinceLastPrint, getInfo.action, XR_NULL_PATH, floatState.changedSinceLastSync);
-                if (shouldLogControllersThisFrame && floatState.isActive && didActionStateChange(changedSinceLastPrint, getInfo.action, XR_NULL_PATH)) {
-                    printf(" %s Trigger Value changed state: %f\n", tracker.rolePath.c_str(), floatState.currentState);
-                }
-            }
-        }
-
-        for (const auto [side, subactionPath] : {std::make_pair("left", leftSubactionPath), std::make_pair("right", rightSubactionPath)}) {
-            XrActionStateGetInfo getInfo{XR_TYPE_ACTION_STATE_GET_INFO};
-            getInfo.subactionPath = subactionPath;
-
-            for (const auto& [name, action, space] : controllerPoseActions) {
-                XrActionStatePose pose{XR_TYPE_ACTION_STATE_POSE};
-                getInfo.action = action;
-                XRCHECK(xrGetActionStatePose(session, &getInfo, &pose));
-
-                if (pose.isActive) {
-                    XrSpaceLocation spaceRelation{XR_TYPE_SPACE_LOCATION};
-                    XrSpace subactionSpace = subactionPath == leftSubactionPath ? space[0] : space[1];
-                    XRCHECK(xrLocateSpace(subactionSpace, appSpace, frameState.predictedDisplayTime, &spaceRelation));
-
-                    if (shouldLogControllersThisFrame) {
-                        const auto position = spaceRelation.pose.position;
-                        const auto oValid = (spaceRelation.locationFlags & XR_SPACE_LOCATION_ORIENTATION_VALID_BIT) != 0 ? "valid" : "";
-                        const auto oTracked = (spaceRelation.locationFlags & XR_SPACE_LOCATION_ORIENTATION_TRACKED_BIT) != 0 ? "tracked" : "";
-                        const auto pValid = (spaceRelation.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) != 0 ? "valid" : "";
-                        const auto pTracked = (spaceRelation.locationFlags & XR_SPACE_LOCATION_POSITION_TRACKED_BIT) != 0 ? "tracked" : "";
-                        printf("%s %s %f, %f, %f orientation: {%s %s}, position: {%s %s}\n", name.c_str(), side, position.x, position.y, position.z, oValid,
-                            oTracked, pValid, pTracked);
-                    }
-
-                    // visualize action pose with a cube
-                    cubes.emplace_back(spaceRelation.pose, 0.025f, 1.0f, false);
-
-                    if (name == "Aim") {
-                        cubeRayInLocalDirection(cubes, {0.f, 0.f, -0.05f}, spaceRelation.pose, 8);
-                    } else {
-                        cubeCoordinateAxis(cubes, spaceRelation.pose, 0.01f);
-                    }
-                }
-            }
-
-            for (auto action : booleanActions) {
-                XrActionStateBoolean booleanState{XR_TYPE_ACTION_STATE_BOOLEAN};
-                getInfo.action = action;
-                XRCHECK(xrGetActionStateBoolean(session, &getInfo, &booleanState));
-                actionStateChanged(changedSinceLastPrint, action, subactionPath, booleanState.changedSinceLastSync);
-                if (shouldLogControllersThisFrame && booleanState.isActive && didActionStateChange(changedSinceLastPrint, action, subactionPath)) {
-                    printf("%s %s %s\n", side, actionNames[action].c_str(), booleanState.currentState ? "pressed" : "released");
-                }
-            }
-
-            for (auto action : vectorActions) {
-                XrActionStateFloat vectorState{XR_TYPE_ACTION_STATE_FLOAT};
-                getInfo.action = action;
-                XRCHECK(xrGetActionStateFloat(session, &getInfo, &vectorState));
-                actionStateChanged(changedSinceLastPrint, action, subactionPath, vectorState.changedSinceLastSync);
-                if (shouldLogControllersThisFrame && vectorState.isActive && didActionStateChange(changedSinceLastPrint, action, subactionPath)) {
-                    printf("%s %s %f\n", side, actionNames[action].c_str(), vectorState.currentState);
-                }
-            }
-
-            for (auto action : vector2fActions) {
-                getInfo.action = action;
-                XrActionStateVector2f vector2fState{XR_TYPE_ACTION_STATE_VECTOR2F};
-                XRCHECK(xrGetActionStateVector2f(session, &getInfo, &vector2fState));
-                actionStateChanged(changedSinceLastPrint, action, subactionPath, vector2fState.changedSinceLastSync);
-                if (shouldLogControllersThisFrame && vector2fState.isActive && didActionStateChange(changedSinceLastPrint, action, subactionPath)) {
-                    printf("%s %s : X:%f, Y:%f\n", side, actionNames[action].c_str(), vector2fState.currentState.x, vector2fState.currentState.y);
-                }
-            }
-        }
-
         if (gazeInteractionProperties.supportsEyeGazeInteraction) {
             XrActionStateGetInfo getGazeInfo{XR_TYPE_ACTION_STATE_GET_INFO};
             getGazeInfo.action = userIntentAction;
@@ -1904,81 +961,6 @@ int main(int argc, char** argv)
                     gazeLocation.pose.orientation.z);
             }
         }
-
-#ifdef USE_EYE_TRACKING_ANALYTICS_API_PREVIEW
-        if (eyeTrackingAnalyticsEnabled) {
-            // Update visualization and dump data to console by pressing E key.
-            if (key == EyeTrackingAnalytics) {
-                eyeTrackingAnalyticsCubes.clear();
-
-                XrEyeTrackerDataInfoVARJO info{XR_TYPE_EYE_TRACKER_DATA_INFO_VARJO};
-                info.baseSpace = appSpace;
-
-                XrEyeTrackingAnalyticsDataVARJO data{XR_TYPE_EYE_TRACKING_ANALYTICS_DATA_VARJO};
-
-                const XrResult result = xrGetEyeTrackingAnalyticsDataVARJO(eyeAnalyticsTracker, &info, &data);
-                if (result == XR_ERROR_PERMISSION_DENIED_VARJO) {
-                    printf("Eye tracking analytics not allowed\n");
-                } else {
-                    XRCHECK(result);
-
-                    printf("\n");
-                    printf("Frame %" PRIu64 ", timestamp %" PRId64 "\n", data.frameNumber, data.captureTime);
-                    printf("Gaze rays:\n");
-                    const XrEyeTrackedStateFlagsVARJO c_validBit = XR_EYE_TRACKED_STATE_VALID_BIT_VARJO;
-                    for (const auto [eye, eyeStr] : {std::make_pair(XR_EYE_GAZE_COMBINED_VARJO, "Combined"), std::make_pair(XR_EYE_GAZE_LEFT_VARJO, "Left"),
-                             std::make_pair(XR_EYE_GAZE_RIGHT_VARJO, "Right")}) {
-                        const XrEyeGazeDataVARJO& gazeData = data.eyeGaze[eye];
-                        if (gazeData.gazeStatus & c_validBit) {
-                            printf("  - %s: position (%f, %f, %f), orientation (%f, %f, %f, %f)\n", eyeStr, gazeData.gaze.position.x, gazeData.gaze.position.y,
-                                gazeData.gaze.position.z, gazeData.gaze.orientation.w, gazeData.gaze.orientation.x, gazeData.gaze.orientation.y,
-                                gazeData.gaze.orientation.z);
-                        } else {
-                            printf("  - %s: not tracked\n", eyeStr);
-                        }
-                    }
-                    const XrEyeCombinedDataVARJO& combinedMeasurements = data.combinedMeasurements;
-                    constexpr float c_nan = std::numeric_limits<float>::quiet_NaN();
-                    printf(
-                        "Focus distance:          %f\n", (combinedMeasurements.focusDistanceStatus & c_validBit) ? combinedMeasurements.focusDistance : c_nan);
-                    printf("Interpupillary distance: %f\n",
-                        (combinedMeasurements.interPupillaryDistanceMMStatus & c_validBit) ? combinedMeasurements.interPupillaryDistanceMM : c_nan);
-                    printf("Eye measurements:\n");
-                    const XrEyeMeasurementsDataVARJO& leftEyeMeasurements = data.eyeMeasurements[XR_EYE_MEASUREMENT_LEFT_VARJO];
-                    const XrEyeMeasurementsDataVARJO& rightEyeMeasurements = data.eyeMeasurements[XR_EYE_MEASUREMENT_RIGHT_VARJO];
-                    printf("  Left pupil/iris ratio:     %f\n",
-                        (leftEyeMeasurements.pupilIrisDiameterRatioStatus & c_validBit) ? leftEyeMeasurements.pupilIrisDiameterRatio : c_nan);
-                    printf("  Right pupil/iris ratio:    %f\n",
-                        (rightEyeMeasurements.pupilIrisDiameterRatioStatus & c_validBit) ? rightEyeMeasurements.pupilIrisDiameterRatio : c_nan);
-                    printf("  Left pupil diameter (mm):  %f\n",
-                        (leftEyeMeasurements.pupilDiameterMMStatus & c_validBit) ? leftEyeMeasurements.pupilDiameterMM : c_nan);
-                    printf("  Right pupil diameter (mm): %f\n",
-                        (rightEyeMeasurements.pupilDiameterMMStatus & c_validBit) ? rightEyeMeasurements.pupilDiameterMM : c_nan);
-                    printf("  Left iris diameter (mm):   %f\n",
-                        (leftEyeMeasurements.irisDiameterMMStatus & c_validBit) ? leftEyeMeasurements.irisDiameterMM : c_nan);
-                    printf("  Right iris diameter (mm):  %f\n",
-                        (rightEyeMeasurements.irisDiameterMMStatus & c_validBit) ? rightEyeMeasurements.irisDiameterMM : c_nan);
-                    printf("  Left eye openness:         %f\n", (leftEyeMeasurements.eyeOpennessStatus & c_validBit) ? leftEyeMeasurements.eyeOpenness : c_nan);
-                    printf(
-                        "  Right eye openness:        %f\n", (rightEyeMeasurements.eyeOpennessStatus & c_validBit) ? rightEyeMeasurements.eyeOpenness : c_nan);
-                    printf("\n");
-
-                    // Visualize gaze rays with cubes.
-                    constexpr int c_numCubes = 100;
-                    constexpr float c_interval = 0.02f;
-                    constexpr float c_scale = 0.02f;
-                    for (const XrEyeGazeVARJO eye : {XR_EYE_GAZE_LEFT_VARJO, XR_EYE_GAZE_RIGHT_VARJO, XR_EYE_GAZE_COMBINED_VARJO}) {
-                        if (data.eyeGaze[eye].gazeStatus & c_validBit) {
-                            cubeRayInLocalDirection(
-                                eyeTrackingAnalyticsCubes, glm::vec3(0.0f, 0.0f, -c_interval), data.eyeGaze[eye].gaze, c_numCubes, c_scale, 1.0f, true);
-                        }
-                    }
-                }
-            }
-
-            cubes.insert(cubes.end(), eyeTrackingAnalyticsCubes.begin(), eyeTrackingAnalyticsCubes.end());
-        }
-#endif
 
 #pragma endregion Actions
 
@@ -2027,16 +1009,6 @@ int main(int argc, char** argv)
         }
         renderer->updateRigState(rigCalibration.makeState(0.0f));
 
-        if (!staticScene && previousDisplayTime > 0) {
-            constexpr float NANOSECONDS_IN_SECOND = 1'000'000'000;
-            float deltaTime = (frameState.predictedDisplayTime - previousDisplayTime) / NANOSECONDS_IN_SECOND;
-            if (!staticScene) {
-                cubeRotationAngle += 0.35f * deltaTime;
-            }
-        }
-
-        previousDisplayTime = frameState.predictedDisplayTime;
-
         bool foveationActive = false;
         if (foveationSupported) {
             XrSpaceLocation renderGazeLocation{XR_TYPE_SPACE_LOCATION};
@@ -2047,7 +1019,6 @@ int main(int argc, char** argv)
 
         XrFrameBeginInfo frameBeginInfo{XR_TYPE_FRAME_BEGIN_INFO};
         XRCHECK(xrBeginFrame(session, &frameBeginInfo));
-        renderer->beginFrame();
 
         std::vector<XrCompositionLayerProjectionView> projectionLayerViews;
         std::vector<XrCompositionLayerDepthInfoKHR> depthLayerViews;
@@ -2069,8 +1040,6 @@ int main(int argc, char** argv)
             depthLayerViews.resize(viewCountOutput);
 
             for (uint32_t i = 0; i < viewCountOutput; i++) {
-                std::vector<Cube> viewCubes = cubes;
-
                 const SwapChain colorSwapchain = swapchains[i];
                 XrSwapchainImageAcquireInfo acquireInfo{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
                 uint32_t swapchainImageIndex;
@@ -2107,14 +1076,8 @@ int main(int argc, char** argv)
                     XRCHECK(xrWaitSwapchainImage(depthSwapchain.handle, &waitInfo));
                 }
 
-#ifdef USE_EXPERIMENTAL_API
-                if (eyeFoveationEnabled && eyeFoveationProperties.supportsEyeFoveation) {
-                    viewCubes.emplace_back(getCubeXrPose(viewsFoveation[i].foveaMapping.x, viewsFoveation[i].foveaMapping.y, 0.0f, 0.0f), 0.5f, 1.0f, true);
-                }
-#endif
-
                 renderer->render(
-                    viewCubes, colorSwapchain.handle, depthSwapchain.handle, swapchainImageIndex, depthSwapchainImageIndex, projectionLayerViews[i]);
+                    cubes, colorSwapchain.handle, depthSwapchain.handle, swapchainImageIndex, depthSwapchainImageIndex, projectionLayerViews[i]);
 
                 if (i == 0) {
                     renderer->copyForWindow(colorSwapchain.handle, swapchainImageIndex);
@@ -2149,7 +1112,6 @@ int main(int argc, char** argv)
         frameEndInfo.layerCount = 1;
         frameEndInfo.layers = layers;
 
-        renderer->endFrame();
         XRCHECK(xrEndFrame(session, &frameEndInfo));
     }
 
@@ -2180,12 +1142,6 @@ int main(int argc, char** argv)
             XRCHECK(xrDestroyHandTrackerEXT(handTracker));
         }
     }
-
-#ifdef USE_EYE_TRACKING_ANALYTICS_API_PREVIEW
-    if (eyeTrackingAnalyticsEnabled) {
-        XRCHECK(xrDestroyEyeTrackerVARJO(eyeAnalyticsTracker));
-    }
-#endif
 
     if (markersEnabled) {
         XRCHECK(xrSetMarkerTrackingVARJO(session, false));

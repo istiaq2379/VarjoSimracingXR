@@ -3,21 +3,6 @@
 
 using Microsoft::WRL::ComPtr;
 
-namespace
-{
-ComPtr<ID3DBlob> compileShader(const char* src, const char* target)
-{
-    ComPtr<ID3DBlob> compiledShader = nullptr;
-    ComPtr<ID3DBlob> compilerMsgs = nullptr;
-    const HRESULT hr =
-        D3DCompile(src, strlen(src) + 1, "context_vs", nullptr, nullptr, "main", target, D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &compiledShader, &compilerMsgs);
-    if (compilerMsgs != nullptr)
-        printf("compiler errors: '%.*s'\n", static_cast<int>(compilerMsgs->GetBufferSize()), reinterpret_cast<char*>(compilerMsgs->GetBufferPointer()));
-    HCHECK(hr);
-    return compiledShader;
-}
-}  // namespace
-
 void HCheck(const char* what, HRESULT hr, const char* fileName, int line)
 {
     if (FAILED(hr)) {
@@ -25,51 +10,6 @@ void HCheck(const char* what, HRESULT hr, const char* fileName, int line)
         abort();
     }
 }
-
-ComPtr<ID3DBlob> compileVertexShader()
-{
-    return compileShader(
-        "cbuffer ConstantBuffer : register(b0) {"
-        "  matrix world;"
-        "  matrix view;"
-        "  matrix projection;"
-        "  float alpha;"
-        "  float3 padding;"
-        "};"
-        "struct VsInput {"
-        "  float3 pos : POSITION;"
-        "  float4 color : COLOR;"
-        "};"
-        "struct VsOutput {"
-        "  float4 position : SV_POSITION;"
-        "  float4 color : COLOR;"
-        "};"
-        "VsOutput main(VsInput input) {"
-        "  VsOutput output;"
-        "  float4 pos = float4(input.pos, 1.0f);"
-        "  pos = mul(pos, world);"
-        "  pos = mul(pos, view);"
-        "  pos = mul(pos, projection);"
-        "  output.position = pos;"
-        "  output.color = float4(input.color.rgb * alpha, alpha);"
-        "  return output;"
-        "}",
-        "vs_4_0");
-}
-
-ComPtr<ID3DBlob> compilePixelShader()
-{
-    return compileShader(
-        "struct PsInput {"
-        "  float4 position : SV_POSITION;"
-        "  float4 color : COLOR;"
-        "};"
-        "float4 main(PsInput input) : SV_TARGET {"
-        "  return input.color;"
-        "}",
-        "ps_4_0");
-}
-
 
 DirectX::XMMATRIX XM_CALLCONV poseToXmMatrix(const XrPosef& pose)
 {
