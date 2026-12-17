@@ -119,7 +119,7 @@ Twenty-one modules, grouped by subsystem. Everything outside the Varjo integrati
 | Varjo integration | FrameHook | API layer state: off, pass-through, masking | Any error falls back to pass-through | UT-15 |
 | Varjo integration | MaskRenderer | Draws the masks for the chosen route | Alpha in the game frame or a passthrough mesh, picked in pipeline.json | UT-14 |
 | Varjo integration | GameProfiles | Per-game enable list | From games.json, matched by executable name | UT-17 |
-| Varjo integration | BenchHost | The bench app’s own OpenXR session | Same subsystems and config as the layer | IT-01 |
+| Varjo integration | BenchHost | The bench app’s own OpenXR session | Same subsystems and config as the layer | UT-23, IT-01 |
 | Diagnostics | Logger | Text log | spdlog, async, rotating files; level from diagnostics.json | UT-16 |
 | Diagnostics | Sampler | Memory and frame-time samples, CSV writer | Sampling costs under 0.05 ms | UT-16 |
 | Diagnostics | Profiler | CPU and GPU timing zones | Tracy zones, off unless diagnostics.json turns them on | IT-09 |
@@ -180,6 +180,7 @@ Tick items as the work goes: `[ ]` not started, `[~]` in progress, `[x]` done an
 - [ ] ConfigLoader and ConfigStore with the fixed config folder, and the JSON Schemas beside the JSON files
 - [ ] RigConfig load and save for every primitive
 - [ ] BenchHost with its own OpenXR session
+- [ ] Tests: UT-23
 - [ ] Record IT-01 before changing the route
 
 **Step 3: Decide the masking route**
@@ -290,10 +291,10 @@ Ten Claude Code agents split the work: six developers build, three agents verify
 | model-algorithm-dev | Wheel, button box, hand, leg and anchor models and their algorithms | src/detection | UT-04 to UT-08, UT-11 to UT-13, UT-20, UT-21, IT-04 to IT-06, IT-12 |
 | diagnostics-dev | Logs, Tracy profiling, frame-time sampling, crash dumps, the diagnostics CSV | src/diagnostics (except memory/) | UT-16, IT-09 |
 | memory-management-dev | CPU and GPU memory budgets, allocation tracking, GPU resource pool, leak hunting | src/diagnostics/memory, and the memory rules in every module | UT-16, IT-09, ST-06 |
-| varjo-xr4-integration-dev | API layer core, mask rendering, Varjo extensions, bench app, Plan B overlay | src/varjo (except games/) | UT-14, UT-15, IT-01, IT-03, IT-06, IT-10, ST-01, ST-07, ST-08 |
+| varjo-xr4-integration-dev | API layer core, mask rendering, Varjo extensions, bench app, Plan B overlay | src/varjo (except games/), and varjo-openxr/ until today's bench code moves into src/ | UT-14, UT-15, UT-23, IT-01, IT-03, IT-06, IT-10, ST-01, ST-07, ST-08 |
 | game-integration-dev | Per-game profiles and quirks, OpenComposite, installer, SimHub and Crew Chief coexistence | src/varjo/games, installer/ | UT-17, IT-02, IT-08, IT-11, ST-09 |
-| unit-tester | Writes and runs every unit test from the module design | tests/unit | UT-01 to UT-22 |
-| integration-tester | Rig checklists and harnesses for integration and system tests; records results | tests/integration, tests/system, tests/results | IT-01 to IT-14, ST-01 to ST-09 |
+| unit-tester | Writes and runs every unit test from the module design | tests/unit, tests/results/unit.csv | UT-01 to UT-23 |
+| integration-tester | Rig checklists and harnesses for integration and system tests; records results | tests/integration, tests/system, tests/results/integration.csv | IT-01 to IT-14, ST-01 to ST-09 |
 | performance-report-generator | Turns diagnostics CSVs into the CPU, GPU and memory report against the budgets | tools/perf, reports/perf | ST-05, ST-06 |
 | reviewer | Reviews every change against the rules, interfaces, budgets and traceability; read-only | nothing | All changes |
 
@@ -384,7 +385,7 @@ Today's code (the helloxr sample with RigConfig, D3D11RigScene, RigCalibration a
 
 ## Unit tests
 
-Twenty-two unit tests cover the modules and run in CI on every commit, with no headset. None has run yet: 0 of 22 passed. Record the commit and set Status after each run.
+Twenty-three unit tests cover the modules and run in CI on every commit, with no headset. None has run yet: 0 of 23 passed. Record the commit and set Status after each run.
 
 | ID | Module | Check | Pass when | Status |
 | --- | --- | --- | --- | --- |
@@ -410,6 +411,7 @@ Twenty-two unit tests cover the modules and run in CI on every commit, with no h
 | UT-20 | WheelCalibration | Fit 12 rim points with 1 mm noise | Centre within 1 mm, axis within 0.2° | Not run |
 | UT-21 | PoseFilter | Still pose with jitter, then a fast move | Jitter cut at rest; lag under 1 frame at speed | Not run |
 | UT-22 | ConfigEditor | Build forms from every schema | Every schema field gets a control | Not run |
+| UT-23 | BenchHost | Create the bench reference spaces with foveated rendering off, then on, then with each creation failing | VIEW space valid both times; combined-eye gaze space only when on; a failure returns its error with every handle null and nothing leaked | Not run |
 
 ## Integration tests
 
@@ -540,3 +542,4 @@ Every stakeholder requirement traces through a system requirement to the tests t
 - Does iRacing submit a depth buffer, so Varjo’s depth test could stand in for hand capsules?
 - Does the passthrough mesh layer work when added by an API layer inside the game’s session?
 - Does GpuResourcePool, between the Varjo integration and memory management, need its own IF-xx and integration test? The interface table has none yet.
+- Does BenchHost's own session with the Varjo OpenXR runtime (reference spaces, swapchains) need its own IF row? IF-01 covers only the game and the layer.
