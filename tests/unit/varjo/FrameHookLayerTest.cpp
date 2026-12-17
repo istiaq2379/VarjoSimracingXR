@@ -1,26 +1,32 @@
 // FrameHookLayer, the OpenXR API layer skeleton (IF-01): LayerDispatch and FrameHook
 // in one class for now.
 //   UT-24 LayerDispatch: negotiate with a mock loader, an unhooked call reaches the
-//         next layer unchanged, and after the layer's own setup fails every call
-//         passes straight through. The missing-extension part isn't covered yet.
+//         next layer unchanged, and after the layer's own setup fails (no log, no
+//         xrDestroyInstance downstream, an exception) every call passes straight
+//         through. The missing-extension part isn't covered yet.
 //   UT-15 FrameHook, partly: the frame passes through unchanged while hooked and
 //         while stepped aside. No off state or renderer exists yet.
-//   UT-27 (proposed) LayerDispatch: refusals, version clamp, instance tracking, one
-//         next-layer chain per instance.
+//   UT-27 (proposed) LayerDispatch: refusals, a newer loader's larger create info,
+//         the full-version API clamp, lookups before any instance, instance tracking,
+//         one next-layer chain per instance, no exception leaving the layer.
 //   UT-28 (proposed) FrameHook: one summary line per timing window in the format the
-//         header gives, setup lines never lost, no per-frame allocation.
+//         header gives, setup lines never lost, no per-frame allocation, and
+//         xrWaitFrame and xrEndFrame on two threads at once.
 // Written from the design in FrameHookLayer.h, FrameHookSettings.h, LayerLog.h and
-// src/varjo/README.md (b4f27a6).
+// src/varjo/README.md (0b4fdda).
 // The loader and the next layer are fakes (FakeNextLayer.hpp); no headset or runtime.
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <chrono>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <memory>
+#include <stdexcept>
 #include <string>
 #include <thread>
 #include <vector>
@@ -151,9 +157,10 @@ protected:
     }
 
     // A layer the entry points route to, as the loader would reach it.
-    std::unique_ptr<srxr::FrameHookLayer> makeActiveLayer(const srxr::FrameHookSettings& settings)
+    std::unique_ptr<srxr::FrameHookLayer> makeActiveLayer(const srxr::FrameHookSettings& settings,
+        srxr::FrameHookLayer::ClockNs clock = &srxr_test::fakeClockNs)
     {
-        auto layer = std::make_unique<srxr::FrameHookLayer>(SRXR_LAYER_NAME, settings, &srxr_test::fakeClockNs);
+        auto layer = std::make_unique<srxr::FrameHookLayer>(SRXR_LAYER_NAME, settings, clock);
         srxr::setActiveLayerForTesting(layer.get());
         return layer;
     }
@@ -305,7 +312,7 @@ TEST_F(LayerDispatch, UT24_UnhookedCallReachesNextLayerUnchanged)
 
 TEST_F(LayerDispatch, UT24_MissingExtensionIsNotEnabledAndIsLogged)
 {
-    GTEST_SKIP() << "Not covered yet: the layer skeleton (b4f27a6) enables no extensions. "
+    GTEST_SKIP() << "Not covered yet: the layer skeleton (0b4fdda) enables no extensions. "
                     "Write this part of UT-24 when LayerDispatch enables its first one.";
 }
 
@@ -349,6 +356,52 @@ TEST_F(LayerDispatch, UT24_AfterSetupFailureEveryCallPassesStraightThrough)
             EXPECT_TRUE(lookup(request, instance, name) == fakeFunction(name));
         }
         srxr::setActiveLayerForTesting(nullptr);
+    }
+}
+
+TEST_F(LayerDispatch, UT24_StepsAsideWhenNextLayerLacksDestroyInstance)
+{
+    // Without its own xrDestroyInstance hook the layer couldn't stop its log thread, so it
+    // hooks nothing and starts no log for that instance.
+    fakeNext().hideDestroyInstance = true;
+    auto layer = makeActiveLayer(settingsWithLog(goodLog()));
+    XrNegotiateApiLayerRequest request = emptyRequest();
+    ASSERT_EQ(XR_SUCCESS, negotiate(&request));
+    LoaderChain chain;
+    const XrInstanceCreateInfo game = gameCreateInfo();
+    XrInstance instance = XR_NULL_HANDLE;
+    ASSERT_EQ(XR_SUCCESS, request.createApiLayerInstance(&game, &chain.createInfo, &instance));
+    EXPECT_EQ(fakeNext().lastCreatedInstance, instance);
+    EXPECT_FALSE(layer->log().running());
+
+    for (const char* name : {"xrGetInstanceProcAddr", "xrWaitFrame", "xrEndFrame", "xrCreateSession"}) {
+        SCOPED_TRACE(name);
+        EXPECT_TRUE(lookup(request, instance, name) == fakeFunction(name));
+    }
+    // xrDestroyInstance: the next layer's own answer comes back.
+    XrResult result = XR_SUCCESS;
+    EXPECT_TRUE(lookup(request, instance, "xrDestroyInstance", &result) == nullptr);
+    EXPECT_EQ(XR_ERROR_FUNCTION_UNSUPPORTED, result);
+}
+
+TEST_F(LayerDispatch, UT24_StepsAsideWhenSetupThrows)
+{
+    // The next layer throws while the layer resolves xrDestroyInstance for its setup.
+    auto layer = makeActiveLayer(settingsWithLog(goodLog()));
+    XrNegotiateApiLayerRequest request = emptyRequest();
+    ASSERT_EQ(XR_SUCCESS, negotiate(&request));
+    LoaderChain chain;
+    const XrInstanceCreateInfo game = gameCreateInfo();
+    XrInstance instance = XR_NULL_HANDLE;
+    fakeNext().throwOnceInGipaFor = "xrDestroyInstance";
+    // The game still gets the next layer's instance and result.
+    ASSERT_EQ(XR_SUCCESS, request.createApiLayerInstance(&game, &chain.createInfo, &instance));
+    EXPECT_EQ(1, fakeNext().createCalls);
+    EXPECT_EQ(fakeNext().lastCreatedInstance, instance);
+    EXPECT_FALSE(layer->log().running());
+    for (const char* name : kHookedNames) {
+        SCOPED_TRACE(name);
+        EXPECT_TRUE(lookup(request, instance, name) == fakeFunction(name));
     }
 }
 
@@ -460,7 +513,7 @@ TEST_F(FrameHook, UT15_SteppedAsideFrameGoesStraightToRuntime)
 
 TEST_F(FrameHook, UT15_RendererErrorFallsBackToPassThrough)
 {
-    GTEST_SKIP() << "Not covered yet: b4f27a6 has no MaskRenderer and no off, pass-through or masking "
+    GTEST_SKIP() << "Not covered yet: 0b4fdda has no MaskRenderer and no off, pass-through or masking "
                     "state to switch, so neither 'disable the layer' nor 'inject a renderer error' exists.";
 }
 
@@ -544,14 +597,141 @@ TEST_F(LayerDispatch, UT27_RefusesInterfaceRangeWithoutVersion1)
     EXPECT_EQ(1u, request.layerInterfaceVersion);
 }
 
-TEST_F(LayerDispatch, UT27_ClampsLayerApiVersionToOlderLoader)
+TEST_F(LayerDispatch, UT27_ClampsLayerApiVersionToLoaderOnFullVersion)
+{
+    // layerApiVersion is the lower of the header's version and the loader's maximum,
+    // patch included.
+    auto layer = makeActiveLayer(settingsWithLog(goodLog()));
+    struct Case {
+        XrVersion loaderMax;
+        XrVersion expected;
+    };
+    const XrVersion header = XR_CURRENT_API_VERSION;
+    const XrVersion headerPatchBelow = XR_MAKE_VERSION(XR_VERSION_MAJOR(header), XR_VERSION_MINOR(header), XR_VERSION_PATCH(header) - 1);
+    const XrVersion headerPatchAbove = XR_MAKE_VERSION(XR_VERSION_MAJOR(header), XR_VERSION_MINOR(header), XR_VERSION_PATCH(header) + 1);
+    const Case cases[] = {
+        {XR_MAKE_VERSION(1, 0, 0), XR_MAKE_VERSION(1, 0, 0)},
+        {XR_MAKE_VERSION(1, 0, 30), XR_MAKE_VERSION(1, 0, 30)},
+        {headerPatchBelow, headerPatchBelow},
+        {header, header},
+        {headerPatchAbove, header},
+        {XR_MAKE_VERSION(1, 0x3ff, 0xfff), header},
+    };
+    for (const Case& c : cases) {
+        SCOPED_TRACE(std::to_string(XR_VERSION_MAJOR(c.loaderMax)) + "." + std::to_string(XR_VERSION_MINOR(c.loaderMax)) + "." +
+                     std::to_string(XR_VERSION_PATCH(c.loaderMax)));
+        XrNegotiateLoaderInfo info = loaderInfo();
+        info.maxApiVersion = c.loaderMax;
+        XrNegotiateApiLayerRequest request = emptyRequest();
+        ASSERT_EQ(XR_SUCCESS, srxr::negotiateLoaderApiLayerInterface(&info, SRXR_LAYER_NAME, &request));
+        EXPECT_EQ(c.expected, request.layerApiVersion);
+    }
+}
+
+TEST_F(LayerDispatch, UT27_AcceptsNewerLargerCreateInfoAndChainsIt)
+{
+    // A newer loader's structs: a higher struct version and trailing fields this layer
+    // doesn't know. They start with every field the layer reads, so they're accepted.
+    struct NewerNextInfo {
+        XrApiLayerNextInfo info;
+        uint64_t newerFields[2];
+    };
+    struct NewerCreateInfo {
+        XrApiLayerCreateInfo info;
+        uint64_t newerFields[2];
+    };
+    auto layer = makeActiveLayer(settingsWithLog(goodLog()));
+    XrNegotiateApiLayerRequest request = emptyRequest();
+    ASSERT_EQ(XR_SUCCESS, negotiate(&request));
+
+    LoaderChain chain;
+    NewerNextInfo ours{};
+    ours.info = chain.ours;
+    ours.info.structVersion = XR_API_LAYER_NEXT_INFO_STRUCT_VERSION + 1;
+    ours.info.structSize = sizeof(NewerNextInfo);
+    NewerCreateInfo createInfo{};
+    createInfo.info = chain.createInfo;
+    createInfo.info.structVersion = XR_API_LAYER_CREATE_INFO_STRUCT_VERSION + 1;
+    createInfo.info.structSize = sizeof(NewerCreateInfo);
+    createInfo.info.nextInfo = &ours.info;
+
+    const XrInstanceCreateInfo game = gameCreateInfo();
+    XrInstance instance = XR_NULL_HANDLE;
+    ASSERT_EQ(XR_SUCCESS, request.createApiLayerInstance(&game, &createInfo.info, &instance));
+    ASSERT_EQ(1, fakeNext().createCalls);
+    EXPECT_EQ(fakeNext().lastCreatedInstance, instance);
+    EXPECT_EQ(&chain.downstream, fakeNext().createLayerInfoCopy.nextInfo);
+    EXPECT_EQ(chain.createInfo.loaderInstance, fakeNext().createLayerInfoCopy.loaderInstance);
+    EXPECT_STREQ(chain.createInfo.settings_file_location, fakeNext().createLayerInfoCopy.settings_file_location);
+    // And the instance is timed as usual.
+    const PFN_xrVoidFunction wait = lookup(request, instance, "xrWaitFrame");
+    EXPECT_TRUE(wait != fakeFunction("xrWaitFrame") && wait != nullptr && wait != sentinel());
+}
+
+TEST_F(LayerDispatch, UT27_LookupBeforeAnyInstanceIsHandleInvalid)
 {
     auto layer = makeActiveLayer(settingsWithLog(goodLog()));
-    XrNegotiateLoaderInfo info = loaderInfo();
-    info.maxApiVersion = XR_MAKE_VERSION(1, 0, 0);
     XrNegotiateApiLayerRequest request = emptyRequest();
-    ASSERT_EQ(XR_SUCCESS, srxr::negotiateLoaderApiLayerInterface(&info, SRXR_LAYER_NAME, &request));
-    EXPECT_EQ(static_cast<XrVersion>(XR_MAKE_VERSION(1, 0, 0)), request.layerApiVersion);
+    ASSERT_EQ(XR_SUCCESS, negotiate(&request));
+    const XrInstance handles[] = {XR_NULL_HANDLE, fakeHandle<XrInstance>(0xBEEF)};
+    for (const XrInstance instance : handles) {
+        XrResult result = XR_SUCCESS;
+        lookup(request, instance, "xrCreateSession", &result);
+        EXPECT_EQ(XR_ERROR_HANDLE_INVALID, result);
+    }
+    EXPECT_EQ(0, fakeNext().gipaCalls);
+}
+
+TEST_F(LayerDispatch, UT27_NoExceptionLeavesTheLayer)
+{
+    auto layer = makeActiveLayer(settingsWithLog(goodLog()));
+    XrNegotiateApiLayerRequest request = emptyRequest();
+    ASSERT_EQ(XR_SUCCESS, negotiate(&request));
+    const XrInstanceCreateInfo game = gameCreateInfo();
+
+    // xrCreateApiLayerInstance: the next layer throws.
+    {
+        LoaderChain chain;
+        XrInstance instance = XR_NULL_HANDLE;
+        fakeNext().throwInCreate = true;
+        EXPECT_EQ(XR_ERROR_INITIALIZATION_FAILED, request.createApiLayerInstance(&game, &chain.createInfo, &instance));
+        fakeNext().throwInCreate = false;
+    }
+
+    LoaderChain chain;
+    XrInstance instance = XR_NULL_HANDLE;
+    ASSERT_EQ(XR_SUCCESS, request.createApiLayerInstance(&game, &chain.createInfo, &instance));
+    const auto waitFrame = reinterpret_cast<PFN_xrWaitFrame>(lookup(request, instance, "xrWaitFrame"));
+    const auto endFrame = reinterpret_cast<PFN_xrEndFrame>(lookup(request, instance, "xrEndFrame"));
+    const auto destroy = reinterpret_cast<PFN_xrDestroyInstance>(lookup(request, instance, "xrDestroyInstance"));
+    ASSERT_TRUE(reinterpret_cast<PFN_xrVoidFunction>(waitFrame) != fakeFunction("xrWaitFrame"));
+    ASSERT_TRUE(reinterpret_cast<PFN_xrVoidFunction>(destroy) != fakeFunction("xrDestroyInstance"));
+    const XrSession session = fakeHandle<XrSession>(0x5001);
+
+    // xrGetInstanceProcAddr: the next layer throws.
+    XrResult result = XR_SUCCESS;
+    fakeNext().throwOnceInGipaFor = "xrCreateSession";
+    lookup(request, instance, "xrCreateSession", &result);
+    EXPECT_EQ(XR_ERROR_RUNTIME_FAILURE, result);
+
+    // xrWaitFrame and xrEndFrame: the runtime throws.
+    XrFrameWaitInfo waitInfo = xrStruct<XrFrameWaitInfo>(XR_TYPE_FRAME_WAIT_INFO);
+    XrFrameState state = xrStruct<XrFrameState>(XR_TYPE_FRAME_STATE);
+    fakeNext().throwInWait = true;
+    EXPECT_EQ(XR_ERROR_RUNTIME_FAILURE, waitFrame(session, &waitInfo, &state));
+    fakeNext().throwInWait = false;
+    XrFrameEndInfo endInfo = xrStruct<XrFrameEndInfo>(XR_TYPE_FRAME_END_INFO);
+    fakeNext().throwInEnd = true;
+    EXPECT_EQ(XR_ERROR_RUNTIME_FAILURE, endFrame(session, &endInfo));
+    fakeNext().throwInEnd = false;
+
+    // Frames carry on normally afterwards.
+    EXPECT_EQ(0, runFrames(waitFrame, endFrame, session, 3));
+
+    // xrDestroyInstance: the runtime throws.
+    fakeNext().throwInDestroy = true;
+    EXPECT_EQ(XR_ERROR_RUNTIME_FAILURE, destroy(instance));
+    fakeNext().throwInDestroy = false;
 }
 
 TEST_F(LayerDispatch, UT27_RefusesBadLayerCreateInfo)
@@ -618,6 +798,47 @@ TEST_F(LayerDispatch, UT27_SecondInstancePassesThroughUntouched)
     // The first instance is still hooked.
     EXPECT_TRUE(lookup(request, a, "xrWaitFrame") == aWait);
     EXPECT_TRUE(lookup(request, a, "xrEndFrame") != fakeFunction("xrEndFrame"));
+}
+
+TEST_F(LayerDispatch, UT27_SetupFailureOnSecondInstanceLeavesFirstHooked)
+{
+    // Stepping aside is "for that instance" (FrameHookLayer.h, SR-11). Here the layer's
+    // first allocation after the second create succeeds fails, as when memory runs out
+    // while it records that instance. The first instance, already timed, must keep its
+    // hooks, and its frames and destroy must still reach the runtime.
+    auto layer = makeActiveLayer(settingsWithLog(goodLog()));
+    XrNegotiateApiLayerRequest request = emptyRequest();
+    ASSERT_EQ(XR_SUCCESS, negotiate(&request));
+    const XrInstanceCreateInfo game = gameCreateInfo();
+
+    LoaderChain first;
+    XrInstance a = XR_NULL_HANDLE;
+    ASSERT_EQ(XR_SUCCESS, request.createApiLayerInstance(&game, &first.createInfo, &a));
+    const auto waitFrame = reinterpret_cast<PFN_xrWaitFrame>(lookup(request, a, "xrWaitFrame"));
+    const auto endFrame = reinterpret_cast<PFN_xrEndFrame>(lookup(request, a, "xrEndFrame"));
+    const auto destroyA = reinterpret_cast<PFN_xrDestroyInstance>(lookup(request, a, "xrDestroyInstance"));
+    ASSERT_TRUE(reinterpret_cast<PFN_xrVoidFunction>(waitFrame) != fakeFunction("xrWaitFrame"));
+    ASSERT_TRUE(reinterpret_cast<PFN_xrVoidFunction>(destroyA) != fakeFunction("xrDestroyInstance"));
+
+    LoaderChain second;
+    XrInstance b = XR_NULL_HANDLE;
+    fakeNext().failAllocationAfterCreate = true;
+    EXPECT_EQ(XR_SUCCESS, request.createApiLayerInstance(&game, &second.createInfo, &b));
+    const bool injected = !srxr_test::cancelAllocationFailure();
+    SCOPED_TRACE(injected ? "allocation failed inside the second instance's setup" : "the second instance's setup allocated nothing; no failure injected");
+    EXPECT_EQ(fakeNext().lastCreatedInstance, b);
+
+    // The first instance: still timed, frames pass through, destroy reaches the runtime.
+    const PFN_xrVoidFunction aWait = lookup(request, a, "xrWaitFrame");
+    EXPECT_TRUE(aWait != fakeFunction("xrWaitFrame") && aWait != nullptr && aWait != sentinel());
+    EXPECT_EQ(0, runFrames(waitFrame, endFrame, fakeHandle<XrSession>(0x5001), 3));
+    EXPECT_EQ(3, fakeNext().waitCalls);
+    EXPECT_EQ(3, fakeNext().endCalls);
+    EXPECT_TRUE(layer->log().running());
+    EXPECT_EQ(XR_SUCCESS, destroyA(a));
+    EXPECT_EQ(1, fakeNext().destroyCalls);
+    EXPECT_EQ(a, fakeNext().destroyedInstance);
+    EXPECT_FALSE(layer->log().running());
 }
 
 TEST_F(LayerDispatch, UT27_EachInstanceKeepsItsOwnNextChain)
@@ -774,6 +995,7 @@ namespace
 struct Summary {
     unsigned frames = 0;
     double spanMs = 0, waitMean = 0, waitP99 = 0, waitMax = 0, endMean = 0, endP99 = 0, endMax = 0, layerP99 = 0, layerMax = 0;
+    double layerPerFrameMean = 0;
     unsigned missed = 0, droppedSamples = 0;
     unsigned long long lockMisses = 0, lostLines = 0;
 };
@@ -785,10 +1007,10 @@ bool parseSummary(const std::string& line, Summary& s)
     if (at == std::string::npos) return false;
     const int fields = std::sscanf(line.c_str() + at,
         "frames %u in %lf ms | wait ms mean %lf p99 %lf max %lf | end ms mean %lf p99 %lf max %lf | "
-        "layer ms p99 %lf max %lf | missed %u | dropped samples %u, lock misses %llu, log lines %llu",
+        "layer ms per call p99 %lf max %lf, per frame mean %lf | missed %u | dropped samples %u, lock misses %llu, log lines %llu",
         &s.frames, &s.spanMs, &s.waitMean, &s.waitP99, &s.waitMax, &s.endMean, &s.endP99, &s.endMax, &s.layerP99, &s.layerMax,
-        &s.missed, &s.droppedSamples, &s.lockMisses, &s.lostLines);
-    return fields == 14;
+        &s.layerPerFrameMean, &s.missed, &s.droppedSamples, &s.lockMisses, &s.lostLines);
+    return fields == 15;
 }
 }  // namespace
 
@@ -869,10 +1091,151 @@ TEST_F(FrameHook, UT28_LogsOneSummaryPerClosedWindowAndKeepsSetupLines)
         EXPECT_NEAR(1.0, s.endMax, 0.001);
         EXPECT_NEAR(0.0, s.layerP99, 0.0001);
         EXPECT_NEAR(0.0, s.layerMax, 0.0001);
+        EXPECT_NEAR(0.0, s.layerPerFrameMean, 0.0001);
         EXPECT_EQ(0u, s.missed);
         EXPECT_EQ(0u, s.droppedSamples);
         EXPECT_EQ(0u, s.lockMisses);
     }
+}
+
+TEST_F(FrameHook, UT28_LayerTimePerFrameIsItsTimePerCallSummed)
+{
+    // Every clock read moves the fake clock 1 us, so the layer's own time is above 0.
+    // A frame has two hooked calls, so the mean per frame is above 0 and at most twice
+    // the largest time per call (allowing one call that lands in the next window).
+    srxr_test::setFakeClock(5'000 * kMs, 1'000);
+    fakeNext().waitDownstreamNs = 4 * kMs;
+    fakeNext().endDownstreamNs = 1 * kMs;
+    auto layer = makeActiveLayer(settingsWithLog(goodLog()));
+    XrNegotiateApiLayerRequest request = emptyRequest();
+    ASSERT_EQ(XR_SUCCESS, negotiate(&request));
+    LoaderChain chain;
+    const XrInstanceCreateInfo game = gameCreateInfo();
+    XrInstance instance = XR_NULL_HANDLE;
+    ASSERT_EQ(XR_SUCCESS, request.createApiLayerInstance(&game, &chain.createInfo, &instance));
+    const auto waitFrame = reinterpret_cast<PFN_xrWaitFrame>(lookup(request, instance, "xrWaitFrame"));
+    const auto endFrame = reinterpret_cast<PFN_xrEndFrame>(lookup(request, instance, "xrEndFrame"));
+    EXPECT_EQ(0, runFrames(waitFrame, endFrame, fakeHandle<XrSession>(0x5001), 40, std::chrono::milliseconds(2)));
+    const auto destroy = reinterpret_cast<PFN_xrDestroyInstance>(lookup(request, instance, "xrDestroyInstance"));
+    ASSERT_EQ(XR_SUCCESS, destroy(instance));
+
+    int parsed = 0;
+    for (const std::string& line : srxr_test::readLines(goodLog())) {
+        Summary s;
+        if (!parseSummary(line, s)) continue;
+        ++parsed;
+        SCOPED_TRACE(line);
+        EXPECT_GT(s.layerMax, 0.0);
+        EXPECT_GT(s.layerPerFrameMean, 0.0);
+        EXPECT_LE(s.layerPerFrameMean, 2.0 * s.layerMax * (12.0 / 11.0) + 0.0001);
+    }
+    EXPECT_GE(parsed, 1);
+}
+
+TEST_F(FrameHook, UT28_WaitAndEndFrameOnTwoThreadsAddUp)
+{
+    // Some engines call xrWaitFrame and xrEndFrame on different threads. One thread waits
+    // and another ends, N times each, at the same time. Nothing may crash, every call
+    // reaches the runtime and its result comes back, and a sample the busy timer lock
+    // skips is counted in "lock misses" (FrameHookLayer.h: they count samples lost).
+    constexpr int kFrames = 2000;
+    // Each thread has its own fake clock moving 1 ms per read, so every hooked call
+    // measures the same own time however the threads interleave.
+    srxr_test::setFakeClock(5'000 * kMs, 1 * kMs);
+    fakeNext().displayPeriod = 1 * kMs;
+    srxr::FrameHookSettings settings = settingsWithLog(goodLog());
+    settings.timingWindowNs = 5'000 * kMs;  // the threaded run fits in one window
+    settings.timingCapacityFrames = 4096;
+    auto layer = makeActiveLayer(settings, &srxr_test::fakeThreadClockNs);
+    XrNegotiateApiLayerRequest request = emptyRequest();
+    ASSERT_EQ(XR_SUCCESS, negotiate(&request));
+    LoaderChain chain;
+    const XrInstanceCreateInfo game = gameCreateInfo();
+    XrInstance instance = XR_NULL_HANDLE;
+    ASSERT_EQ(XR_SUCCESS, request.createApiLayerInstance(&game, &chain.createInfo, &instance));
+    const auto waitFrame = reinterpret_cast<PFN_xrWaitFrame>(lookup(request, instance, "xrWaitFrame"));
+    const auto endFrame = reinterpret_cast<PFN_xrEndFrame>(lookup(request, instance, "xrEndFrame"));
+    const XrSession session = fakeHandle<XrSession>(0x5001);
+    const auto framesThenCloseWindow = [&](int frames) {
+        EXPECT_EQ(0, runFrames(waitFrame, endFrame, session, frames));
+        fakeNext().nextDisplayTime += 10'000 * kMs;  // the next frame's display time closes the window
+        EXPECT_EQ(0, runFrames(waitFrame, endFrame, session, 1));
+    };
+
+    // Two single-threaded windows first. In the second (steady state: two hooked calls
+    // per frame) the mean per frame is twice the time per call, which checks that every
+    // hooked call measures the same own time with this clock.
+    framesThenCloseWindow(12);
+    framesThenCloseWindow(12);
+    ASSERT_EQ(0u, layer->timerLockMisses());
+    const int waitsBefore = fakeNext().waitCalls;
+    const int endsBefore = fakeNext().endCalls;
+
+    std::atomic<int> waitFailures{0};
+    std::atomic<int> endFailures{0};
+    std::atomic<int> ready{0};
+    const auto startTogether = [&ready] {
+        ready.fetch_add(1);
+        while (ready.load() < 2) std::this_thread::yield();
+    };
+    std::thread waiter([&] {
+        startTogether();
+        for (int i = 0; i < kFrames; ++i) {
+            XrFrameWaitInfo waitInfo = xrStruct<XrFrameWaitInfo>(XR_TYPE_FRAME_WAIT_INFO);
+            XrFrameState state = xrStruct<XrFrameState>(XR_TYPE_FRAME_STATE);
+            if (waitFrame(session, &waitInfo, &state) != XR_SUCCESS) waitFailures.fetch_add(1);
+        }
+    });
+    std::thread ender([&] {
+        startTogether();
+        for (int i = 0; i < kFrames; ++i) {
+            XrFrameEndInfo endInfo = xrStruct<XrFrameEndInfo>(XR_TYPE_FRAME_END_INFO);
+            if (endFrame(session, &endInfo) != XR_SUCCESS) endFailures.fetch_add(1);
+        }
+    });
+    waiter.join();
+    ender.join();
+    EXPECT_EQ(0, waitFailures.load());
+    EXPECT_EQ(0, endFailures.load());
+    EXPECT_EQ(kFrames, fakeNext().waitCalls - waitsBefore);
+    EXPECT_EQ(kFrames, fakeNext().endCalls - endsBefore);
+
+    // One more frame, 10 s of display time later, closes the window with everything in it.
+    fakeNext().nextDisplayTime += 10'000 * kMs;
+    EXPECT_EQ(0, runFrames(waitFrame, endFrame, session, 1));
+    const uint64_t lockMisses = layer->timerLockMisses();
+    const auto destroy = reinterpret_cast<PFN_xrDestroyInstance>(lookup(request, instance, "xrDestroyInstance"));
+    ASSERT_EQ(XR_SUCCESS, destroy(instance));
+
+    std::vector<Summary> summaries;
+    for (const std::string& line : srxr_test::readLines(goodLog())) {
+        Summary s;
+        if (parseSummary(line, s)) summaries.push_back(s);
+    }
+    ASSERT_EQ(3u, summaries.size()) << "dropped log lines: " << layer->log().droppedLines();
+    const Summary& steady = summaries[1];
+    ASSERT_GT(steady.layerMax, 0.0);
+    ASSERT_NEAR(steady.layerMax, steady.layerP99, 0.0001);
+    ASSERT_NEAR(2.0 * steady.layerMax, steady.layerPerFrameMean, 0.0002) << "not every hooked call measures the same own time with this clock";
+    const double perCallMs = steady.layerMax;
+
+    const Summary& s = summaries[2];
+    EXPECT_NEAR(perCallMs, s.layerMax, 0.0001);
+    const uint64_t ends = kFrames + 1;
+    EXPECT_LE(static_cast<uint64_t>(s.frames), ends);
+    // Own-time samples in the window: the window's total own time over the time per call.
+    const double ownSamples = s.layerPerFrameMean * s.frames / perCallMs;
+    const auto ownKept = static_cast<uint64_t>(std::llround(ownSamples));
+    ASSERT_NEAR(static_cast<double>(ownKept), ownSamples, 0.2);
+    // Every call offers its downstream time and its own time. A skipped xrWaitFrame
+    // sample (its wait time with its own time), xrEndFrame time and xrEndFrame own time
+    // each count at least one miss: at least 3 (N + 1) - frames - own samples kept. The
+    // -1 allows the own time of a window's closing call to sit in either window.
+    const uint64_t kept = s.frames + ownKept + 1;
+    ASSERT_LE(kept, 3 * ends);
+    EXPECT_GE(lockMisses, 3 * ends - kept) << "frames " << s.frames << ", own samples " << ownKept << ", lock misses " << lockMisses;
+    EXPECT_EQ(lockMisses, s.lockMisses);
+    EXPECT_EQ(0u, s.droppedSamples);
 }
 
 TEST_F(FrameHook, UT28_HookedFramesDontAllocateAfterWarmUp)

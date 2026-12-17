@@ -15,6 +15,8 @@ namespace
 std::atomic<bool> g_counting{false};
 std::atomic<uint64_t> g_allocations{0};
 std::thread::id g_countingThread;  // written before g_counting is set, read after it is seen set
+std::atomic<bool> g_failArmed{false};
+std::thread::id g_failThread;  // written before g_failArmed is set
 
 void countAllocation()
 {
@@ -25,6 +27,10 @@ void countAllocation()
 
 void* allocate(std::size_t size)
 {
+    if (g_failArmed.load(std::memory_order_acquire) && std::this_thread::get_id() == g_failThread) {
+        g_failArmed.store(false, std::memory_order_release);
+        return nullptr;
+    }
     countAllocation();
     return std::malloc(size == 0 ? 1 : size);
 }
@@ -80,6 +86,14 @@ void startCountingAllocations()
     g_countingThread = std::this_thread::get_id();
     g_counting.store(true, std::memory_order_release);
 }
+
+void failNextAllocationOnThisThread()
+{
+    g_failThread = std::this_thread::get_id();
+    g_failArmed.store(true, std::memory_order_release);
+}
+
+bool cancelAllocationFailure() { return g_failArmed.exchange(false, std::memory_order_acq_rel); }
 
 uint64_t stopCountingAllocations()
 {

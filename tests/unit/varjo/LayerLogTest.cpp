@@ -1,5 +1,5 @@
 // UT-26 (proposed): LayerLog, the layer's text log until the Logger replaces it (IF-09).
-// Written from the design in src/varjo/FrameHook/LayerLog.h (b4f27a6): write() never
+// Written from the design in src/varjo/FrameHook/LayerLog.h (0b4fdda): write() never
 // blocks and never allocates, and drops and counts a line when stopped, busy or full;
 // writeOutsideFrame() waits for the lock and drops only when stopped or full; a line
 // that arrives while stop() runs is written or counted as dropped, never lost; start()

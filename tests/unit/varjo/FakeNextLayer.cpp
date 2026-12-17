@@ -3,6 +3,9 @@
 #include <atomic>
 #include <cstdio>
 #include <cstring>
+#include <stdexcept>
+
+#include "FrameHookTestSupport.hpp"
 
 namespace srxr_test
 {
@@ -21,6 +24,7 @@ XRAPI_ATTR XrResult XRAPI_CALL fakeWaitFrame(XrSession session, const XrFrameWai
     if (info != nullptr) f.waitInfoCopy = *info;
     f.waitStateNext = state != nullptr ? state->next : nullptr;
     advanceFakeClock(f.waitDownstreamNs);
+    if (f.throwInWait) throw std::runtime_error("fake xrWaitFrame threw");
     if (XR_FAILED(f.waitResult) || state == nullptr) return f.waitResult;  // a failing runtime leaves the state alone
     state->predictedDisplayTime = f.nextDisplayTime;
     state->predictedDisplayPeriod = f.displayPeriod;
@@ -44,6 +48,7 @@ XRAPI_ATTR XrResult XRAPI_CALL fakeEndFrame(XrSession session, const XrFrameEndI
         }
     }
     advanceFakeClock(f.endDownstreamNs);
+    if (f.throwInEnd) throw std::runtime_error("fake xrEndFrame threw");
     return f.endResult;
 }
 
@@ -51,6 +56,7 @@ XRAPI_ATTR XrResult XRAPI_CALL fakeDestroyInstance(XrInstance instance)
 {
     ++g_fake.destroyCalls;
     g_fake.destroyedInstance = instance;
+    if (g_fake.throwInDestroy) throw std::runtime_error("fake xrDestroyInstance threw");
     return g_fake.destroyResult;
 }
 
@@ -85,6 +91,14 @@ void resetFakeNext() { g_fake = FakeNext{}; }
 
 int64_t fakeClockNs() { return g_nowNs.fetch_add(g_stepNs.load()); }
 
+int64_t fakeThreadClockNs()
+{
+    thread_local int64_t now = 1'000'000'000;
+    const int64_t value = now;
+    now += g_stepNs.load();
+    return value;
+}
+
 void setFakeClock(int64_t nowNs, int64_t stepNs)
 {
     g_nowNs.store(nowNs);
@@ -116,7 +130,11 @@ XrResult getInstanceProcAddrOnChain(int chain, XrInstance instance, const char* 
     f.gipaInstance = instance;
     std::snprintf(f.gipaName, sizeof(f.gipaName), "%s", name != nullptr ? name : "");
     if (function == nullptr || name == nullptr) return XR_ERROR_VALIDATION_FAILURE;
-    *function = fakeFunction(name);
+    if (f.throwOnceInGipaFor != nullptr && std::strcmp(name, f.throwOnceInGipaFor) == 0) {
+        f.throwOnceInGipaFor = nullptr;
+        throw std::runtime_error("fake xrGetInstanceProcAddr threw");
+    }
+    *function = f.hideDestroyInstance && std::strcmp(name, "xrDestroyInstance") == 0 ? nullptr : fakeFunction(name);
     return *function != nullptr ? XR_SUCCESS : XR_ERROR_FUNCTION_UNSUPPORTED;
 }
 
@@ -155,10 +173,15 @@ XRAPI_ATTR XrResult XRAPI_CALL fakeNextCreateApiLayerInstance(const XrInstanceCr
     }
     f.createHadLayerInfo = layerInfo != nullptr;
     if (layerInfo != nullptr) f.createLayerInfoCopy = *layerInfo;
+    if (f.throwInCreate) throw std::runtime_error("fake xrCreateApiLayerInstance threw");
     if (XR_FAILED(f.createResult) || instance == nullptr) return f.createResult;
     *instance = fakeHandle<XrInstance>(f.forcedInstanceHandle != 0 ? f.forcedInstanceHandle
                                                                    : kFakeInstanceBase + static_cast<uint64_t>(f.createCalls));
     f.lastCreatedInstance = *instance;
+    if (f.failAllocationAfterCreate) {
+        f.failAllocationAfterCreate = false;
+        failNextAllocationOnThisThread();
+    }
     return f.createResult;
 }
 }  // namespace srxr_test

@@ -4,6 +4,7 @@
 // are mean, nearest-rank p99 and max in ms; missed frames are counted when two
 // consecutive predicted display times are more than 1.5 periods apart, as
 // round(delta / period) - 1, and carry across windows; negative durations count as 0;
+// hookPerFrameMeanMs is the window's total hook time divided by its frames (0b4fdda);
 // reset() clears everything; the add* calls never allocate.
 
 #include <gtest/gtest.h>
@@ -101,6 +102,7 @@ TEST(FrameTimer, UT25_WindowClosesWhenFullWithoutDroppingSamples)
         // Two hooked calls per frame: a window of full frames keeps every hook sample.
         EXPECT_EQ(8u, out.hook.count);
         EXPECT_EQ(0u, out.droppedSamples);
+        EXPECT_NEAR(0.040, out.hookPerFrameMeanMs, kTolMs);  // 10 + 30 us a frame
     }
 }
 
@@ -162,6 +164,36 @@ TEST(FrameTimer, UT25_StatsAreMeanNearestRankP99AndMax)
     EXPECT_NEAR(0.020, out.hook.meanMs, kTolMs);
     EXPECT_NEAR(0.030, out.hook.p99Ms, kTolMs);
     EXPECT_NEAR(0.030, out.hook.maxMs, kTolMs);
+    // Per frame: (150 x 10 us + 150 x 30 us) / 150 frames.
+    EXPECT_NEAR(0.040, out.hookPerFrameMeanMs, kTolMs);
+}
+
+TEST(FrameTimer, UT25_HookPerFrameMeanIsWindowHookTimeOverFrames)
+{
+    // Three frames, with 1, 2 and 3 hooked calls of 1 ms: 6 ms over 3 frames is 2 ms a
+    // frame, while the mean per call is 1 ms.
+    srxr::FrameTimer timer(1000 * kMs, 3);
+    srxr::FrameTimingSummary out;
+    bool closed = false;
+    for (int k = 0; k < 3; ++k) {
+        timer.addWaitFrame(1 * kMs, k * 10 * kMs, 10 * kMs);
+        for (int h = 0; h <= k; ++h) timer.addHook(1 * kMs);
+        closed = timer.addEndFrame(1 * kMs, out);
+    }
+    ASSERT_TRUE(closed);
+    EXPECT_EQ(3u, out.frames);
+    EXPECT_EQ(6u, out.hook.count);
+    EXPECT_NEAR(1.0, out.hook.meanMs, kTolMs);
+    EXPECT_NEAR(2.0, out.hookPerFrameMeanMs, kTolMs);
+
+    // The next window starts its total again.
+    for (int k = 3; k < 6; ++k) {
+        timer.addWaitFrame(1 * kMs, k * 10 * kMs, 10 * kMs);
+        timer.addHook(3 * kMs);
+        closed = timer.addEndFrame(1 * kMs, out);
+    }
+    ASSERT_TRUE(closed);
+    EXPECT_NEAR(3.0, out.hookPerFrameMeanMs, kTolMs);
 }
 
 TEST(FrameTimer, UT25_StatsWithNoSamplesAreZero)
@@ -178,6 +210,7 @@ TEST(FrameTimer, UT25_StatsWithNoSamplesAreZero)
     EXPECT_EQ(0.0, out.hook.meanMs);
     EXPECT_EQ(0.0, out.hook.p99Ms);
     EXPECT_EQ(0.0, out.hook.maxMs);
+    EXPECT_EQ(0.0, out.hookPerFrameMeanMs);
 }
 
 TEST(FrameTimer, UT25_NegativeDurationsCountAsZero)
@@ -205,6 +238,7 @@ TEST(FrameTimer, UT25_NegativeDurationsCountAsZero)
     EXPECT_EQ(2u, out.hook.count);
     EXPECT_NEAR(2.0, out.hook.meanMs, kTolMs);
     EXPECT_NEAR(4.0, out.hook.maxMs, kTolMs);
+    EXPECT_NEAR(2.0, out.hookPerFrameMeanMs, kTolMs);  // (0 + 4 ms) / 2 frames
 }
 
 TEST(FrameTimer, UT25_CountsMissedFramesBetweenDisplayTimes)

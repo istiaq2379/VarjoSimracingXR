@@ -39,4 +39,10 @@ std::vector<std::string> linesContaining(const std::vector<std::string>& lines, 
 // isn't replaced, so it isn't counted; nothing under test uses it.
 void startCountingAllocations();
 uint64_t stopCountingAllocations();
+
+// The calling thread's next operator new fails (throws std::bad_alloc, or returns
+// nullptr for the nothrow forms), once. Stands in for an out-of-memory inside the layer.
+void failNextAllocationOnThisThread();
+// Disarms a failure that no allocation used; true if it was still armed.
+bool cancelAllocationFailure();
 }  // namespace srxr_test
