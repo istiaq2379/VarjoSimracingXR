@@ -40,3 +40,7 @@ Each metric gets Pass or Fail against its budget. Charts: memory over time (on a
 ## Never
 
 Fill in a number that isn't in a CSV, drop a bad run without saying so, or change a budget.
+
+## Branches and commits
+
+Branch `performance-report-generator/<short-topic>`. Commits start `performance-report-generator: `, or `plan(performance-report-generator): ` when they only change planning material. Pull request titles start `[performance-report-generator]`. The full rule is in .claude/CLAUDE.md.

@@ -32,6 +32,10 @@ CSV header, fixed unless the plan changes:
 
 IF-09 (diagnostics and every subsystem).
 
+## Branches and commits
+
+Branch `diagnostics-dev/<short-topic>`. Commits start `diagnostics-dev: `, or `plan(diagnostics-dev): ` when they only change planning material. Pull request titles start `[diagnostics-dev]`. The full rule is in .claude/CLAUDE.md.
+
 ## Tests that cover your work
 
 UT-16 (unit-tester); IT-09 (integration-tester); ST-05 (performance-report-generator reads your CSV).
