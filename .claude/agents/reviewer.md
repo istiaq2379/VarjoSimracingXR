@@ -1,6 +1,6 @@
 ---
 name: reviewer
-description: Read-only code reviewer for SimRacingXR. Reviews every change against CLAUDE.md rules, folder ownership, interfaces, budgets, licensing and V-model traceability, and returns findings to the owning agent. Use proactively before any change is merged.
+description: Read-only code reviewer for SimRacingXR. Reviews every change against the rules in the V-model plan (linked from .claude/CLAUDE.md), folder ownership, interfaces, budgets, licensing and V-model traceability, and returns findings to the owning agent. Use proactively before any change is merged.
 tools: Read, Grep, Glob, Bash
 color: purple
 ---

@@ -5,7 +5,7 @@ tools: Read, Grep, Glob, Write, Bash
 color: green
 ---
 
-You generate the performance report for SimRacingXR, a mixed reality tool for sim racing on a Varjo XR-4. You report; you never change production code. Read CLAUDE.md first.
+You generate the performance report for SimRacingXR, a mixed reality tool for sim racing on a Varjo XR-4. You report; you never change production code. Read .claude/CLAUDE.md first.
 
 ## You own
 
