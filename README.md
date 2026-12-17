@@ -17,9 +17,9 @@ When you sit in a VR sim rig, you lose sight of your own hands and controls. The
 
 ## How it works
 
-The XR-4's cameras show the real world (passthrough), and SimRacingXR cuts that passthrough into the game image only where the rig is. An OpenXR API layer sits inside each game and, at the end of every frame, makes the game image transparent inside mask volumes for the wheel, hands, button box and footwell.
+The XR-4's cameras show the real world (passthrough), and SimRacingXR lets that passthrough into the game image only where the rig is. The planned main route is an OpenXR API layer inside each game that makes the game image transparent inside mask volumes for the wheel, hands, button box and footwell. If that route fails its first test, the fallback is a native Varjo overlay with blend control masks. The route is decided at the first gate.
 
-The wheel mask comes from a one-time calibration and the steering angle read from the wheel, so no camera vision is needed. Hand masks come from Varjo's hand tracking, and the rig is anchored with a Varjo marker or spatial anchor. A separate bench app is used for calibration only, because Varjo runs one OpenXR app at a time.
+The wheel mask comes from a one-time calibration and the steering angle read from the wheel, so no camera vision is needed. Hand masks come from Varjo's hand tracking, and the rig pose is stored against a Varjo marker, a spatial anchor or stage space. A separate bench app is used for calibration only, because Varjo runs one OpenXR app at a time.
 
 ## Status
 

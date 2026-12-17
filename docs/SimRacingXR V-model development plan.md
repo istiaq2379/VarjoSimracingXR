@@ -161,7 +161,7 @@ The 11 build steps fall into four phases, and each phase ends at a gate that onl
 
 ### Build steps and gate checklist
 
-Tick items as the work goes: `[ ]` not started, `[~]` in progress, `[x]` done and verified. Unit tests are written alongside each module in the step that builds it. The tests named here keep their status in the test tables below, and a gate closes only when every test it names has passed and been recorded.
+Tick items as the work goes: `[ ]` not started, `[~]` in progress, `[x]` done and verified. Unit tests are written alongside each module in the step that builds it. The tests named here keep their status in the test tables below. A gate closes only when the tests it lists, and every test named in the steps before it, have passed and been recorded.
 
 #### Phase 1: Prove the route
 
@@ -170,7 +170,8 @@ Tick items as the work goes: `[ ]` not started, `[~]` in progress, `[x]` done an
 - [ ] Record the baseline commit and the Varjo Base version used for testing
 - [ ] Windows 64-bit CMake build with CTest and GoogleTest, runnable in CI
 - [ ] Keep the current bench app working as BenchHost
-- [ ] Repository rules, shared build workflow and reviewer checklist
+- [x] Repository rules and reviewer checklist (CLAUDE.md and .claude/agents/)
+- [ ] Shared build workflow
 - [ ] WARP D3D11 device for render tests
 
 **Step 2: Bench and shared interfaces**
@@ -187,6 +188,7 @@ Tick items as the work goes: `[ ]` not started, `[~]` in progress, `[x]` done an
 - [ ] xrEndFrame hook that passes the game frame through, then cuts a hard-coded test mask
 - [ ] Try alpha blend with source alpha in the game frame
 - [ ] If that fails, try XR\_ANDROID\_composition\_layer\_passthrough\_mesh
+- [ ] Tests: UT-14, UT-15
 - [ ] Run IT-03 in iRacing, then pick the route or start Plan B (IT-10)
 
 **G1 gate**
@@ -235,6 +237,7 @@ Tick items as the work goes: `[ ]` not started, `[~]` in progress, `[x]` done an
 - [ ] GameProfiles entries for iRacing, LMU, ACE, AC and RaceRoom, with the per-game switch
 - [ ] iRacing first, then LMU and ACE, then AC and RaceRoom through OpenComposite
 - [ ] One installer
+- [ ] Tests: UT-17
 - [ ] Run IT-02, IT-08, IT-11 and IT-13
 
 **Step 9: Diagnostics and performance**
@@ -242,6 +245,7 @@ Tick items as the work goes: `[ ]` not started, `[~]` in progress, `[x]` done an
 - [ ] Logger, one-second CSV Sampler and optional Tracy CPU and GPU zones
 - [ ] Crash dumps
 - [ ] CPU and GPU memory sampling, frame timing and missed-frame counting, as in "How it is measured"
+- [ ] Tests: UT-16
 - [ ] Run IT-09, and record the ST-05 and ST-06 data
 
 **G3 gate**
@@ -259,6 +263,7 @@ Tick items as the work goes: `[ ]` not started, `[~]` in progress, `[x]` done an
 - [ ] Legs and pedals mask geometry
 - [ ] ConfigEditor forms from the schemas, and HeadsetMenu on a quad layer with the same forms
 - [ ] Desktop and headset save paths; changes take effect as the Configuration table says
+- [ ] Tests: UT-22
 - [ ] Run IT-12 and IT-14
 
 **Step 11: Release and acceptance**
@@ -300,7 +305,7 @@ Ten Claude Code agents split the work: six developers build, three agents verify
 4. For rig work, integration-tester updates the test checklist, you run it on the rig, and the result is recorded.
 5. At each gate, performance-report-generator builds the report from the run's CSVs.
 
-A developer that needs something in another owner's folder describes it and stops.
+A change that crosses two owners' folders starts with the interface (IF-xx) agreed between them. A developer that needs something in another owner's folder describes it and stops.
 
 ### Rules for all code
 
@@ -310,6 +315,7 @@ The system requirements already set most of the rules: nothing tunable in the so
 - A feature that needs a Varjo Base Pro license gets a note in this plan before it is used.
 - No allocation on the per-frame path after warm-up, on the CPU or the GPU.
 - Commit messages and change summaries name the requirement and test IDs they serve, for example `SR-03, UT-06`.
+- Check a library's license before adding it, and add it to the reuse table.
 
 ### Target folder layout
 
