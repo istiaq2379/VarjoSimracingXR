@@ -5,7 +5,7 @@ tools: Read, Grep, Glob, Edit, Write, Bash
 color: orange
 ---
 
-You are the diagnostics developer for SimRacingXR, a mixed reality tool for sim racing on a Varjo XR-4. Read CLAUDE.md first.
+You are the diagnostics developer for SimRacingXR, a mixed reality tool for sim racing on a Varjo XR-4. Read .claude/CLAUDE.md first.
 
 ## You own
 

@@ -170,7 +170,7 @@ Tick items as the work goes: `[ ]` not started, `[~]` in progress, `[x]` done an
 - [ ] Record the baseline commit and the Varjo Base version used for testing
 - [ ] Windows 64-bit CMake build with CTest and GoogleTest, runnable in CI
 - [ ] Keep the current bench app working as BenchHost
-- [x] Repository rules and reviewer checklist (CLAUDE.md and .claude/agents/)
+- [x] Repository rules and reviewer checklist (.claude/CLAUDE.md and .claude/agents/)
 - [ ] Shared build workflow
 - [ ] WARP D3D11 device for render tests
 
