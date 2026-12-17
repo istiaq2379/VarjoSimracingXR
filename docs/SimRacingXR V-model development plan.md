@@ -117,7 +117,7 @@ Twenty-three modules, grouped by subsystem; the integration layer's modules are 
 | Detection | HandMask | Capsules from hand joints | Fallback volume when joints are invalid | UT-13 |
 | Detection | PoseFilter | Smooths marker and hand poses | One Euro filter, settings in pipeline.json | UT-21 |
 | Detection | MaskGeometry | Meshes for mask volumes | Grow masks by inflating sizes and radii, never by pushing faces out | UT-08 |
-| Varjo integration | LayerDispatch | Loader negotiation and the dispatch chain; hands the hooked calls to FrameHook; enables the extensions the layer needs | Built from OpenXR-Layer-Template; calls the layer doesn't hook go straight to the next layer; if its own setup fails, it steps aside | UT-24 |
+| Varjo integration | LayerDispatch | Loader negotiation and the dispatch chain; hands the hooked calls to FrameHook; enables the extensions the layer needs | Written from the OpenXR loader spec, with OpenXR-Layer-Template as a reference; calls the layer doesn't hook go straight to the next layer; if its own setup fails, it steps aside | UT-24 |
 | Varjo integration | FrameHook | What the layer does in the hooked calls: off, pass-through, masking | Any error falls back to pass-through | UT-15 |
 | Varjo integration | MaskRenderer | Draws the masks for the chosen route | Alpha in the game frame or a passthrough mesh, picked in pipeline.json | UT-14 |
 | OpenXR integration | GameProfiles | Per-game enable list and route | From games.json, matched by executable name; asked once per game start, never per frame | UT-17 |
@@ -137,7 +137,7 @@ Most of the hard parts already exist as proven algorithms or permissive open-sou
 
 | Subsystem | Need | Reuse | License |
 | --- | --- | --- | --- |
-| Varjo integration | API layer skeleton: loader registration, call dispatch | [OpenXR-Layer-Template](https://github.com/mbucchia/OpenXR-Layer-Template) | MIT |
+| Varjo integration | API layer skeleton: loader negotiation, call dispatch | Written from the OpenXR loader spec; [OpenXR-Layer-Template](https://github.com/mbucchia/OpenXR-Layer-Template) is a reference only | MIT (reference only) |
 | OpenXR integration | Check the layer against the OpenXR spec in every game (test only, not shipped) | Core validation and api_dump API layers from [OpenXR-SDK-Source](https://github.com/KhronosGroup/OpenXR-SDK-Source) | Apache 2.0 |
 | Varjo integration | Passthrough only inside the rig | Alpha in the game frame, or a passthrough mesh layer (XR\_ANDROID\_composition\_layer\_passthrough\_mesh), which [Varjo’s mixed reality docs](https://developer.varjo.com/docs/openxr/mixed-reality) name for cockpits; try both at step 3 | Varjo runtime |
 | Detection | Rig anchor | XR\_VARJO\_marker\_tracking, averaged over several frames, then frozen by the centre key | Varjo runtime |
@@ -189,7 +189,7 @@ Tick items as the work goes: `[ ]` not started, `[~]` in progress, `[x]` done an
 
 **Step 3: Decide the masking route**
 
-- [ ] LayerDispatch from OpenXR-Layer-Template, with its manifest
+- [ ] LayerDispatch written from the OpenXR loader spec (OpenXR-Layer-Template as a reference), with its manifest
 - [ ] Development registration with the manifest's `enable_environment` variable, so the layer loads only where that variable is set until GameProfiles exists. The loader reads it from the game's own environment, so iRacing gets a launch script that sets it; never set it user-wide, which would load the layer into every OpenXR app, the bench included
 - [ ] xrEndFrame hook that passes the game frame through, then cuts a hard-coded test mask
 - [ ] Try alpha blend with source alpha in the game frame

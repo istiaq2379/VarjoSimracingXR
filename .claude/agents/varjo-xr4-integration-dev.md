@@ -22,7 +22,7 @@ You are the Varjo XR-4 integration developer for SimRacingXR, a mixed reality to
 
 ## How to build it
 
-- Build LayerDispatch from OpenXR-Layer-Template (MIT). openxr-integration-dev registers it, tells it per game whether it is on and what the game submits (IF-10), and runs every game with the core validation layer; fix what those runs find. The boundary table is in openxr-integration-dev.md.
+- Write LayerDispatch from the OpenXR loader spec, with OpenXR-Layer-Template (MIT) as a reference only. openxr-integration-dev registers it, tells it per game whether it is on and what the game submits (IF-10), and runs every game with the core validation layer; fix what those runs find. The boundary table is in openxr-integration-dev.md.
 - Submit with XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND and source alpha; alpha 0 only inside mask volumes.
 - Step 3 spike: one hard-coded box in iRacing (IT-03). Also try XR_ANDROID_composition_layer_passthrough_mesh, which Varjo documents for cockpits. Report which route works.
 - Varjo allows one OpenXR app at a time: the bench and a game never run together.
