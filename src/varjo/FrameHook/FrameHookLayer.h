@@ -1,0 +1,91 @@
+#pragma once
+
+// FrameHook: the OpenXR API layer core (IF-01). This skeleton sits between the
+// game and the next layer or runtime, passes every call through unchanged, and
+// times the game's xrWaitFrame and xrEndFrame calls. It hooks only
+// xrGetInstanceProcAddr, xrWaitFrame, xrEndFrame and xrDestroyInstance; every
+// other function goes straight to the next layer or the runtime.
+//
+// Written from the OpenXR loader specification ("API layer interaction"). No code
+// from OpenXR-Layer-Template is copied. XR_NO_PROTOTYPES is defined for this code,
+// so it can never call the loader directly: every downstream call goes through a
+// function pointer from the next layer.
+//
+// SR-11: the game's calls and results always pass through unchanged. If the
+// layer's own setup fails (today: the log can't be opened), it steps aside for
+// that instance and hooks nothing, so every call goes straight to the next layer.
+
+#include <openxr/openxr.h>
+#include <openxr/openxr_loader_negotiation.h>
+
+#include <atomic>
+#include <cstdint>
+#include <mutex>
+#include <string>
+
+#include "FrameHookSettings.h"
+#include "FrameTimer.h"
+#include "LayerLog.h"
+
+namespace srxr
+{
+class FrameHookLayer
+{
+public:
+    using ClockNs = int64_t (*)();  // monotonic nanoseconds
+
+    // layerName must match the manifest. Allocates the timer and log queue here,
+    // never on the per-frame path.
+    FrameHookLayer(std::string layerName, FrameHookSettings settings, ClockNs clock);
+
+    // The loader entry points, in the order the loader uses them.
+    XrResult negotiate(const XrNegotiateLoaderInfo* loaderInfo, const char* layerName, XrNegotiateApiLayerRequest* request);
+    XrResult createApiLayerInstance(const XrInstanceCreateInfo* info, const XrApiLayerCreateInfo* layerInfo, XrInstance* instance);
+    XrResult getInstanceProcAddr(XrInstance instance, const char* name, PFN_xrVoidFunction* function);
+
+    // The hooked calls.
+    XrResult waitFrame(XrSession session, const XrFrameWaitInfo* frameWaitInfo, XrFrameState* frameState);
+    XrResult endFrame(XrSession session, const XrFrameEndInfo* frameEndInfo);
+    XrResult destroyInstance(XrInstance instance);
+
+    const LayerLog& log() const { return m_log; }
+    // Timing samples skipped because the wait and end hooks ran at the same moment on two threads.
+    uint64_t timerLockMisses() const { return m_timerLockMisses.load(std::memory_order_relaxed); }
+
+private:
+    bool startLog(const XrInstanceCreateInfo& info);  // false: setup failed, step aside
+    void recordHook(int64_t ownNs);
+
+    const std::string m_layerName;
+    const FrameHookSettings m_settings;
+    const ClockNs m_clock;
+
+    std::mutex m_setupMutex;  // instance create and destroy only; never taken per frame
+
+    // Set when the game's instance is created through this layer, cleared when it is destroyed.
+    // The next layer's xrGetInstanceProcAddr stays: it is the same function for every instance.
+    std::atomic<PFN_xrGetInstanceProcAddr> m_nextGetInstanceProcAddr{nullptr};
+    std::atomic<XrInstance> m_instance{XR_NULL_HANDLE};
+    std::atomic<PFN_xrWaitFrame> m_nextWaitFrame{nullptr};
+    std::atomic<PFN_xrEndFrame> m_nextEndFrame{nullptr};
+    std::atomic<PFN_xrDestroyInstance> m_nextDestroyInstance{nullptr};
+
+    std::mutex m_timerMutex;  // per frame only with try_lock: a busy lock skips the sample
+    FrameTimer m_timer;
+    std::atomic<uint64_t> m_timerLockMisses{0};
+
+    LayerLog m_log;
+};
+
+// The process-wide layer behind the exported entry points. Created on first use
+// with the bootstrap settings and never destroyed, so nothing runs at DLL unload.
+FrameHookLayer& activeLayer();
+
+// Tests only: route the entry points to another layer; nullptr goes back to the
+// process-wide one. Not thread-safe.
+void setActiveLayerForTesting(FrameHookLayer* layer);
+
+// The body of the exported xrNegotiateLoaderApiLayerInterface. Catches everything,
+// so no exception crosses into the loader.
+XrResult negotiateLoaderApiLayerInterface(const XrNegotiateLoaderInfo* loaderInfo, const char* layerName, XrNegotiateApiLayerRequest* request);
+}  // namespace srxr
