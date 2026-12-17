@@ -58,6 +58,12 @@ endif()
 
 if(SRXR_BUILD_LAYER_DLL)
     add_library(${SRXR_LAYER_TARGET} SHARED FrameHook/LayerEntry.cpp)
+    # Static C++ runtime: inside a game the layer must not use whichever msvcp140.dll
+    # the game loads. An older one than the build's crashes on the first std::mutex lock.
+    # Only for the DLL build; tests/unit turns the DLL off and keeps GoogleTest's /MD.
+    if(MSVC)
+        set_property(TARGET srxr_framehook ${SRXR_LAYER_TARGET} PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    endif()
     target_link_libraries(${SRXR_LAYER_TARGET} PRIVATE srxr_framehook)
     # No "lib" prefix on any platform, so the manifest names the same file everywhere.
     set_target_properties(${SRXR_LAYER_TARGET} PROPERTIES

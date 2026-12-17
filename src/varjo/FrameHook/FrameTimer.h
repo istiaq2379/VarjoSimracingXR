@@ -29,7 +29,8 @@ struct FrameTimingSummary {
     double displaySpanMs = 0.0;   // last minus first predicted display time of the window's xrWaitFrame calls
     DurationStats waitFrame;      // time spent in the downstream xrWaitFrame
     DurationStats endFrame;       // time spent in the downstream xrEndFrame
-    DurationStats hook;           // the layer's own time per hooked call, downstream time excluded
+    DurationStats hook;           // the layer's own time per hooked call (wait and end separately), downstream excluded
+    double hookPerFrameMeanMs = 0.0;  // the layer's own time in the window divided by frames: the SR-07 budget's unit
     uint32_t missedFrames = 0;    // display periods skipped between consecutive xrWaitFrame results
     uint32_t droppedSamples = 0;  // samples not stored because a window buffer was full
 };

@@ -116,6 +116,13 @@ void FrameTimer::closeWindow(FrameTimingSummary& out)
     out.waitFrame = stats(m_wait);
     out.endFrame = stats(m_end);
     out.hook = stats(m_hook);
+    if (!m_end.empty()) {
+        int64_t hookTotal = 0;
+        for (const int64_t value : m_hook) {
+            hookTotal += value;
+        }
+        out.hookPerFrameMeanMs = static_cast<double>(hookTotal) / static_cast<double>(m_end.size()) / kNsPerMs;
+    }
     out.missedFrames = m_missed;
     out.droppedSamples = m_dropped;
 

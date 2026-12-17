@@ -13,13 +13,17 @@
 //
 // Once per timing window (a second) the layer writes one line to its log:
 //   frames <n> in <span> ms | wait ms mean <a> p99 <b> max <c> | end ms mean <a> p99 <b> max <c> |
-//   layer ms p99 <a> max <b> | missed <n> | dropped samples <n>, lock misses <n>, log lines <n>
-// wait and end are the downstream xrWaitFrame and xrEndFrame; layer is this layer's
-// own time per hooked call; the last three count samples and log lines lost so far.
+//   layer ms per call p99 <a> max <b>, per frame mean <c> | missed <n> | dropped samples <n>, lock misses <n>, log lines <n>
+// wait and end are the downstream xrWaitFrame and xrEndFrame; "layer" is this layer's
+// own time, per hooked call and as a mean per frame (the SR-07 budget's unit); the last
+// three count samples and log lines lost so far.
 //
 // SR-11: the game's calls and results always pass through unchanged. If the
-// layer's own setup fails (today: the log can't be opened), it steps aside for
-// that instance and hooks nothing, so every call goes straight to the next layer.
+// layer's own setup fails (the log can't be opened, xrDestroyInstance can't be
+// found downstream, or anything throws), it steps aside for that instance and
+// hooks nothing, so every call goes straight to the next layer. On Windows the
+// cause goes to the debugger output (OutputDebugString), since the log may be
+// what failed. No exception ever leaves the layer into the loader or the game.
 
 #include <openxr/openxr.h>
 #include <openxr/openxr_loader_negotiation.h>
@@ -62,6 +66,9 @@ public:
 
 private:
     bool startLog(const XrInstanceCreateInfo& info);  // false: setup failed, step aside
+    void stepAside(const char* cause);
+    void recordEndFrame(int64_t durationNs);
+    void teardown(XrInstance instance, XrResult destroyResult);
     void recordHook(int64_t ownNs);
 
     const std::string m_layerName;
