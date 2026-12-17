@@ -15,13 +15,17 @@
 //   frames <n> in <span> ms | wait ms mean <a> p99 <b> max <c> | end ms mean <a> p99 <b> max <c> |
 //   layer ms per call p99 <a> max <b>, per frame mean <c> | missed <n> | dropped samples <n>, lock misses <n>, log lines <n>
 // wait and end are the downstream xrWaitFrame and xrEndFrame; "layer" is this layer's
-// own time, per hooked call and as a mean per frame (the SR-07 budget's unit); the last
-// three count samples and log lines lost so far.
+// own time, per hooked call and as a mean per frame (the SR-07 budget's unit).
+// dropped samples: samples this window couldn't keep because a buffer was full.
+// lock misses: hooked calls so far whose timing was skipped because the other hook
+// held the timer; each such call loses all of its samples (wait or end, and own time).
+// log lines: log lines lost so far because the log queue was full or busy.
 //
 // SR-11: the game's calls and results always pass through unchanged. If the
 // layer's own setup fails (the log can't be opened, xrDestroyInstance can't be
 // found downstream, or anything throws), it steps aside for that instance and
-// hooks nothing, so every call goes straight to the next layer. On Windows the
+// hooks nothing, so every call goes straight to the next layer. A failure while
+// a second instance is created leaves the first, timed instance as it was. On Windows the
 // cause goes to the debugger output (OutputDebugString), since the log may be
 // what failed. No exception ever leaves the layer into the loader or the game.
 

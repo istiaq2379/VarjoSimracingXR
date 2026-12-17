@@ -6,6 +6,7 @@
 #include <cstring>
 #include <exception>
 #include <utility>
+#include <vector>
 
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -166,25 +167,32 @@ XrResult FrameHookLayer::createApiLayerInstance(const XrInstanceCreateInfo* info
         return XR_ERROR_INITIALIZATION_FAILED;
     }
 
-    // Hand the game's request to the next layer unchanged, minus this layer's link in the chain.
-    XrApiLayerCreateInfo chained = *layerInfo;
-    chained.nextInfo = nextInfo->next;
-    const XrResult result = nextInfo->nextCreateApiLayerInstance(info, &chained, instance);
+    // Hand the game's request to the next layer unchanged, minus this layer's link in the
+    // chain. A newer loader's larger struct is copied whole, so the next layer gets every
+    // field the loader sent and never reads past the copy (instance creation only).
+    std::vector<std::max_align_t> chainedStorage((layerInfo->structSize + sizeof(std::max_align_t) - 1) / sizeof(std::max_align_t));
+    std::memcpy(chainedStorage.data(), layerInfo, layerInfo->structSize);
+    auto* chained = reinterpret_cast<XrApiLayerCreateInfo*>(chainedStorage.data());
+    chained->nextInfo = nextInfo->next;
+    const XrResult result = nextInfo->nextCreateApiLayerInstance(info, chained, instance);
     if (XR_FAILED(result)) {
         return result;
     }
 
     // From here on the game's instance exists: whatever happens to the layer's own
     // setup, the game gets the downstream result. On any failure the layer steps aside.
+    bool timingThisInstance = false;
     try {
         std::lock_guard<std::mutex> lock(m_setupMutex);
-        rememberChain(*instance, nextInfo->nextGetInstanceProcAddr);
-
         if (m_instance.load(std::memory_order_acquire) != XR_NULL_HANDLE) {
             // A second live instance: pass it through untouched; timing stays on the first.
+            // Nothing here may touch the first instance's hooks, even if it throws.
+            rememberChain(*instance, nextInfo->nextGetInstanceProcAddr);
             m_log.writeOutsideFrame("Another OpenXR instance was created; it is passed through without timing");
             return result;
         }
+        timingThisInstance = true;
+        rememberChain(*instance, nextInfo->nextGetInstanceProcAddr);
 
         const PFN_xrGetInstanceProcAddr next = nextInfo->nextGetInstanceProcAddr;
         m_nextWaitFrame.store(resolveNext<PFN_xrWaitFrame>(next, *instance, "xrWaitFrame"), std::memory_order_release);
@@ -206,7 +214,19 @@ XrResult FrameHookLayer::createApiLayerInstance(const XrInstanceCreateInfo* info
         }
         m_instance.store(*instance, std::memory_order_release);
     } catch (...) {
-        stepAside("SimRacingXR layer: setup failed with an exception; stepping aside, every call passes straight through\n");
+        if (timingThisInstance) {
+            // Take the setup lock again, so an instance another thread set up meanwhile keeps its hooks.
+            try {
+                std::lock_guard<std::mutex> lock(m_setupMutex);
+                if (m_instance.load(std::memory_order_acquire) == XR_NULL_HANDLE) {
+                    stepAside("SimRacingXR layer: setup failed with an exception; stepping aside, every call passes straight through\n");
+                }
+            } catch (...) {
+                stepAside("SimRacingXR layer: setup failed with an exception; stepping aside, every call passes straight through\n");
+            }
+        } else {
+            reportOutsideLog("SimRacingXR layer: setup of a second OpenXR instance failed with an exception; it passes straight through\n");
+        }
     }
     return result;
 }
