@@ -392,7 +392,7 @@ tests/unit/  tests/integration/  tests/system/  tests/results/
 tools/perf/  tools/openxr/  reports/perf/
 ```
 
-Today's code (the helloxr sample with RigConfig, D3D11RigScene, RigCalibration and HandGestures) moves into this layout as each part is worked on.
+Today's code (the helloxr sample with RigConfig, D3D11RigScene, RigCalibration and HandGestures) moves into this layout as each part is worked on. Until a part moves, the legacy bench in `varjo-openxr/` belongs to varjo-xr4-integration-dev; a part that moves goes to the owner of its new folder. Repo-level files (`README.md`, `.gitattributes`, `.github/`, `docs/`, `.claude/CLAUDE.md`) are kept by the person driving the agents, not by an agent.
 
 ## Unit tests
 

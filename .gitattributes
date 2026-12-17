@@ -1,0 +1,32 @@
+# Normalise text to LF in the repository; check out with the platform's native line endings.
+* text=auto
+
+# Source and docs
+*.c     text
+*.cpp   text
+*.h     text
+*.hpp   text
+*.inl   text
+*.md    text
+*.txt   text
+*.json  text
+*.yml   text
+*.cmake text
+CMakeLists.txt text
+
+# Windows-only files keep CRLF on every platform
+*.bat     text eol=crlf
+*.cmd     text eol=crlf
+*.ps1     text eol=crlf
+*.sln     text eol=crlf
+*.vcxproj text eol=crlf
+*.filters text eol=crlf
+
+# Binaries
+*.lib  binary
+*.dll  binary
+*.exe  binary
+*.pdb  binary
+*.png  binary
+*.jpg  binary
+*.zip  binary
