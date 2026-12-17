@@ -159,24 +159,176 @@ The 11 build steps fall into four phases, and each phase ends at a gate that onl
 
 *Diagram: Four phases, each closed by a gate its tests must pass (roadmap · 4 phases, 4 gates)*
 
-Unit tests are written alongside each module in the phase that builds it, so G2 already needs UT-01 to UT-12 and UT-18 to UT-21 green.
+### Build steps and gate checklist
+
+Tick items as the work goes: `[ ]` not started, `[~]` in progress, `[x]` done and verified. Unit tests are written alongside each module in the step that builds it. The tests named here keep their status in the test tables below, and a gate closes only when every test it names has passed and been recorded.
+
+#### Phase 1: Prove the route
+
+**Step 1: Testable baseline**
+
+- [ ] Record the baseline commit and the Varjo Base version used for testing
+- [ ] Windows 64-bit CMake build with CTest and GoogleTest, runnable in CI
+- [ ] Keep the current bench app working as BenchHost
+- [ ] Repository rules, shared build workflow and reviewer checklist
+- [ ] WARP D3D11 device for render tests
+
+**Step 2: Bench and shared interfaces**
+
+- [ ] Static library boundaries for the front end, detection, Varjo integration and diagnostics
+- [ ] ConfigLoader and ConfigStore with the fixed config folder, and the JSON Schemas beside the JSON files
+- [ ] RigConfig load and save for every primitive
+- [ ] BenchHost with its own OpenXR session
+- [ ] Record IT-01 before changing the route
+
+**Step 3: Decide the masking route**
+
+- [ ] OpenXR API layer skeleton and loader registration
+- [ ] xrEndFrame hook that passes the game frame through, then cuts a hard-coded test mask
+- [ ] Try alpha blend with source alpha in the game frame
+- [ ] If that fails, try XR\_ANDROID\_composition\_layer\_passthrough\_mesh
+- [ ] Run IT-03 in iRacing, then pick the route or start Plan B (IT-10)
+
+**G1 gate**
+
+- [ ] IT-03 passes, or IT-10 passes as the approved Plan B route
+- [ ] The chosen route is set in pipeline.json and the build
+
+#### Phase 2: Build the trusted bench
+
+**Step 4: Configuration and pipeline wiring**
+
+- [ ] ConfigStore and ConfigLoader finished, with schema checks
+- [ ] All six JSON files and their schemas
+- [ ] C++ config structs generated from the schemas
+- [ ] Pipeline registry that builds only the components pipeline.json names
+
+**Step 5: Wheel calibration and kinematics**
+
+- [ ] WheelInput, WheelCalibration and RigKinematics, with the calibrated rotation range applied to the steering angle
+- [ ] MaskGeometry inflation in rig space
+- [ ] Calibration editing by keyboard, pinch and gizmo
+- [ ] Tests: UT-04 to UT-10, UT-20
+
+**Step 6: Anchoring and hand masks**
+
+- [ ] Anchoring against a Varjo marker, spatial anchor or stage space, with one-key recentring saved
+- [ ] HandMask capsules from the hand joints, with the fallback wheel and hand volume
+- [ ] PoseFilter on marker and hand poses
+- [ ] Tests: UT-11 to UT-13, UT-21
+
+**Step 7: Bench vertical slice**
+
+- [ ] BenchHost runs the wheel, masks, anchoring and hands with the same subsystems and config as the layer
+- [ ] Run IT-04 to IT-07 on the XR-4 rig, saving diagnostics for every run
+- [ ] Run UT-01 to UT-12 and UT-18 to UT-21
+
+**G2 gate**
+
+- [ ] UT-01 to UT-12, UT-18 to UT-21 and IT-04 to IT-07 pass
+- [ ] The bench produces the trusted rig pose and calibration.json
+
+#### Phase 3: Integrate the games
+
+**Step 8: Game profiles and coexistence**
+
+- [ ] GameProfiles entries for iRacing, LMU, ACE, AC and RaceRoom, with the per-game switch
+- [ ] iRacing first, then LMU and ACE, then AC and RaceRoom through OpenComposite
+- [ ] One installer
+- [ ] Run IT-02, IT-08, IT-11 and IT-13
+
+**Step 9: Diagnostics and performance**
+
+- [ ] Logger, one-second CSV Sampler and optional Tracy CPU and GPU zones
+- [ ] Crash dumps
+- [ ] CPU and GPU memory sampling, frame timing and missed-frame counting, as in "How it is measured"
+- [ ] Run IT-09, and record the ST-05 and ST-06 data
+
+**G3 gate**
+
+- [ ] IT-02, IT-08, IT-11 and IT-13 pass
+- [ ] ST-09 passes in all five games
+- [ ] Diagnostics are complete, with no missing CSV rows
+- [ ] The layer is within the performance budget
+
+#### Phase 4: Advanced tracking and release
+
+**Step 10: Button box, footwell and front end**
+
+- [ ] Button box detection over HID, with its mask lit on a press
+- [ ] Legs and pedals mask geometry
+- [ ] ConfigEditor forms from the schemas, and HeadsetMenu on a quad layer with the same forms
+- [ ] Desktop and headset save paths; changes take effect as the Configuration table says
+- [ ] Run IT-12 and IT-14
+
+**Step 11: Release and acceptance**
+
+- [ ] Run the remaining system tests, then the acceptance tests after full races
+- [ ] Check every stakeholder requirement against its traceability row
+- [ ] Produce the CPU, GPU, memory and frame-timing report
+- [ ] Confirm licenses and reuse rights, the installer, signing and uninstall
+- [ ] Archive the commit, Varjo Base version, CSV and evidence clips for every gate
+
+**G4 gate**
+
+- [ ] ST-01 to ST-09 and AT-01 to AT-13 pass
+- [ ] Every release blocker and open issue is resolved
+- [ ] The performance report is within budget, or a budget change is approved
 
 ## Development agents
 
-Ten Claude Code agents split the work: six developers build, three agents verify, and a read-only reviewer checks every change. Each developer edits only its own folders; unit tests are written by the unit tester from the module design, not by the developer who wrote the code. When an interface changes, the owners on both sides agree it first. The agent files live in the repo under .claude/agents/, with a CLAUDE.md that holds the shared rules and the workflow.
+Ten Claude Code agents split the work: six developers build, three agents verify, and a read-only reviewer checks every change. Each developer edits only its own folders; unit tests are written by the unit tester from the module design, not by the developer who wrote the code. When an interface changes, the owners on both sides agree it first. The agent files live in the repo under .claude/agents/ and follow the workflow and rules below.
 
 | Agent | Job | Owns | Tests covering its work |
 | --- | --- | --- | --- |
 | frontend-dev | Config editor, headset menu, calibration UI, and the shared JSON configuration | src/frontend, src/config, config/, schemas/ | UT-01 to UT-03, UT-09, UT-10, UT-18, UT-19, UT-22, IT-07, IT-13, IT-14 |
 | model-algorithm-dev | Wheel, button box, hand, leg and anchor models and their algorithms | src/detection | UT-04 to UT-08, UT-11 to UT-13, UT-20, UT-21, IT-04 to IT-06, IT-12 |
-| diagnostics-dev | Logs, Tracy profiling, frame-time sampling, crash dumps, the diagnostics CSV | src/diagnostics | UT-16, IT-09 |
-| memory-management-dev | CPU and GPU memory budgets, allocation tracking, GPU resource pool, leak hunting | src/diagnostics/memory | UT-16, IT-09, ST-06 |
-| varjo-xr4-integration-dev | API layer core, mask rendering, Varjo extensions, bench app, Plan B overlay | src/varjo | UT-14, UT-15, IT-01, IT-03, IT-06, IT-10, ST-01, ST-07, ST-08 |
+| diagnostics-dev | Logs, Tracy profiling, frame-time sampling, crash dumps, the diagnostics CSV | src/diagnostics (except memory/) | UT-16, IT-09 |
+| memory-management-dev | CPU and GPU memory budgets, allocation tracking, GPU resource pool, leak hunting | src/diagnostics/memory, and the memory rules in every module | UT-16, IT-09, ST-06 |
+| varjo-xr4-integration-dev | API layer core, mask rendering, Varjo extensions, bench app, Plan B overlay | src/varjo (except games/) | UT-14, UT-15, IT-01, IT-03, IT-06, IT-10, ST-01, ST-07, ST-08 |
 | game-integration-dev | Per-game profiles and quirks, OpenComposite, installer, SimHub and Crew Chief coexistence | src/varjo/games, installer/ | UT-17, IT-02, IT-08, IT-11, ST-09 |
 | unit-tester | Writes and runs every unit test from the module design | tests/unit | UT-01 to UT-22 |
-| integration-tester | Rig checklists and harnesses for integration and system tests; records results | tests/integration, tests/system | IT-01 to IT-14, ST-01 to ST-09 |
+| integration-tester | Rig checklists and harnesses for integration and system tests; records results | tests/integration, tests/system, tests/results | IT-01 to IT-14, ST-01 to ST-09 |
 | performance-report-generator | Turns diagnostics CSVs into the CPU, GPU and memory report against the budgets | tools/perf, reports/perf | ST-05, ST-06 |
 | reviewer | Reviews every change against the rules, interfaces, budgets and traceability; read-only | nothing | All changes |
+
+### Workflow for a change
+
+1. The owning developer agent makes the change in its own folders and lists the requirement and test IDs it serves.
+2. unit-tester writes or updates the unit tests and runs them all.
+3. reviewer reviews the diff. Findings go back to the owner, and nothing merges while a finding is open.
+4. For rig work, integration-tester updates the test checklist, you run it on the rig, and the result is recorded.
+5. At each gate, performance-report-generator builds the report from the run's CSVs.
+
+A developer that needs something in another owner's folder describes it and stops.
+
+### Rules for all code
+
+The system requirements already set most of the rules: nothing tunable in the source and all wiring in pipeline.json (SR-14 and Configuration), only features free on the XR-4 (SR-06), the CPU, GPU and memory budgets (SR-07, SR-08), and pass-through on any error (SR-11). On top of those:
+
+- A new setting needs a schema change too.
+- A feature that needs a Varjo Base Pro license gets a note in this plan before it is used.
+- No allocation on the per-frame path after warm-up, on the CPU or the GPU.
+- Commit messages and change summaries name the requirement and test IDs they serve, for example `SR-03, UT-06`.
+
+### Target folder layout
+
+```
+src/frontend/            ConfigEditor, HeadsetMenu, Calibration
+src/config/              ConfigLoader, ConfigStore, RigConfig, Pipeline
+src/detection/           WheelInput, WheelCalibration, RigKinematics, Anchoring, HandMask, PoseFilter, MaskGeometry
+src/diagnostics/         Logger, Profiler, FrameSampler
+src/diagnostics/memory/  MemorySampler, AllocationTracker, GpuResourcePool
+src/varjo/               FrameHook, MaskRenderer, BenchHost
+src/varjo/games/         GameProfiles, per-game quirks
+installer/               Layer registration and install
+config/                  Default JSON files
+schemas/                 JSON Schemas
+tests/unit/  tests/integration/  tests/system/  tests/results/
+tools/perf/  reports/perf/
+```
+
+Today's code (the helloxr sample with RigConfig, D3D11RigScene, RigCalibration and HandGestures) moves into this layout as each part is worked on.
 
 ## Unit tests
 
