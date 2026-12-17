@@ -71,7 +71,7 @@ Each interface below gets its own integration test.
 | IF-06 | Configuration and all four subsystems | JSON files checked against their schemas at load | IT-07, IT-13 |
 | IF-07 | pipeline.json and the Pipeline module | Which components run and how they connect | IT-13 |
 | IF-08 | Front end and configuration | Desktop editor and headset menu write JSON; the layer picks up changes | IT-14 |
-| IF-09 | Diagnostics and every subsystem | Log lines, memory and frame-time samples, Tracy zones | IT-09 |
+| IF-09 | Diagnostics and every subsystem | Log lines, memory and frame-time samples, Tracy zones, the run health summary | IT-09 |
 
 ### Configuration
 
@@ -120,7 +120,7 @@ Twenty-one modules, grouped by subsystem. Everything outside the Varjo integrati
 | Varjo integration | MaskRenderer | Draws the masks for the chosen route | Alpha in the game frame or a passthrough mesh, picked in pipeline.json | UT-14 |
 | Varjo integration | GameProfiles | Per-game enable list | From games.json, matched by executable name | UT-17 |
 | Varjo integration | BenchHost | The bench app’s own OpenXR session | Same subsystems and config as the layer | UT-23, IT-01 |
-| Diagnostics | Logger | Text log | spdlog, async, rotating files; level from diagnostics.json | UT-16 |
+| Diagnostics | Logger | Text log, and the run health summary at session end | spdlog, async, rotating files; level from diagnostics.json; summary computed from the run's samples | UT-16 |
 | Diagnostics | Sampler | Memory and frame-time samples, CSV writer | Sampling costs under 0.05 ms | UT-16 |
 | Diagnostics | Profiler | CPU and GPU timing zones | Tracy zones, off unless diagnostics.json turns them on | IT-09 |
 | Configuration | ConfigLoader | Loads and checks every JSON file | A file that breaks its schema is refused with the field named; last good config kept | UT-02, UT-18 |
@@ -244,6 +244,7 @@ Tick items as the work goes: `[ ]` not started, `[~]` in progress, `[x]` done an
 **Step 9: Diagnostics and performance**
 
 - [ ] Logger, one-second CSV Sampler and optional Tracy CPU and GPU zones
+- [ ] Run health summary at session end, in the format under "Proof of a working change"
 - [ ] Crash dumps
 - [ ] CPU and GPU memory sampling, frame timing and missed-frame counting, as in "How it is measured"
 - [ ] Tests: UT-16
@@ -348,9 +349,10 @@ The layers say what a module needs before it can be finished, not the order of w
 
 1. The owning developer agent makes the change in its own folders and lists the requirement and test IDs it serves.
 2. unit-tester writes or updates the unit tests and runs them all.
-3. reviewer reviews the diff. Findings go back to the owner, and nothing merges while a finding is open.
-4. For rig work, integration-tester updates the test checklist, you run it on the rig, and the result is recorded.
-5. At each gate, performance-report-generator builds the report from the run's CSVs.
+3. For a change in behaviour, the change is run (on the rig for rig work), and the PR gets its proof: screenshots in the description and the run log committed (see "Proof of a working change").
+4. reviewer reviews the diff and the proof. Findings, including missing proof, go back to the owner as a PR comment, and you decide whether to merge. reviewer never approves; when the proof check passes, the final review is yours.
+5. For rig work, integration-tester updates the test checklist and records the result.
+6. At each gate, performance-report-generator builds the report from the run's CSVs.
 
 A change that crosses two owners' folders starts with the interface (IF-xx) agreed between them. A developer that needs something in another owner's folder describes it and stops.
 
@@ -363,6 +365,7 @@ The system requirements already set most of the rules: nothing tunable in the so
 - No allocation on the per-frame path after warm-up, on the CPU or the GPU.
 - Commit messages and change summaries name the requirement and test IDs they serve, for example `SR-03, UT-06`.
 - Check a library's license before adding it, and add it to the reuse table.
+- A PR that changes behaviour carries proof that it works: screenshots and a committed run log. The `proof` check on GitHub comments on the pull request when either is missing.
 
 ### Target folder layout
 
@@ -404,7 +407,7 @@ Twenty-three unit tests cover the modules and run in CI on every commit, with no
 | UT-13 | HandMask | 26 valid joints, then all joints invalid | Capsules, then the fallback volume | Not run |
 | UT-14 | MaskRenderer (WARP) | Draw a box mask into a test image | Alpha 0 inside, unchanged outside | Not run |
 | UT-15 | FrameHook | Disable the layer, then inject a renderer error | Frame passed through unchanged both times | Not run |
-| UT-16 | Sampler, Logger | Write 10 samples and 10 log lines | Fixed CSV header and columns; all lines in the log | Not run |
+| UT-16 | Sampler, Logger | Write 10 samples and 10 log lines, then end the session | Fixed CSV header and columns; all lines in the log; a health summary whose values match the samples | Not run |
 | UT-17 | GameProfiles | iRacingSim64DX11.exe listed in games.json, unknown.exe not | Only listed games enabled | Not run |
 | UT-18 | ConfigLoader | Load a file that breaks its schema | Refused; the error names the field | Not run |
 | UT-19 | Pipeline | pipeline.json with one known and one unknown component | Known one built; load fails naming the unknown one | Not run |
@@ -525,6 +528,44 @@ Every stakeholder requirement traces through a system requirement to the tests t
 - System tests: at each gate, with the diagnostics CSV saved.
 - Acceptance tests: at release, after a full race.
 - A failed test blocks its gate. Each failure gets an issue with the test ID, commit, CSV and a short clip; a fix reruns that test and its whole level.
+
+### Proof of a working change
+
+Every pull request that changes behaviour (code, config, schemas, installer) carries proof that it works. A pull request that changes only documentation, `.claude/`, `.github/` or recorded results is exempt.
+
+1. **Screenshots** in the pull request's Proof section: the change working, in the headset view, the game or the bench, as fits the change. A short clip counts.
+2. **A run log**, committed in the pull request at `tests/results/runs/<branch>.log`, with every `/` in the branch name replaced by `-`. It is the log of a run of the pull request's code, and it ends with the run health summary below. A rerun replaces the file. The owning developer commits the log for its own pull request, so `tests/results/runs/` is the one folder every developer may write to.
+
+The `proof` check (`.github/workflows/pr-proof.yml`) runs on every pull request. It fails, and comments on the pull request with what is missing, when there's no image or clip in the description, no run log at that path, or a log without the summary or with `result=FAIL`. reviewer checks the same, plus that the log's commit is the pull request's code and that the numbers are real. Neither blocks the merge: the comment tells you what is missing, and the final review and the merge are yours.
+
+The Logger writes the summary at session end from the run's own samples (IF-09). Values come from the diagnostics CSV, and the budgets are the ones under "CPU and GPU memory and performance":
+
+```text
+=== SimRacingXR run health ===
+commit=3698513 branch=claude/example date=2026-12-17T08:30:00Z
+target=iRacing varjo_base=4.10 duration_s=1500 warmup_s=300
+layer_loaded=yes state=masking
+errors=0 passthrough_fallbacks=0 crash=no clean_shutdown=yes
+hook_cpu_ms_p99=0.21 budget=0.30 PASS
+mask_gpu_ms_p99=0.34 budget=0.50 PASS
+missed_frames=3 baseline=3 PASS
+cpu_private_growth_mb_per_h=0.4 budget=2 PASS
+gpu_dedicated_growth_mb=0 budget=0 PASS
+csv_rows=1500 expected=1500 gaps=0 PASS
+result=PASS
+```
+
+| Indicator | Shows | From |
+| --- | --- | --- |
+| layer_loaded, state | The layer (or the bench) started and reached its working state | FrameHook state (SR-09) |
+| errors, passthrough_fallbacks, crash, clean_shutdown | Nothing broke; any fallback to pass-through has its cause in the log above | Logger, CrashDump (SR-11) |
+| hook_cpu_ms_p99, mask_gpu_ms_p99 | Time per frame within budget | FrameSampler (SR-07) |
+| missed_frames | No more missed 90 Hz frames than the baseline run with the layer off | FrameSampler (SR-07) |
+| cpu_private_growth_mb_per_h, gpu_dedicated_growth_mb | Memory stays flat after warm-up | Memory sampling (SR-08) |
+| csv_rows | The diagnostics CSV has a row every second | Sampler (IT-09) |
+| result | PASS only when every line above passes | Logger |
+
+Until the Logger exists (step 9), the run log is the app's console output from the run, followed by the summary with every indicator the code can't measure yet written as `n/a`. `result=PASS` then means that the indicators it does show all pass and that the screenshots show the change working.
 
 ### Test environment
 

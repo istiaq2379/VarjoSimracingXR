@@ -1,0 +1,98 @@
+# Comments on a pull request that changes behaviour but doesn't show that it
+# works: a screenshot or clip in the description, and a passing run log
+# committed at tests/results/runs/<branch>.log. It never blocks the merge. See "Proof of a working change" in
+# docs/SimRacingXR V-model development plan.md.
+name: PR proof
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened, ready_for_review]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: pr-proof-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check screenshots and run log
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const pr = context.payload.pull_request;
+            const { owner, repo } = context.repo;
+            const marker = '<!-- pr-proof-check -->';
+
+            // Changes to these paths alone need no proof.
+            const exempt = (f) =>
+              /\.md$/i.test(f) ||
+              /^(docs|\.claude|\.github|tests\/results)\//.test(f) ||
+              ['.gitignore', '.gitattributes'].includes(f);
+
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner, repo, pull_number: pr.number, per_page: 100,
+            });
+            const docsOnly = files.every((f) => exempt(f.filename));
+
+            const missing = [];
+            if (!docsOnly) {
+              const body = pr.body || '';
+              const hasImage =
+                /!\[[^\]]*\]\([^)]+\)/.test(body) ||
+                /<img\s[^>]*src=/i.test(body) ||
+                /<video\s/i.test(body) ||
+                /https:\/\/github\.com\/user-attachments\/assets\//.test(body);
+              if (!hasImage) {
+                missing.push('No screenshot or clip in the pull request description. Add one to its **Proof** section.');
+              }
+
+              const logPath = `tests/results/runs/${pr.head.ref.replace(/\//g, '-')}.log`;
+              const logFile = files.find((f) => f.filename === logPath && f.status !== 'removed');
+              if (!logFile) {
+                missing.push(`No run log committed at \`${logPath}\`.`);
+              } else {
+                const res = await github.rest.repos.getContent({
+                  owner, repo, path: logPath, ref: pr.head.sha, mediaType: { format: 'raw' },
+                });
+                const log = String(res.data);
+                if (!log.includes('=== SimRacingXR run health ===')) {
+                  missing.push(`\`${logPath}\` has no run health summary.`);
+                } else if (!/^result=PASS\s*$/m.test(log)) {
+                  missing.push(`\`${logPath}\` does not show \`result=PASS\`.`);
+                }
+              }
+            }
+
+            let text;
+            if (docsOnly) {
+              text = `${marker}\n**Proof check: not needed.** This pull request only changes docs, agent or CI files, or recorded results.`;
+            } else if (missing.length) {
+              text = `${marker}\n**Proof check failed.** This pull request doesn't yet show that it works:\n\n` +
+                missing.map((m) => `- ${m}`).join('\n') +
+                '\n\nSee "Proof of a working change" in the V-model plan.';
+            } else {
+              text = `${marker}\n**Proof check passed.** The screenshots and a passing run log are here. The final review is the repository owner's.`;
+            }
+
+            try {
+              const comments = await github.paginate(github.rest.issues.listComments, {
+                owner, repo, issue_number: pr.number, per_page: 100,
+              });
+              const old = comments.find((c) => c.user.type === 'Bot' && c.body.includes(marker));
+              if (old) {
+                await github.rest.issues.updateComment({ owner, repo, comment_id: old.id, body: text });
+              } else if (missing.length) {
+                await github.rest.issues.createComment({ owner, repo, issue_number: pr.number, body: text });
+              }
+            } catch (e) {
+              core.warning(`Could not comment on the pull request: ${e.message}`);
+            }
+
+            if (missing.length) {
+              core.setFailed(missing.join(' '));
+            }
