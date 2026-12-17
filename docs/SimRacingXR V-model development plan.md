@@ -297,6 +297,52 @@ Ten Claude Code agents split the work: six developers build, three agents verify
 | performance-report-generator | Turns diagnostics CSVs into the CPU, GPU and memory report against the budgets | tools/perf, reports/perf | ST-05, ST-06 |
 | reviewer | Reviews every change against the rules, interfaces, budgets and traceability; read-only | nothing | All changes |
 
+### Agent dependencies
+
+An arrow points from an agent to the agent whose work it needs, labelled with the interface it goes through. Every developer also reads its settings through IF-06 and logs through IF-09; the diagram draws those two only where they are the main link.
+
+```mermaid
+flowchart TB
+  subgraph DEV[Developers]
+    GI[game-integration-dev]
+    VX[varjo-xr4-integration-dev]
+    MA[model-algorithm-dev]
+    MM[memory-management-dev]
+    FE[frontend-dev]
+    DG[diagnostics-dev]
+  end
+  GI -->|IF-01| VX
+  VX -->|IF-02, IF-04| MA
+  VX -->|GpuResourcePool| MM
+  VX -->|IF-07, IF-08| FE
+  MA -->|IF-06| FE
+  MA -->|IF-09| DG
+  MM -->|IF-09| DG
+  FE -->|IF-09| DG
+  DG -->|IF-06| FE
+  UT[unit-tester] -.->|module design| DEV
+  IT[integration-tester] -.->|IT and ST runs| DEV
+  PR[performance-report-generator] -.->|CSV| DG
+  PR -.->|CSV| MM
+  PR -.->|recorded runs| IT
+  RV[reviewer] -.->|every change| DEV
+```
+
+| Layer | Agent | Needs work from | Through |
+| --- | --- | --- | --- |
+| 1 | frontend-dev | diagnostics-dev | IF-09: ConfigLoader logs a refused file |
+| 1 | diagnostics-dev | frontend-dev | IF-06: diagnostics.json |
+| 2 | memory-management-dev | diagnostics-dev, frontend-dev | IF-09: memory samples go into the diagnostics CSV; IF-06 |
+| 2 | model-algorithm-dev | frontend-dev, diagnostics-dev | IF-06: rig.json, calibration.json, input.json, pipeline.json; IF-09 |
+| 3 | varjo-xr4-integration-dev | model-algorithm-dev, memory-management-dev, frontend-dev, diagnostics-dev | IF-02 and IF-04: hand joints and marker poses go into detection, mask volumes come back; GpuResourcePool for its GPU textures and buffers; IF-07: components built by the Pipeline; IF-08: the layer draws HeadsetMenu and picks up config changes; IF-09 |
+| 4 | game-integration-dev | varjo-xr4-integration-dev, frontend-dev, diagnostics-dev | IF-01: the layer inside each game; IF-06: games.json; IF-09 |
+| Verify | unit-tester | every developer's module design | Module design table |
+| Verify | integration-tester | all six developers, once the bench (IT-01) or the layer (IT-02) runs | IF-01 to IF-09 |
+| Verify | performance-report-generator | diagnostics-dev and memory-management-dev for the CSV, integration-tester for the recorded runs | The CSV in "How it is measured" |
+| Verify | reviewer | every change | Rules for all code |
+
+The layers say what a module needs before it can be finished, not the order of work. The build steps still start with the Varjo route spike on a hard-coded mask (step 3), and diagnostics is finished at step 9. frontend-dev and diagnostics-dev need each other only through IF-06 and IF-09, so once those two interfaces are agreed they build in parallel. Before a module in a higher layer is finished, the interfaces it uses are agreed with the owners below it.
+
 ### Workflow for a change
 
 1. The owning developer agent makes the change in its own folders and lists the requirement and test IDs it serves.
@@ -493,3 +539,4 @@ Every stakeholder requirement traces through a system requirement to the tests t
 - Where does CI run: GitHub Actions or a local runner on gunner2379?
 - Does iRacing submit a depth buffer, so Varjo’s depth test could stand in for hand capsules?
 - Does the passthrough mesh layer work when added by an API layer inside the game’s session?
+- Does GpuResourcePool, between the Varjo integration and memory management, need its own IF-xx and integration test? The interface table has none yet.
