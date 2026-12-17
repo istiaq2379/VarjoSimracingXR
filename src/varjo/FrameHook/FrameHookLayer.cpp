@@ -106,12 +106,16 @@ XrResult FrameHookLayer::negotiate(const XrNegotiateLoaderInfo* loaderInfo, cons
 
 XrResult FrameHookLayer::createApiLayerInstance(const XrInstanceCreateInfo* info, const XrApiLayerCreateInfo* layerInfo, XrInstance* instance)
 {
+    // Refuse only structs older or smaller than this layer knows, as the Khronos layers
+    // do: a newer loader's larger struct still starts with every field read here.
     if (info == nullptr || instance == nullptr || layerInfo == nullptr || layerInfo->structType != XR_LOADER_INTERFACE_STRUCT_API_LAYER_CREATE_INFO ||
+        layerInfo->structVersion < XR_API_LAYER_CREATE_INFO_STRUCT_VERSION || layerInfo->structSize < sizeof(XrApiLayerCreateInfo) ||
         layerInfo->nextInfo == nullptr) {
         return XR_ERROR_INITIALIZATION_FAILED;
     }
     const XrApiLayerNextInfo* nextInfo = layerInfo->nextInfo;
-    if (nextInfo->structType != XR_LOADER_INTERFACE_STRUCT_API_LAYER_NEXT_INFO || nextInfo->nextGetInstanceProcAddr == nullptr ||
+    if (nextInfo->structType != XR_LOADER_INTERFACE_STRUCT_API_LAYER_NEXT_INFO || nextInfo->structVersion < XR_API_LAYER_NEXT_INFO_STRUCT_VERSION ||
+        nextInfo->structSize < sizeof(XrApiLayerNextInfo) || nextInfo->nextGetInstanceProcAddr == nullptr ||
         nextInfo->nextCreateApiLayerInstance == nullptr || std::strncmp(nextInfo->layerName, m_layerName.c_str(), XR_MAX_API_LAYER_NAME_SIZE) != 0) {
         return XR_ERROR_INITIALIZATION_FAILED;
     }
@@ -125,11 +129,11 @@ XrResult FrameHookLayer::createApiLayerInstance(const XrInstanceCreateInfo* info
     }
 
     std::lock_guard<std::mutex> lock(m_setupMutex);
-    m_nextGetInstanceProcAddr.store(nextInfo->nextGetInstanceProcAddr, std::memory_order_release);
+    rememberChain(*instance, nextInfo->nextGetInstanceProcAddr);
 
     if (m_instance.load(std::memory_order_acquire) != XR_NULL_HANDLE) {
         // A second live instance: pass it through untouched; timing stays on the first.
-        m_log.write("Another OpenXR instance was created; it is passed through without timing");
+        m_log.writeOutsideFrame("Another OpenXR instance was created; it is passed through without timing");
         return result;
     }
 
@@ -160,10 +164,10 @@ bool FrameHookLayer::startLog(const XrInstanceCreateInfo& info)
         if (m_settings.logFile.empty() || !m_log.start(m_settings.logFile)) {
             return false;
         }
-        m_log.write("SimRacingXR layer %s in \"%.*s\" (engine \"%.*s\"), OpenXR %u.%u requested", m_layerName.c_str(), XR_MAX_APPLICATION_NAME_SIZE,
+        m_log.writeOutsideFrame("SimRacingXR layer %s in \"%.*s\" (engine \"%.*s\"), OpenXR %u.%u requested", m_layerName.c_str(), XR_MAX_APPLICATION_NAME_SIZE,
             info.applicationInfo.applicationName, XR_MAX_ENGINE_NAME_SIZE, info.applicationInfo.engineName,
             static_cast<unsigned>(XR_VERSION_MAJOR(info.applicationInfo.apiVersion)), static_cast<unsigned>(XR_VERSION_MINOR(info.applicationInfo.apiVersion)));
-        m_log.write("Hooks: xrWaitFrame %s, xrEndFrame %s, xrDestroyInstance %s; every other call passes straight through",
+        m_log.writeOutsideFrame("Hooks: xrWaitFrame %s, xrEndFrame %s, xrDestroyInstance %s; every other call passes straight through",
             m_nextWaitFrame.load() != nullptr ? "on" : "off (not found downstream)", m_nextEndFrame.load() != nullptr ? "on" : "off (not found downstream)",
             m_nextDestroyInstance.load() != nullptr ? "on" : "off (not found downstream)");
         return true;
@@ -174,9 +178,45 @@ bool FrameHookLayer::startLog(const XrInstanceCreateInfo& info)
     }
 }
 
+void FrameHookLayer::rememberChain(XrInstance instance, PFN_xrGetInstanceProcAddr next)
+{
+    std::lock_guard<std::mutex> lock(m_chainMutex);
+    m_latestNextGetInstanceProcAddr = next;
+    for (auto& chain : m_chains) {
+        if (chain.first == instance) {  // a handle value reused after a destroy
+            chain.second = next;
+            return;
+        }
+    }
+    m_chains.emplace_back(instance, next);  // instance creation only, never per frame
+}
+
+void FrameHookLayer::forgetChain(XrInstance instance)
+{
+    std::lock_guard<std::mutex> lock(m_chainMutex);
+    for (auto it = m_chains.begin(); it != m_chains.end(); ++it) {
+        if (it->first == instance) {
+            m_chains.erase(it);
+            return;
+        }
+    }
+}
+
+PFN_xrGetInstanceProcAddr FrameHookLayer::nextChain(XrInstance instance)
+{
+    std::lock_guard<std::mutex> lock(m_chainMutex);
+    for (const auto& chain : m_chains) {
+        if (chain.first == instance) {
+            return chain.second;
+        }
+    }
+    // An instance this layer didn't see created (or XR_NULL_HANDLE): use the newest chain.
+    return m_latestNextGetInstanceProcAddr;
+}
+
 XrResult FrameHookLayer::getInstanceProcAddr(XrInstance instance, const char* name, PFN_xrVoidFunction* function)
 {
-    const PFN_xrGetInstanceProcAddr next = m_nextGetInstanceProcAddr.load(std::memory_order_acquire);
+    const PFN_xrGetInstanceProcAddr next = nextChain(instance);
     if (next == nullptr) {
         return XR_ERROR_HANDLE_INVALID;  // no instance has been created through this layer
     }
@@ -287,6 +327,7 @@ XrResult FrameHookLayer::destroyInstance(XrInstance instance)
     const XrResult result = next(instance);
 
     std::lock_guard<std::mutex> lock(m_setupMutex);
+    forgetChain(instance);
     if (instance != XR_NULL_HANDLE && instance == m_instance.load(std::memory_order_acquire)) {
         m_instance.store(XR_NULL_HANDLE, std::memory_order_release);
         m_nextWaitFrame.store(nullptr, std::memory_order_release);
@@ -298,7 +339,7 @@ XrResult FrameHookLayer::destroyInstance(XrInstance instance)
         }
         // Stop the writer before returning: the loader may unload this DLL right after.
         try {
-            m_log.write("OpenXR instance destroyed (%s); layer idle", XR_SUCCEEDED(result) ? "ok" : "the runtime returned an error");
+            m_log.writeOutsideFrame("OpenXR instance destroyed (%s); layer idle", XR_SUCCEEDED(result) ? "ok" : "the runtime returned an error");
             m_log.stop();
         } catch (const std::exception&) {
         }

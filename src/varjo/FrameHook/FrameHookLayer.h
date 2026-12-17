@@ -11,6 +11,12 @@
 // so it can never call the loader directly: every downstream call goes through a
 // function pointer from the next layer.
 //
+// Once per timing window (a second) the layer writes one line to its log:
+//   frames <n> in <span> ms | wait ms mean <a> p99 <b> max <c> | end ms mean <a> p99 <b> max <c> |
+//   layer ms p99 <a> max <b> | missed <n> | dropped samples <n>, lock misses <n>, log lines <n>
+// wait and end are the downstream xrWaitFrame and xrEndFrame; layer is this layer's
+// own time per hooked call; the last three count samples and log lines lost so far.
+//
 // SR-11: the game's calls and results always pass through unchanged. If the
 // layer's own setup fails (today: the log can't be opened), it steps aside for
 // that instance and hooks nothing, so every call goes straight to the next layer.
@@ -22,6 +28,8 @@
 #include <cstdint>
 #include <mutex>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "FrameHookSettings.h"
 #include "FrameTimer.h"
@@ -62,9 +70,18 @@ private:
 
     std::mutex m_setupMutex;  // instance create and destroy only; never taken per frame
 
-    // Set when the game's instance is created through this layer, cleared when it is destroyed.
-    // The next layer's xrGetInstanceProcAddr stays: it is the same function for every instance.
-    std::atomic<PFN_xrGetInstanceProcAddr> m_nextGetInstanceProcAddr{nullptr};
+    // The next layer's xrGetInstanceProcAddr for each instance created through this
+    // layer, since each instance can have its own chain below this layer. Kept apart
+    // from the per-frame path; xrGetInstanceProcAddr takes this lock briefly.
+    void rememberChain(XrInstance instance, PFN_xrGetInstanceProcAddr next);
+    void forgetChain(XrInstance instance);
+    PFN_xrGetInstanceProcAddr nextChain(XrInstance instance);
+    std::mutex m_chainMutex;
+    std::vector<std::pair<XrInstance, PFN_xrGetInstanceProcAddr>> m_chains;
+    PFN_xrGetInstanceProcAddr m_latestNextGetInstanceProcAddr = nullptr;
+
+    // The instance this layer times: set when it is created through this layer,
+    // cleared when it is destroyed.
     std::atomic<XrInstance> m_instance{XR_NULL_HANDLE};
     std::atomic<PFN_xrWaitFrame> m_nextWaitFrame{nullptr};
     std::atomic<PFN_xrEndFrame> m_nextEndFrame{nullptr};

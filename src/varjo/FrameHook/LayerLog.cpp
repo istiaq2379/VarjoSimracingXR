@@ -66,6 +66,22 @@ void LayerLog::stop()
 
 void LayerLog::write(const char* format, ...)
 {
+    va_list args;
+    va_start(args, format);
+    enqueue(false, format, args);
+    va_end(args);
+}
+
+void LayerLog::writeOutsideFrame(const char* format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    enqueue(true, format, args);
+    va_end(args);
+}
+
+void LayerLog::enqueue(bool waitForLock, const char* format, va_list args)
+{
     if (!running()) {
         m_dropped.fetch_add(1, std::memory_order_relaxed);
         return;
@@ -73,13 +89,18 @@ void LayerLog::write(const char* format, ...)
 
     Line line;
     line.timeNs = steadyNs();
-    va_list args;
-    va_start(args, format);
     std::vsnprintf(line.text, sizeof(line.text), format, args);
-    va_end(args);
 
-    std::unique_lock<std::mutex> lock(m_mutex, std::try_to_lock);
-    if (!lock.owns_lock() || m_count == m_queue.size()) {
+    std::unique_lock<std::mutex> lock(m_mutex, std::defer_lock);
+    if (waitForLock) {
+        lock.lock();
+    } else if (!lock.try_lock()) {
+        m_dropped.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+    // m_stopping is checked under the lock: once stop() has begun, no line is queued
+    // that the writer would never write.
+    if (m_stopping || m_count == m_queue.size()) {
         m_dropped.fetch_add(1, std::memory_order_relaxed);
         return;
     }

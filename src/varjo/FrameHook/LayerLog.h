@@ -4,12 +4,15 @@
 // it through IF-09. Lines are queued by the caller and written to the file by a
 // background thread, so the game thread never waits on disk.
 //
-// write() never blocks and never allocates: it formats into a fixed-size line,
-// then takes the queue lock only with try_lock. If the lock is busy or the queue
-// is full, the line is dropped and counted.
+// write() is for the per-frame path: it never blocks and never allocates. It
+// formats into a fixed-size line, then takes the queue lock only with try_lock.
+// If the lock is busy or the queue is full, the line is dropped and counted.
+// writeOutsideFrame() is for setup and teardown lines: it waits for the lock, so
+// a line is only dropped when the queue is full or the log is stopped.
 
 #include <atomic>
 #include <condition_variable>
+#include <cstdarg>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -47,6 +50,14 @@ public:
 #endif
         ;
 
+    // printf-style, for lines outside the frame path. Waits for the queue lock;
+    // drops the line only when stopped or full.
+    void writeOutsideFrame(const char* format, ...)
+#if defined(__GNUC__) || defined(__clang__)
+        __attribute__((format(printf, 2, 3)))
+#endif
+        ;
+
     bool running() const { return m_running.load(std::memory_order_acquire); }
     uint64_t droppedLines() const { return m_dropped.load(std::memory_order_relaxed); }
 
@@ -56,6 +67,7 @@ private:
         char text[kLineBytes] = {};
     };
 
+    void enqueue(bool waitForLock, const char* format, va_list args);
     void writerLoop();
 
     std::vector<Line> m_queue;  // ring buffer, sized in the constructor

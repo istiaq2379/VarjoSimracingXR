@@ -66,6 +66,9 @@ if(SRXR_BUILD_LAYER_DLL)
         VISIBILITY_INLINES_HIDDEN ON)
 
     # The manifest sits next to the DLL and names it by a path relative to itself.
+    # Its api_version "1.0" is the oldest OpenXR the layer runs on (it hooks only core
+    # 1.0 functions); negotiation then reports the newest version both the loader and
+    # these headers know, as the loader specification allows.
     if(WIN32)
         set(SRXR_LAYER_LIBRARY_PATH ".\\\\${SRXR_LAYER_TARGET}${CMAKE_SHARED_LIBRARY_SUFFIX}")
     else()
