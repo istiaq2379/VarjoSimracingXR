@@ -24,7 +24,9 @@
 // held the timer; each such call loses all of its samples (wait or end, and own time).
 // log lines: log lines lost so far because the log queue was full or busy.
 // exceptions: exceptions the layer caught so far. The first in each entry point is
-// also reported once, to the log and the debugger output, with the entry point's name.
+// also reported once, with the entry point's name: in the log, and for the entry
+// points off the frame path also in the debugger output (never from xrWaitFrame or
+// xrEndFrame, where OutputDebugString could stall the frame).
 //
 // SR-11: the game's calls and results always pass through unchanged. If the
 // layer's own setup fails (the log can't be opened, xrDestroyInstance can't be

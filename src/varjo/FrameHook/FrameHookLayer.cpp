@@ -303,23 +303,26 @@ void FrameHookLayer::noteCaughtException(EntryPoint where) noexcept
     if ((m_reportedEntryPoints.fetch_or(bit, std::memory_order_relaxed) & bit) != 0) {
         return;  // reported already; the summary line keeps the count
     }
+    const char* format = "Caught an exception in %s; the downstream result stands, later ones are counted in the summary line";
+    try {
+        if (where == EntryPoint::WaitFrame || where == EntryPoint::EndFrame) {
+            // On the game's frame thread: only queue the line, never wait. OutputDebugString
+            // is left out here because it can stall the frame (a debugger or DebugView holds
+            // it). The frame hooks exist only while the log runs, and a dropped line still
+            // shows in the summary's log lines and exceptions counts.
+            m_log.write(format, entryPointName(where));
+            return;
+        }
+        // Off the frame path: this is the only report for this entry point, so wait for
+        // the log lock, and also tell the debugger output, since the log may be down.
+        m_log.writeOutsideFrame(format, entryPointName(where));
+    } catch (...) {
+    }
     // A fixed buffer and C formatting: nothing here allocates or throws.
     char text[192];
     std::snprintf(text, sizeof(text), "SimRacingXR layer: caught an exception in %s; the downstream result stands, later ones are only counted\n",
         entryPointName(where));
     reportOutsideLog(text);
-    try {
-        // Off the per-frame path the line must not be dropped, since this report is the
-        // only one for this entry point: wait for the log lock. Per frame, never wait;
-        // a dropped report still shows in the summary's log lines and exceptions counts.
-        const char* format = "Caught an exception in %s; the downstream result stands, later ones are counted in the summary line";
-        if (where == EntryPoint::WaitFrame || where == EntryPoint::EndFrame) {
-            m_log.write(format, entryPointName(where));
-        } else {
-            m_log.writeOutsideFrame(format, entryPointName(where));
-        }
-    } catch (...) {
-    }
 }
 
 bool FrameHookLayer::startLog(const XrInstanceCreateInfo& info)
