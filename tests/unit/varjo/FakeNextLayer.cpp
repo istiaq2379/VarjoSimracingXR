@@ -90,6 +90,17 @@ FakeNext& fakeNext() { return g_fake; }
 
 void resetFakeNext() { g_fake = FakeNext{}; }
 
+uint64_t fnv1a(const void* data, size_t bytes)
+{
+    uint64_t hash = 14695981039346656037ull;
+    const auto* p = static_cast<const unsigned char*>(data);
+    for (size_t i = 0; i < bytes; ++i) {
+        hash ^= p[i];
+        hash *= 1099511628211ull;
+    }
+    return hash;
+}
+
 int64_t fakeClockNs() { return g_nowNs.fetch_add(g_stepNs.load()); }
 
 int64_t fakeThreadClockNs()
@@ -175,10 +186,13 @@ XRAPI_ATTR XrResult XRAPI_CALL fakeNextCreateApiLayerInstance(const XrInstanceCr
     f.createHadLayerInfo = layerInfo != nullptr;
     if (layerInfo != nullptr) f.createLayerInfoCopy = *layerInfo;
     f.createLayerInfoTailBytes = 0;
+    f.createLayerInfoTailHash = 0;
     if (layerInfo != nullptr && layerInfo->structSize > sizeof(XrApiLayerCreateInfo)) {
-        const size_t tail = (std::min)(static_cast<size_t>(layerInfo->structSize - sizeof(XrApiLayerCreateInfo)), sizeof(f.createLayerInfoTail));
-        std::memcpy(f.createLayerInfoTail, reinterpret_cast<const unsigned char*>(layerInfo) + sizeof(XrApiLayerCreateInfo), tail);
-        f.createLayerInfoTailBytes = tail;
+        const auto* tail = reinterpret_cast<const unsigned char*>(layerInfo) + sizeof(XrApiLayerCreateInfo);
+        const size_t tailBytes = static_cast<size_t>(layerInfo->structSize - sizeof(XrApiLayerCreateInfo));
+        std::memcpy(f.createLayerInfoTail, tail, (std::min)(tailBytes, sizeof(f.createLayerInfoTail)));
+        f.createLayerInfoTailBytes = tailBytes;
+        f.createLayerInfoTailHash = fnv1a(tail, tailBytes);
     }
     if (f.throwInCreate) throw std::runtime_error("fake xrCreateApiLayerInstance threw");
     if (XR_FAILED(f.createResult) || instance == nullptr) return f.createResult;

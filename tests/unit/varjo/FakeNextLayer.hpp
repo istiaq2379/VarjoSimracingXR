@@ -62,9 +62,11 @@ struct FakeNext {
     bool createHadLayerInfo = false;
     XrApiLayerCreateInfo createLayerInfoCopy{};
     // Bytes past the version 1 XrApiLayerCreateInfo that the create received, read as a
-    // newer next layer would: trusting the structSize it was given (up to 32 bytes).
+    // newer next layer would: trusting the structSize it was given. All of them are
+    // read: their number, their FNV-1a hash and the first 32.
     unsigned char createLayerInfoTail[32] = {};
     size_t createLayerInfoTailBytes = 0;
+    uint64_t createLayerInfoTailHash = 0;
     XrInstance lastCreatedInstance = XR_NULL_HANDLE;
 
     int gipaCalls = 0;
@@ -99,6 +101,9 @@ struct FakeNext {
 
 FakeNext& fakeNext();
 void resetFakeNext();
+
+// FNV-1a over bytes, for comparing what the fake received with what a test sent.
+uint64_t fnv1a(const void* data, size_t bytes);
 
 // The clock the layer under test reads. Every read moves it on by stepNs, which
 // stands in for the layer's own time between two reads.

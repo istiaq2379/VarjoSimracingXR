@@ -8,12 +8,13 @@
 //         while stepped aside. No off state or renderer exists yet.
 //   UT-27 (proposed) LayerDispatch: refusals, a newer loader's larger create info,
 //         the full-version API clamp, lookups before any instance, instance tracking,
-//         one next-layer chain per instance, no exception leaving the layer.
+//         one next-layer chain per instance, no exception leaving the layer, caught
+//         exceptions counted and the first per entry point logged once.
 //   UT-28 (proposed) FrameHook: one summary line per timing window in the format the
 //         header gives, setup lines never lost, no per-frame allocation, and
 //         xrWaitFrame and xrEndFrame on two threads at once.
 // Written from the design in FrameHookLayer.h, FrameHookSettings.h, LayerLog.h and
-// src/varjo/README.md (78a27ca).
+// src/varjo/README.md (20f5036).
 // The loader and the next layer are fakes (FakeNextLayer.hpp); no headset or runtime.
 
 #include <gtest/gtest.h>
@@ -208,6 +209,31 @@ class FrameHook : public FrameHookLayerFixture
 {
 };
 
+namespace
+{
+// One summary line, in the format FrameHookLayer.h gives (20f5036).
+struct Summary {
+    unsigned frames = 0;
+    double spanMs = 0, waitMean = 0, waitP99 = 0, waitMax = 0, endMean = 0, endP99 = 0, endMax = 0;
+    double layerMean = 0, layerP99 = 0, layerMax = 0;  // the layer's own time per frame
+    unsigned missed = 0, droppedSamples = 0;
+    unsigned long long lockMisses = 0, lostLines = 0, exceptions = 0;
+};
+
+// True when the line holds a complete summary in the documented format.
+bool parseSummary(const std::string& line, Summary& s)
+{
+    const size_t at = line.find("frames ");
+    if (at == std::string::npos) return false;
+    const int fields = std::sscanf(line.c_str() + at,
+        "frames %u in %lf ms | wait ms mean %lf p99 %lf max %lf | end ms mean %lf p99 %lf max %lf | "
+        "layer ms per frame mean %lf p99 %lf max %lf | missed %u | dropped %u, lock misses %llu, log lines %llu, exceptions %llu",
+        &s.frames, &s.spanMs, &s.waitMean, &s.waitP99, &s.waitMax, &s.endMean, &s.endP99, &s.endMax, &s.layerMean, &s.layerP99,
+        &s.layerMax, &s.missed, &s.droppedSamples, &s.lockMisses, &s.lostLines, &s.exceptions);
+    return fields == 16;
+}
+}  // namespace
+
 // ---------------------------------------------------------------------------------
 // UT-24 LayerDispatch
 
@@ -312,7 +338,7 @@ TEST_F(LayerDispatch, UT24_UnhookedCallReachesNextLayerUnchanged)
 
 TEST_F(LayerDispatch, UT24_MissingExtensionIsNotEnabledAndIsLogged)
 {
-    GTEST_SKIP() << "Not covered yet: the layer skeleton (78a27ca) enables no extensions. "
+    GTEST_SKIP() << "Not covered yet: the layer skeleton (20f5036) enables no extensions. "
                     "Write this part of UT-24 when LayerDispatch enables its first one.";
 }
 
@@ -399,6 +425,7 @@ TEST_F(LayerDispatch, UT24_StepsAsideWhenSetupThrows)
     EXPECT_EQ(1, fakeNext().createCalls);
     EXPECT_EQ(fakeNext().lastCreatedInstance, instance);
     EXPECT_FALSE(layer->log().running());
+    EXPECT_EQ(1u, layer->caughtExceptions());
     for (const char* name : kHookedNames) {
         SCOPED_TRACE(name);
         EXPECT_TRUE(lookup(request, instance, name) == fakeFunction(name));
@@ -513,7 +540,7 @@ TEST_F(FrameHook, UT15_SteppedAsideFrameGoesStraightToRuntime)
 
 TEST_F(FrameHook, UT15_RendererErrorFallsBackToPassThrough)
 {
-    GTEST_SKIP() << "Not covered yet: 78a27ca has no MaskRenderer and no off, pass-through or masking "
+    GTEST_SKIP() << "Not covered yet: 20f5036 has no MaskRenderer and no off, pass-through or masking "
                     "state to switch, so neither 'disable the layer' nor 'inject a renderer error' exists.";
 }
 
@@ -720,6 +747,48 @@ TEST_F(LayerDispatch, UT27_NextLayerGetsWholeLargerCreateInfo)
     EXPECT_EQ(0, std::memcmp(&loaderSent, &createInfo, sizeof(createInfo)));
 }
 
+TEST_F(LayerDispatch, UT27_NextLayerGetsWholeCreateInfoBeyondTheStackCopy)
+{
+    // FrameHookLayer.cpp copies the create info on a 512-byte stack buffer when it fits
+    // and on the heap above that. A 4 KB struct must still reach the next layer whole:
+    // its size, every trailing byte, and nextInfo moved on to the loader's next link.
+    constexpr size_t kBytes = 4096;
+    struct BigCreateInfo {
+        XrApiLayerCreateInfo info;
+        unsigned char tail[kBytes - sizeof(XrApiLayerCreateInfo)];
+    };
+    static_assert(sizeof(BigCreateInfo) == kBytes, "no padding expected");
+    auto layer = makeActiveLayer(settingsWithLog(goodLog()));
+    XrNegotiateApiLayerRequest request = emptyRequest();
+    ASSERT_EQ(XR_SUCCESS, negotiate(&request));
+
+    LoaderChain chain;
+    auto createInfo = std::make_unique<BigCreateInfo>();
+    std::memset(createInfo.get(), 0, sizeof(BigCreateInfo));
+    createInfo->info = chain.createInfo;
+    createInfo->info.structVersion = XR_API_LAYER_CREATE_INFO_STRUCT_VERSION + 1;
+    createInfo->info.structSize = kBytes;
+    for (size_t i = 0; i < sizeof(createInfo->tail); ++i) createInfo->tail[i] = static_cast<unsigned char>((i * 31u + 7u) & 0xffu);
+    const auto loaderSent = std::make_unique<BigCreateInfo>(*createInfo);
+
+    const XrInstanceCreateInfo game = gameCreateInfo();
+    XrInstance instance = XR_NULL_HANDLE;
+    ASSERT_EQ(XR_SUCCESS, request.createApiLayerInstance(&game, &createInfo->info, &instance));
+    ASSERT_EQ(1, fakeNext().createCalls);
+
+    const XrApiLayerCreateInfo& got = fakeNext().createLayerInfoCopy;
+    EXPECT_EQ(kBytes, static_cast<size_t>(got.structSize));
+    EXPECT_EQ(static_cast<uint32_t>(XR_API_LAYER_CREATE_INFO_STRUCT_VERSION + 1), got.structVersion);
+    EXPECT_EQ(&chain.downstream, got.nextInfo);
+    EXPECT_EQ(chain.createInfo.loaderInstance, got.loaderInstance);
+    EXPECT_STREQ(chain.createInfo.settings_file_location, got.settings_file_location);
+    EXPECT_EQ(sizeof(createInfo->tail), fakeNext().createLayerInfoTailBytes);
+    EXPECT_EQ(srxr_test::fnv1a(createInfo->tail, sizeof(createInfo->tail)), fakeNext().createLayerInfoTailHash);
+    EXPECT_EQ(0, std::memcmp(createInfo->tail, fakeNext().createLayerInfoTail, sizeof(fakeNext().createLayerInfoTail)));
+    // The loader's struct is untouched.
+    EXPECT_EQ(0, std::memcmp(loaderSent.get(), createInfo.get(), kBytes));
+}
+
 TEST_F(LayerDispatch, UT27_LookupBeforeAnyInstanceIsHandleInvalid)
 {
     auto layer = makeActiveLayer(settingsWithLog(goodLog()));
@@ -784,6 +853,107 @@ TEST_F(LayerDispatch, UT27_NoExceptionLeavesTheLayer)
     fakeNext().throwInDestroy = true;
     EXPECT_EQ(XR_ERROR_RUNTIME_FAILURE, destroy(instance));
     fakeNext().throwInDestroy = false;
+
+    // Every one was caught and counted: create, lookup, wait, end, destroy.
+    EXPECT_EQ(5u, layer->caughtExceptions());
+}
+
+TEST_F(LayerDispatch, UT27_CaughtExceptionsAreCountedAndFirstPerEntryPointLoggedOnce)
+{
+    // FrameHookLayer.h: every caught exception is counted ("exceptions" in the summary
+    // line); the first in each entry point is reported once to the log with the entry
+    // point's name. Three exceptions in each of five entry points while the log runs.
+    auto layer = makeActiveLayer(settingsWithLog(goodLog()));
+    XrNegotiateApiLayerRequest request = emptyRequest();
+    ASSERT_EQ(XR_SUCCESS, negotiate(&request));
+    const XrInstanceCreateInfo game = gameCreateInfo();
+    LoaderChain chain;
+    XrInstance instance = XR_NULL_HANDLE;
+    ASSERT_EQ(XR_SUCCESS, request.createApiLayerInstance(&game, &chain.createInfo, &instance));
+    ASSERT_TRUE(layer->log().running());
+    const auto waitFrame = reinterpret_cast<PFN_xrWaitFrame>(lookup(request, instance, "xrWaitFrame"));
+    const auto endFrame = reinterpret_cast<PFN_xrEndFrame>(lookup(request, instance, "xrEndFrame"));
+    const auto destroy = reinterpret_cast<PFN_xrDestroyInstance>(lookup(request, instance, "xrDestroyInstance"));
+    ASSERT_TRUE(reinterpret_cast<PFN_xrVoidFunction>(destroy) != fakeFunction("xrDestroyInstance"));
+    const XrSession session = fakeHandle<XrSession>(0x5001);
+    EXPECT_EQ(0u, layer->caughtExceptions());
+    // A report goes through write(), which drops a line when the log writer holds the
+    // queue's lock (counted). A pause after each call leaves the writer idle.
+    const auto letLogIdle = [] { std::this_thread::sleep_for(std::chrono::milliseconds(2)); };
+
+    for (int i = 0; i < 3; ++i) {
+        SCOPED_TRACE("round " + std::to_string(i));
+        XrResult result = XR_SUCCESS;
+        fakeNext().throwOnceInGipaFor = "xrCreateSession";
+        lookup(request, instance, "xrCreateSession", &result);
+        EXPECT_EQ(XR_ERROR_RUNTIME_FAILURE, result);
+        letLogIdle();
+
+        XrFrameWaitInfo waitInfo = xrStruct<XrFrameWaitInfo>(XR_TYPE_FRAME_WAIT_INFO);
+        XrFrameState state = xrStruct<XrFrameState>(XR_TYPE_FRAME_STATE);
+        fakeNext().throwInWait = true;
+        EXPECT_EQ(XR_ERROR_RUNTIME_FAILURE, waitFrame(session, &waitInfo, &state));
+        fakeNext().throwInWait = false;
+        letLogIdle();
+
+        XrFrameEndInfo endInfo = xrStruct<XrFrameEndInfo>(XR_TYPE_FRAME_END_INFO);
+        fakeNext().throwInEnd = true;
+        EXPECT_EQ(XR_ERROR_RUNTIME_FAILURE, endFrame(session, &endInfo));
+        fakeNext().throwInEnd = false;
+        letLogIdle();
+
+        LoaderChain other;  // a second instance's create, while the first is timed
+        XrInstance second = XR_NULL_HANDLE;
+        fakeNext().throwInCreate = true;
+        EXPECT_EQ(XR_ERROR_INITIALIZATION_FAILED, request.createApiLayerInstance(&game, &other.createInfo, &second));
+        fakeNext().throwInCreate = false;
+        letLogIdle();
+    }
+    EXPECT_EQ(12u, layer->caughtExceptions());
+
+    // A window closes after them (11 frames of 11.1 ms in a 100 ms window): its summary
+    // line carries the count so far.
+    EXPECT_EQ(0, runFrames(waitFrame, endFrame, session, 12));
+
+    for (int i = 0; i < 3; ++i) {
+        fakeNext().throwInDestroy = true;
+        EXPECT_EQ(XR_ERROR_RUNTIME_FAILURE, destroy(instance));
+        fakeNext().throwInDestroy = false;
+        letLogIdle();
+    }
+    EXPECT_EQ(15u, layer->caughtExceptions());
+    ASSERT_EQ(XR_SUCCESS, destroy(instance));  // stops the log after writing what is queued
+    EXPECT_FALSE(layer->log().running());
+
+    const std::vector<std::string> lines = srxr_test::readLines(goodLog());
+    const uint64_t dropped = layer->log().droppedLines();
+    // One report per entry point, however many were caught. write() may drop a line when
+    // the queue's lock is busy (counted in droppedLines), so a missing one must be counted.
+    uint64_t unreported = 0;
+    for (const char* name : {"xrGetInstanceProcAddr", "xrWaitFrame", "xrEndFrame", "xrCreateApiLayerInstance", "xrDestroyInstance"}) {
+        SCOPED_TRACE(name);
+        size_t reports = 0;
+        for (const std::string& line : lines) {
+            if (line.find("xception") != std::string::npos && line.find(name) != std::string::npos) ++reports;
+        }
+        EXPECT_LE(reports, 1u);
+        if (reports == 0) ++unreported;
+    }
+    EXPECT_LE(unreported, dropped) << unreported << " entry points without a report, " << dropped << " log lines dropped";
+
+    size_t summaries = 0;
+    for (const std::string& line : lines) {
+        Summary s;
+        if (!parseSummary(line, s)) continue;
+        ++summaries;
+        SCOPED_TRACE(line);
+        EXPECT_EQ(12u, s.exceptions);
+    }
+    if (summaries == 0) {
+        EXPECT_GT(dropped, 0u) << "the window's summary line is neither in the log nor counted as dropped";
+    } else {
+        EXPECT_EQ(1u, summaries);
+    }
 }
 
 TEST_F(LayerDispatch, UT27_RefusesBadLayerCreateInfo)
@@ -1041,31 +1211,6 @@ TEST_F(LayerDispatch, UT27_FailedCreatePassesErrorAndTracksNothing)
 // ---------------------------------------------------------------------------------
 // UT-28 (proposed) FrameHook: timing through the hooked calls.
 
-namespace
-{
-// One summary line, in the format FrameHookLayer.h gives.
-struct Summary {
-    unsigned frames = 0;
-    double spanMs = 0, waitMean = 0, waitP99 = 0, waitMax = 0, endMean = 0, endP99 = 0, endMax = 0, layerP99 = 0, layerMax = 0;
-    double layerPerFrameMean = 0;
-    unsigned missed = 0, droppedSamples = 0;
-    unsigned long long lockMisses = 0, lostLines = 0;
-};
-
-// True when the line holds a complete summary in the documented format.
-bool parseSummary(const std::string& line, Summary& s)
-{
-    const size_t at = line.find("frames ");
-    if (at == std::string::npos) return false;
-    const int fields = std::sscanf(line.c_str() + at,
-        "frames %u in %lf ms | wait ms mean %lf p99 %lf max %lf | end ms mean %lf p99 %lf max %lf | "
-        "layer ms per call p99 %lf max %lf, per frame mean %lf | missed %u | dropped samples %u, lock misses %llu, log lines %llu",
-        &s.frames, &s.spanMs, &s.waitMean, &s.waitP99, &s.waitMax, &s.endMean, &s.endP99, &s.endMax, &s.layerP99, &s.layerMax,
-        &s.layerPerFrameMean, &s.missed, &s.droppedSamples, &s.lockMisses, &s.lostLines);
-    return fields == 15;
-}
-}  // namespace
-
 TEST_F(FrameHook, UT28_LogsOneSummaryPerClosedWindowAndKeepsSetupLines)
 {
     // The layer's own time is 0, so the logged durations are exactly the runtime's.
@@ -1141,65 +1286,32 @@ TEST_F(FrameHook, UT28_LogsOneSummaryPerClosedWindowAndKeepsSetupLines)
         EXPECT_NEAR(1.0, s.endMean, 0.001);
         EXPECT_NEAR(1.0, s.endP99, 0.001);
         EXPECT_NEAR(1.0, s.endMax, 0.001);
+        EXPECT_NEAR(0.0, s.layerMean, 0.0001);
         EXPECT_NEAR(0.0, s.layerP99, 0.0001);
         EXPECT_NEAR(0.0, s.layerMax, 0.0001);
-        EXPECT_NEAR(0.0, s.layerPerFrameMean, 0.0001);
         EXPECT_EQ(0u, s.missed);
         EXPECT_EQ(0u, s.droppedSamples);
         EXPECT_EQ(0u, s.lockMisses);
+        EXPECT_EQ(0u, s.exceptions);
     }
 }
 
-TEST_F(FrameHook, UT28_LayerTimePerFrameIsItsTimePerCallSummed)
+TEST_F(FrameHook, UT28_LayerTimePerFrameIncludesTheWaitCall)
 {
-    // Every clock read moves the fake clock 1 us, so the layer's own time is above 0.
-    // A frame has two hooked calls, so the mean per frame is above 0 and at most twice
-    // the largest time per call (allowing one call that lands in the next window).
-    srxr_test::setFakeClock(5'000 * kMs, 1'000);
-    fakeNext().waitDownstreamNs = 4 * kMs;
-    fakeNext().endDownstreamNs = 1 * kMs;
-    auto layer = makeActiveLayer(settingsWithLog(goodLog()));
-    XrNegotiateApiLayerRequest request = emptyRequest();
-    ASSERT_EQ(XR_SUCCESS, negotiate(&request));
-    LoaderChain chain;
-    const XrInstanceCreateInfo game = gameCreateInfo();
-    XrInstance instance = XR_NULL_HANDLE;
-    ASSERT_EQ(XR_SUCCESS, request.createApiLayerInstance(&game, &chain.createInfo, &instance));
-    const auto waitFrame = reinterpret_cast<PFN_xrWaitFrame>(lookup(request, instance, "xrWaitFrame"));
-    const auto endFrame = reinterpret_cast<PFN_xrEndFrame>(lookup(request, instance, "xrEndFrame"));
-    EXPECT_EQ(0, runFrames(waitFrame, endFrame, fakeHandle<XrSession>(0x5001), 40, std::chrono::milliseconds(2)));
-    const auto destroy = reinterpret_cast<PFN_xrDestroyInstance>(lookup(request, instance, "xrDestroyInstance"));
-    ASSERT_EQ(XR_SUCCESS, destroy(instance));
-
-    int parsed = 0;
-    for (const std::string& line : srxr_test::readLines(goodLog())) {
-        Summary s;
-        if (!parseSummary(line, s)) continue;
-        ++parsed;
-        SCOPED_TRACE(line);
-        EXPECT_GT(s.layerMax, 0.0);
-        EXPECT_GT(s.layerPerFrameMean, 0.0);
-        EXPECT_LE(s.layerPerFrameMean, 2.0 * s.layerMax * (12.0 / 11.0) + 0.0001);
-    }
-    EXPECT_GE(parsed, 1);
-}
-
-TEST_F(FrameHook, UT28_WaitAndEndFrameOnTwoThreadsAddUp)
-{
-    // Some engines call xrWaitFrame and xrEndFrame on different threads. One thread waits
-    // and another ends, N times each, at the same time. Nothing may crash, and every call
-    // reaches the runtime and its result comes back. FrameHookLayer.h (78a27ca): lock
-    // misses count hooked calls whose timing was skipped because the other hook held the
-    // timer, and each such call loses all of its samples (wait or end, and own time).
-    constexpr int kFrames = 2000;
-    // Each thread has its own fake clock moving 1 ms per read, so every hooked call
-    // measures the same own time however the threads interleave.
+    // FrameHookLayer.h: "layer" is the layer's own time per frame, each xrEndFrame call's
+    // time plus that of the latest xrWaitFrame call before it. A per-thread fake clock
+    // moving 1 ms a read gives every call of a kind the same own time.
+    //   Phase A: 33 whole frames close three 100 ms windows of 11 frames. Every frame is
+    //   wait + end: mean = p99 = max = A.
+    //   Phase B: 3 x 64 xrEndFrame calls with no xrWaitFrame fill three 64-frame windows.
+    //   The first carries in phase A's closing frame (max A, mean (A + 63 E) / 64); the
+    //   other two are the end call alone: mean = p99 = max = E.
+    // So the wait call's own time W = A - E and E must both be above 0.
+    // Summary lines go through write(), which may drop one on a busy lock (counted). A
+    // pause before each closing call keeps the log writer idle, and each kind of window
+    // comes more than once.
     srxr_test::setFakeClock(5'000 * kMs, 1 * kMs);
-    fakeNext().displayPeriod = 1 * kMs;
-    srxr::FrameHookSettings settings = settingsWithLog(goodLog());
-    settings.timingWindowNs = 5'000 * kMs;  // the threaded run fits in one window
-    settings.timingCapacityFrames = 4096;
-    auto layer = makeActiveLayer(settings, &srxr_test::fakeThreadClockNs);
+    auto layer = makeActiveLayer(settingsWithLog(goodLog()), &srxr_test::fakeThreadClockNs);
     XrNegotiateApiLayerRequest request = emptyRequest();
     ASSERT_EQ(XR_SUCCESS, negotiate(&request));
     LoaderChain chain;
@@ -1209,20 +1321,89 @@ TEST_F(FrameHook, UT28_WaitAndEndFrameOnTwoThreadsAddUp)
     const auto waitFrame = reinterpret_cast<PFN_xrWaitFrame>(lookup(request, instance, "xrWaitFrame"));
     const auto endFrame = reinterpret_cast<PFN_xrEndFrame>(lookup(request, instance, "xrEndFrame"));
     const XrSession session = fakeHandle<XrSession>(0x5001);
-    const auto framesThenCloseWindow = [&](int frames) {
-        EXPECT_EQ(0, runFrames(waitFrame, endFrame, session, frames));
-        fakeNext().nextDisplayTime += 10'000 * kMs;  // the next frame's display time closes the window
-        EXPECT_EQ(0, runFrames(waitFrame, endFrame, session, 1));
-    };
+    EXPECT_EQ(0, runFrames(waitFrame, endFrame, session, 33, std::chrono::milliseconds(2)));
+    for (int window = 0; window < 3; ++window) {
+        for (int i = 0; i < 64; ++i) {
+            if (i == 63) std::this_thread::sleep_for(std::chrono::milliseconds(2));
+            XrFrameEndInfo endInfo = xrStruct<XrFrameEndInfo>(XR_TYPE_FRAME_END_INFO);
+            EXPECT_EQ(XR_SUCCESS, endFrame(session, &endInfo));
+        }
+    }
+    const auto destroy = reinterpret_cast<PFN_xrDestroyInstance>(lookup(request, instance, "xrDestroyInstance"));
+    ASSERT_EQ(XR_SUCCESS, destroy(instance));
 
-    // Two single-threaded windows first. In the second (steady state: two hooked calls
-    // per frame) the mean per frame is twice the time per call, which checks that every
-    // hooked call measures the same own time with this clock.
-    framesThenCloseWindow(12);
-    framesThenCloseWindow(12);
-    ASSERT_EQ(0u, layer->timerLockMisses());
-    const int waitsBefore = fakeNext().waitCalls;
-    const int endsBefore = fakeNext().endCalls;
+    std::vector<Summary> whole;
+    std::vector<Summary> endOnly;
+    size_t summaries = 0;
+    for (const std::string& line : srxr_test::readLines(goodLog())) {
+        Summary s;
+        if (!parseSummary(line, s)) continue;
+        ++summaries;
+        if (s.frames == 11) whole.push_back(s);
+        if (s.frames == 64) endOnly.push_back(s);
+    }
+    const uint64_t dropped = layer->log().droppedLines();
+    EXPECT_EQ(6u, summaries + dropped) << summaries << " summaries written, " << dropped << " dropped";
+    EXPECT_EQ(summaries, whole.size() + endOnly.size());
+    ASSERT_FALSE(whole.empty()) << "dropped log lines: " << dropped;
+    ASSERT_FALSE(endOnly.empty()) << "dropped log lines: " << dropped;
+
+    const double a = whole[0].layerMean;
+    for (const Summary& s : whole) {
+        EXPECT_NEAR(a, s.layerMean, 0.0001);
+        EXPECT_NEAR(a, s.layerP99, 0.0001);
+        EXPECT_NEAR(a, s.layerMax, 0.0001);
+    }
+    // The window with the end call alone has the lowest mean.
+    const Summary* alone = &endOnly[0];
+    for (const Summary& s : endOnly) {
+        if (s.layerMean < alone->layerMean) alone = &s;
+    }
+    const double e = alone->layerMean;
+    ASSERT_NEAR(e, alone->layerMax, 0.0001) << "no window of the end call alone was logged; dropped log lines: " << dropped;
+    EXPECT_NEAR(e, alone->layerP99, 0.0001);
+    EXPECT_GT(e, 0.01);
+    EXPECT_GT(a - e, 0.01) << "per frame " << a << " ms with the wait call, " << e << " ms without: the wait call's time is missing";
+    for (const Summary& s : endOnly) {
+        if (s.layerMax > e + 0.0001) {
+            // The first end-only window: phase A's closing frame counts in it.
+            EXPECT_NEAR(a, s.layerMax, 0.0001);
+            EXPECT_NEAR((a + 63.0 * e) / 64.0, s.layerMean, 0.0002);
+        }
+    }
+}
+
+TEST_F(FrameHook, UT28_WaitAndEndFrameOnTwoThreadsAddUp)
+{
+    // Some engines call xrWaitFrame and xrEndFrame on different threads. One thread waits
+    // and another ends, N times each, at the same time. Nothing may crash, and every call
+    // reaches the runtime and its result comes back. FrameHookLayer.h: lock misses count
+    // hooked calls whose timing was skipped because the other hook held the timer, each
+    // losing all of its samples. So every hooked call is in the window or one miss:
+    //   lock misses = calls - waits kept - frames.
+    // Waits kept follow from the display times: the fake runtime predicts them one period
+    // apart for every xrWaitFrame, so each skipped wait shows as a missed frame
+    // (FrameTimer.h: display periods skipped between consecutive kept results):
+    //   waits kept = (last display - first display) / period + 1 - missed.
+    constexpr int kFrames = 2000;
+    constexpr int64_t kGapPeriods = 10'000;  // the closing frame's display time jump
+    fakeNext().displayPeriod = 1 * kMs;
+    srxr::FrameHookSettings settings = settingsWithLog(goodLog());
+    settings.timingWindowNs = 5'000 * kMs;  // closes only at the jump
+    settings.timingCapacityFrames = 4096;
+    auto layer = makeActiveLayer(settings);
+    XrNegotiateApiLayerRequest request = emptyRequest();
+    ASSERT_EQ(XR_SUCCESS, negotiate(&request));
+    LoaderChain chain;
+    const XrInstanceCreateInfo game = gameCreateInfo();
+    XrInstance instance = XR_NULL_HANDLE;
+    ASSERT_EQ(XR_SUCCESS, request.createApiLayerInstance(&game, &chain.createInfo, &instance));
+    const auto waitFrame = reinterpret_cast<PFN_xrWaitFrame>(lookup(request, instance, "xrWaitFrame"));
+    const auto endFrame = reinterpret_cast<PFN_xrEndFrame>(lookup(request, instance, "xrEndFrame"));
+    const XrSession session = fakeHandle<XrSession>(0x5001);
+
+    // One frame alone first: the window's first display time is known to be kept.
+    EXPECT_EQ(0, runFrames(waitFrame, endFrame, session, 1));
 
     std::atomic<int> waitFailures{0};
     std::atomic<int> endFailures{0};
@@ -1250,11 +1431,13 @@ TEST_F(FrameHook, UT28_WaitAndEndFrameOnTwoThreadsAddUp)
     ender.join();
     EXPECT_EQ(0, waitFailures.load());
     EXPECT_EQ(0, endFailures.load());
-    EXPECT_EQ(kFrames, fakeNext().waitCalls - waitsBefore);
-    EXPECT_EQ(kFrames, fakeNext().endCalls - endsBefore);
+    EXPECT_EQ(kFrames + 1, fakeNext().waitCalls);
+    EXPECT_EQ(kFrames + 1, fakeNext().endCalls);
 
-    // One more frame, 10 s of display time later, closes the window with everything in it.
-    fakeNext().nextDisplayTime += 10'000 * kMs;
+    // One more frame alone, kGapPeriods later, closes the window with everything in it.
+    // The pause leaves the log writer idle, so write() doesn't drop the summary line.
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    fakeNext().nextDisplayTime += kGapPeriods * fakeNext().displayPeriod;
     EXPECT_EQ(0, runFrames(waitFrame, endFrame, session, 1));
     const uint64_t lockMisses = layer->timerLockMisses();
     const auto destroy = reinterpret_cast<PFN_xrDestroyInstance>(lookup(request, instance, "xrDestroyInstance"));
@@ -1265,32 +1448,21 @@ TEST_F(FrameHook, UT28_WaitAndEndFrameOnTwoThreadsAddUp)
         Summary s;
         if (parseSummary(line, s)) summaries.push_back(s);
     }
-    ASSERT_EQ(3u, summaries.size()) << "dropped log lines: " << layer->log().droppedLines();
-    const Summary& steady = summaries[1];
-    ASSERT_GT(steady.layerMax, 0.0);
-    ASSERT_NEAR(steady.layerMax, steady.layerP99, 0.0001);
-    ASSERT_NEAR(2.0 * steady.layerMax, steady.layerPerFrameMean, 0.0002) << "not every hooked call measures the same own time with this clock";
-    const double perCallMs = steady.layerMax;
-
-    const Summary& s = summaries[2];
-    EXPECT_NEAR(perCallMs, s.layerMax, 0.0001);
-    const uint64_t ends = kFrames + 1;
-    EXPECT_LE(static_cast<uint64_t>(s.frames), ends);
-    // Own-time samples in the window: the window's total own time over the time per call.
-    const double ownSamples = s.layerPerFrameMean * s.frames / perCallMs;
-    const auto ownKept = static_cast<uint64_t>(std::llround(ownSamples));
-    ASSERT_NEAR(static_cast<double>(ownKept), ownSamples, 0.2);
-    // So each of the 2 (N + 1) hooked calls in this window either keeps its downstream
-    // time and its own time, or counts one lock miss and keeps nothing: own samples kept
-    // + lock misses = 2 (N + 1), and every kept xrEndFrame (a frame) kept its own time.
-    // The 1 allows the own time of a window's closing call to sit in either window.
-    const uint64_t calls = 2 * ends;
-    EXPECT_GE(ownKept + 1, static_cast<uint64_t>(s.frames)) << "an xrEndFrame kept its end time but lost its own time";
-    EXPECT_GE(ownKept + lockMisses + 1, calls) << "own samples " << ownKept << ", lock misses " << lockMisses << ", calls " << calls;
-    EXPECT_LE(ownKept + lockMisses, calls + 1) << "own samples " << ownKept << ", lock misses " << lockMisses << ", calls " << calls
-                                               << ", frames " << s.frames;
+    ASSERT_EQ(1u, summaries.size()) << "dropped log lines: " << layer->log().droppedLines();
+    const Summary& s = summaries[0];
+    // Display times: the first frame at step 0, the threaded waits at 1..N, the last frame
+    // at N + 1 + kGapPeriods. The first and last are always kept.
+    const uint64_t displaySteps = static_cast<uint64_t>(kFrames) + 1 + static_cast<uint64_t>(kGapPeriods);
+    EXPECT_NEAR(static_cast<double>(displaySteps), s.spanMs, 0.06);
+    ASSERT_LE(static_cast<uint64_t>(s.missed), displaySteps);
+    const uint64_t waitsKept = displaySteps + 1 - s.missed;
+    const uint64_t calls = 2u * (kFrames + 2);
+    EXPECT_LE(waitsKept, static_cast<uint64_t>(kFrames) + 2);
+    EXPECT_LE(static_cast<uint64_t>(s.frames), static_cast<uint64_t>(kFrames) + 2);
+    EXPECT_EQ(calls - waitsKept - s.frames, lockMisses) << "waits kept " << waitsKept << ", frames " << s.frames << ", lock misses " << lockMisses;
     EXPECT_EQ(lockMisses, s.lockMisses);
     EXPECT_EQ(0u, s.droppedSamples);
+    EXPECT_EQ(0u, s.exceptions);
 }
 
 TEST_F(FrameHook, UT28_HookedFramesDontAllocateAfterWarmUp)
