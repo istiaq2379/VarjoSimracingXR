@@ -13,21 +13,27 @@
 //
 // Once per timing window (a second) the layer writes one line to its log:
 //   frames <n> in <span> ms | wait ms mean <a> p99 <b> max <c> | end ms mean <a> p99 <b> max <c> |
-//   layer ms per call p99 <a> max <b>, per frame mean <c> | missed <n> | dropped samples <n>, lock misses <n>, log lines <n>
-// wait and end are the downstream xrWaitFrame and xrEndFrame; "layer" is this layer's
-// own time, per hooked call and as a mean per frame (the SR-07 budget's unit).
-// dropped samples: samples this window couldn't keep because a buffer was full.
+//   layer ms per frame mean <a> p99 <b> max <c> | missed <n> | dropped <n>, lock misses <n>, log lines <n>, exceptions <n>
+// wait and end are the downstream xrWaitFrame and xrEndFrame. "layer" is this layer's
+// own time per frame: each xrEndFrame call's time plus that of the latest xrWaitFrame
+// call before it, downstream time excluded. Its p99 is the statistic of the SR-07 CPU
+// budget (hook time per frame). A frame whose xrWaitFrame missed the timer lock
+// counts only its xrEndFrame time.
+// dropped: samples this window couldn't keep because a buffer was full.
 // lock misses: hooked calls so far whose timing was skipped because the other hook
 // held the timer; each such call loses all of its samples (wait or end, and own time).
 // log lines: log lines lost so far because the log queue was full or busy.
+// exceptions: exceptions the layer caught so far. The first in each entry point is
+// also reported once, to the log and the debugger output, with the entry point's name.
 //
 // SR-11: the game's calls and results always pass through unchanged. If the
 // layer's own setup fails (the log can't be opened, xrDestroyInstance can't be
 // found downstream, or anything throws), it steps aside for that instance and
 // hooks nothing, so every call goes straight to the next layer. A failure while
 // a second instance is created leaves the first, timed instance as it was. On Windows the
-// cause goes to the debugger output (OutputDebugString), since the log may be
-// what failed. No exception ever leaves the layer into the loader or the game.
+// cause goes to the debugger output (OutputDebugString; DebugView shows it), since
+// the log may be what failed. No exception ever leaves the layer into the loader or
+// the game: each is caught, counted and reported, and the downstream result stands.
 
 #include <openxr/openxr.h>
 #include <openxr/openxr_loader_negotiation.h>
@@ -64,16 +70,21 @@ public:
     XrResult endFrame(XrSession session, const XrFrameEndInfo* frameEndInfo);
     XrResult destroyInstance(XrInstance instance);
 
+    // The entry points, for counting and reporting caught exceptions.
+    enum class EntryPoint : uint32_t { Negotiate, CreateApiLayerInstance, GetInstanceProcAddr, WaitFrame, EndFrame, DestroyInstance };
+    // Counts a caught exception; the first in each entry point is reported once. Never throws.
+    void noteCaughtException(EntryPoint where) noexcept;
+    uint64_t caughtExceptions() const { return m_caughtExceptions.load(std::memory_order_relaxed); }
+
     const LayerLog& log() const { return m_log; }
     // Timing samples skipped because the wait and end hooks ran at the same moment on two threads.
     uint64_t timerLockMisses() const { return m_timerLockMisses.load(std::memory_order_relaxed); }
 
 private:
     bool startLog(const XrInstanceCreateInfo& info);  // false: setup failed, step aside
-    void stepAside(const char* cause);
-    void recordEndFrame(int64_t durationNs);
+    void stepAside(const char* cause) noexcept;
+    void recordEndFrame(int64_t entered, int64_t before, int64_t after);
     void teardown(XrInstance instance, XrResult destroyResult);
-    void recordHook(int64_t ownNs);
 
     const std::string m_layerName;
     const FrameHookSettings m_settings;
@@ -101,6 +112,9 @@ private:
     std::mutex m_timerMutex;  // per frame only with try_lock: a busy lock skips the sample
     FrameTimer m_timer;
     std::atomic<uint64_t> m_timerLockMisses{0};
+
+    std::atomic<uint64_t> m_caughtExceptions{0};
+    std::atomic<uint32_t> m_reportedEntryPoints{0};  // one bit per EntryPoint already reported
 
     LayerLog m_log;
 };

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <exception>
@@ -38,13 +39,43 @@ XrVersion majorMinor(XrVersion version) { return XR_MAKE_VERSION(XR_VERSION_MAJO
 
 // Where a cause goes when the log can't take it: the debugger output on Windows
 // (DebugView or a debugger shows it), nowhere elsewhere.
-void reportOutsideLog(const char* text)
+void reportOutsideLog(const char* text) noexcept
 {
 #if defined(_WIN32)
     OutputDebugStringA(text);
 #else
     (void)text;
 #endif
+}
+
+const char* entryPointName(FrameHookLayer::EntryPoint where) noexcept
+{
+    switch (where) {
+    case FrameHookLayer::EntryPoint::Negotiate:
+        return "xrNegotiateLoaderApiLayerInterface";
+    case FrameHookLayer::EntryPoint::CreateApiLayerInstance:
+        return "xrCreateApiLayerInstance";
+    case FrameHookLayer::EntryPoint::GetInstanceProcAddr:
+        return "xrGetInstanceProcAddr";
+    case FrameHookLayer::EntryPoint::WaitFrame:
+        return "xrWaitFrame";
+    case FrameHookLayer::EntryPoint::EndFrame:
+        return "xrEndFrame";
+    case FrameHookLayer::EntryPoint::DestroyInstance:
+        return "xrDestroyInstance";
+    }
+    return "an entry point";
+}
+
+// For the catch-alls below: activeLayer() itself may be what threw (it can't be
+// created), so it is called again only inside a try.
+void noteCaughtInEntryPoint(FrameHookLayer::EntryPoint where) noexcept
+{
+    try {
+        activeLayer().noteCaughtException(where);
+    } catch (...) {
+        reportOutsideLog("SimRacingXR layer: caught an exception and the layer can't be created; the call fails\n");
+    }
 }
 
 // The functions handed to the loader and the game. Each forwards to the active
@@ -55,6 +86,7 @@ XrResult XRAPI_CALL hookCreateApiLayerInstance(const XrInstanceCreateInfo* info,
     try {
         return activeLayer().createApiLayerInstance(info, layerInfo, instance);
     } catch (...) {
+        noteCaughtInEntryPoint(FrameHookLayer::EntryPoint::CreateApiLayerInstance);
         return XR_ERROR_INITIALIZATION_FAILED;
     }
 }
@@ -64,6 +96,7 @@ XrResult XRAPI_CALL hookGetInstanceProcAddr(XrInstance instance, const char* nam
     try {
         return activeLayer().getInstanceProcAddr(instance, name, function);
     } catch (...) {
+        noteCaughtInEntryPoint(FrameHookLayer::EntryPoint::GetInstanceProcAddr);
         return XR_ERROR_RUNTIME_FAILURE;
     }
 }
@@ -73,6 +106,7 @@ XrResult XRAPI_CALL hookWaitFrame(XrSession session, const XrFrameWaitInfo* fram
     try {
         return activeLayer().waitFrame(session, frameWaitInfo, frameState);
     } catch (...) {
+        noteCaughtInEntryPoint(FrameHookLayer::EntryPoint::WaitFrame);
         return XR_ERROR_RUNTIME_FAILURE;
     }
 }
@@ -82,6 +116,7 @@ XrResult XRAPI_CALL hookEndFrame(XrSession session, const XrFrameEndInfo* frameE
     try {
         return activeLayer().endFrame(session, frameEndInfo);
     } catch (...) {
+        noteCaughtInEntryPoint(FrameHookLayer::EntryPoint::EndFrame);
         return XR_ERROR_RUNTIME_FAILURE;
     }
 }
@@ -91,6 +126,7 @@ XrResult XRAPI_CALL hookDestroyInstance(XrInstance instance)
     try {
         return activeLayer().destroyInstance(instance);
     } catch (...) {
+        noteCaughtInEntryPoint(FrameHookLayer::EntryPoint::DestroyInstance);
         return XR_ERROR_RUNTIME_FAILURE;
     }
 }
@@ -154,7 +190,6 @@ XrResult FrameHookLayer::createApiLayerInstance(const XrInstanceCreateInfo* info
 {
     // Refuse only structs older or smaller than this layer knows, as the Khronos layers
     // do: a newer loader's larger struct still starts with every field this layer reads.
-    // The copy below, like theirs, passes only the version 1 fields down.
     if (info == nullptr || instance == nullptr || layerInfo == nullptr || layerInfo->structType != XR_LOADER_INTERFACE_STRUCT_API_LAYER_CREATE_INFO ||
         layerInfo->structVersion < XR_API_LAYER_CREATE_INFO_STRUCT_VERSION || layerInfo->structSize < sizeof(XrApiLayerCreateInfo) ||
         layerInfo->nextInfo == nullptr) {
@@ -168,11 +203,20 @@ XrResult FrameHookLayer::createApiLayerInstance(const XrInstanceCreateInfo* info
     }
 
     // Hand the game's request to the next layer unchanged, minus this layer's link in the
-    // chain. A newer loader's larger struct is copied whole, so the next layer gets every
-    // field the loader sent and never reads past the copy (instance creation only).
-    std::vector<std::max_align_t> chainedStorage((layerInfo->structSize + sizeof(std::max_align_t) - 1) / sizeof(std::max_align_t));
-    std::memcpy(chainedStorage.data(), layerInfo, layerInfo->structSize);
-    auto* chained = reinterpret_cast<XrApiLayerCreateInfo*>(chainedStorage.data());
+    // chain. The copy keeps all structSize bytes the loader sent and replaces only
+    // nextInfo, so a newer loader's larger struct reaches the next layer whole and the
+    // next layer never reads past the copy. On the stack when it fits, as it does today.
+    constexpr size_t kStackSlots = 512 / sizeof(std::max_align_t);
+    std::max_align_t stackStorage[kStackSlots];
+    std::vector<std::max_align_t> heapStorage;
+    std::max_align_t* storage = stackStorage;
+    const size_t slots = (layerInfo->structSize + sizeof(std::max_align_t) - 1) / sizeof(std::max_align_t);
+    if (slots > kStackSlots) {
+        heapStorage.resize(slots);  // instance creation only; nothing downstream exists yet if this throws
+        storage = heapStorage.data();
+    }
+    std::memcpy(storage, layerInfo, layerInfo->structSize);
+    auto* chained = reinterpret_cast<XrApiLayerCreateInfo*>(storage);
     chained->nextInfo = nextInfo->next;
     const XrResult result = nextInfo->nextCreateApiLayerInstance(info, chained, instance);
     if (XR_FAILED(result)) {
@@ -214,6 +258,8 @@ XrResult FrameHookLayer::createApiLayerInstance(const XrInstanceCreateInfo* info
         }
         m_instance.store(*instance, std::memory_order_release);
     } catch (...) {
+        // Everything in here is noexcept: from here the function can only return result.
+        noteCaughtException(EntryPoint::CreateApiLayerInstance);
         if (timingThisInstance) {
             // Take the setup lock again, so an instance another thread set up meanwhile keeps its hooks.
             try {
@@ -231,7 +277,7 @@ XrResult FrameHookLayer::createApiLayerInstance(const XrInstanceCreateInfo* info
     return result;
 }
 
-void FrameHookLayer::stepAside(const char* cause)
+void FrameHookLayer::stepAside(const char* cause) noexcept
 {
     m_nextWaitFrame.store(nullptr, std::memory_order_release);
     m_nextEndFrame.store(nullptr, std::memory_order_release);
@@ -239,11 +285,31 @@ void FrameHookLayer::stepAside(const char* cause)
     m_instance.store(XR_NULL_HANDLE, std::memory_order_release);
     reportOutsideLog(cause);
 #if defined(_WIN32)
+    // Three writes and no string building, so nothing here can throw.
     if (!m_settings.logFile.empty()) {
-        const std::wstring where = L"SimRacingXR layer log path: " + m_settings.logFile.wstring() + L"\n";
-        OutputDebugStringW(where.c_str());
+        OutputDebugStringW(L"SimRacingXR layer log path: ");
+        OutputDebugStringW(m_settings.logFile.c_str());
+        OutputDebugStringW(L"\n");
     }
 #endif
+}
+
+void FrameHookLayer::noteCaughtException(EntryPoint where) noexcept
+{
+    m_caughtExceptions.fetch_add(1, std::memory_order_relaxed);
+    const uint32_t bit = 1u << static_cast<uint32_t>(where);
+    if ((m_reportedEntryPoints.fetch_or(bit, std::memory_order_relaxed) & bit) != 0) {
+        return;  // reported already; the summary line keeps the count
+    }
+    // A fixed buffer and C formatting: nothing here allocates or throws.
+    char text[192];
+    std::snprintf(text, sizeof(text), "SimRacingXR layer: caught an exception in %s; the downstream result stands, later ones are only counted\n",
+        entryPointName(where));
+    reportOutsideLog(text);
+    try {
+        m_log.write("Caught an exception in %s; the downstream result stands, later ones are counted in the summary line", entryPointName(where));
+    } catch (...) {
+    }
 }
 
 bool FrameHookLayer::startLog(const XrInstanceCreateInfo& info)
@@ -346,12 +412,13 @@ XrResult FrameHookLayer::waitFrame(XrSession session, const XrFrameWaitInfo* fra
             std::unique_lock<std::mutex> lock(m_timerMutex, std::try_to_lock);
             if (lock.owns_lock()) {
                 m_timer.addWaitFrame(after - before, frameState->predictedDisplayTime, frameState->predictedDisplayPeriod);
-                m_timer.addHook((before - entered) + (m_clock() - after));
+                m_timer.addHook((before - entered) + (m_clock() - after), HookCall::WaitFrame);
             } else {
                 m_timerLockMisses.fetch_add(1, std::memory_order_relaxed);
             }
         } catch (...) {
             // Timing is the layer's own business; the game's result stands.
+            noteCaughtException(EntryPoint::WaitFrame);
         }
     }
     return result;
@@ -374,51 +441,39 @@ XrResult FrameHookLayer::endFrame(XrSession session, const XrFrameEndInfo* frame
     }
 
     try {
-        recordEndFrame(after - before);
+        recordEndFrame(entered, before, after);
     } catch (...) {
         // Timing is the layer's own business; the game's result stands.
-    }
-    // The layer's own time in this call, the log line included, counts in the next window when one just closed.
-    try {
-        recordHook((before - entered) + (m_clock() - after));
-    } catch (...) {
+        noteCaughtException(EntryPoint::EndFrame);
     }
     return result;
 }
 
-void FrameHookLayer::recordEndFrame(int64_t durationNs)
-{
-    FrameTimingSummary summary;
-    bool windowClosed = false;
-    {
-        std::unique_lock<std::mutex> lock(m_timerMutex, std::try_to_lock);
-        if (!lock.owns_lock()) {
-            m_timerLockMisses.fetch_add(1, std::memory_order_relaxed);
-            return;
-        }
-        windowClosed = m_timer.addEndFrame(durationNs, summary);
-    }
-
-    if (windowClosed) {
-        // Once a window (a second): formats into a fixed buffer and queues it; never touches the disk here.
-        m_log.write(
-            "frames %u in %.1f ms | wait ms mean %.3f p99 %.3f max %.3f | end ms mean %.3f p99 %.3f max %.3f | "
-            "layer ms per call p99 %.4f max %.4f, per frame mean %.4f | missed %u | dropped samples %u, lock misses %llu, log lines %llu",
-            summary.frames, summary.displaySpanMs, summary.waitFrame.meanMs, summary.waitFrame.p99Ms, summary.waitFrame.maxMs, summary.endFrame.meanMs,
-            summary.endFrame.p99Ms, summary.endFrame.maxMs, summary.hook.p99Ms, summary.hook.maxMs, summary.hookPerFrameMeanMs, summary.missedFrames,
-            summary.droppedSamples, static_cast<unsigned long long>(m_timerLockMisses.load(std::memory_order_relaxed)),
-            static_cast<unsigned long long>(m_log.droppedLines()));
-    }
-}
-
-void FrameHookLayer::recordHook(int64_t ownNs)
+// One try_lock per call, like xrWaitFrame: the call keeps its end time and its own
+// time together, or loses both and counts one lock miss.
+void FrameHookLayer::recordEndFrame(int64_t entered, int64_t before, int64_t after)
 {
     std::unique_lock<std::mutex> lock(m_timerMutex, std::try_to_lock);
-    if (lock.owns_lock()) {
-        m_timer.addHook(ownNs);
-    } else {
+    if (!lock.owns_lock()) {
         m_timerLockMisses.fetch_add(1, std::memory_order_relaxed);
+        return;
     }
+
+    FrameTimingSummary summary;
+    if (m_timer.addEndFrame(after - before, summary)) {
+        // Once a window (a second): formats into a fixed buffer and queues it with a
+        // try_lock; never touches the disk here and never waits on the log.
+        m_log.write(
+            "frames %u in %.1f ms | wait ms mean %.3f p99 %.3f max %.3f | end ms mean %.3f p99 %.3f max %.3f | "
+            "layer ms per frame mean %.4f p99 %.4f max %.4f | missed %u | dropped %u, lock misses %llu, log lines %llu, exceptions %llu",
+            summary.frames, summary.displaySpanMs, summary.waitFrame.meanMs, summary.waitFrame.p99Ms, summary.waitFrame.maxMs, summary.endFrame.meanMs,
+            summary.endFrame.p99Ms, summary.endFrame.maxMs, summary.hookPerFrame.meanMs, summary.hookPerFrame.p99Ms, summary.hookPerFrame.maxMs,
+            summary.missedFrames, summary.droppedSamples, static_cast<unsigned long long>(m_timerLockMisses.load(std::memory_order_relaxed)),
+            static_cast<unsigned long long>(m_log.droppedLines()), static_cast<unsigned long long>(m_caughtExceptions.load(std::memory_order_relaxed)));
+    }
+    // The layer's own time in this call, the log line included. When this call closed a
+    // window, it counts in the next one, with the rest of its frame.
+    m_timer.addHook((before - entered) + (m_clock() - after), HookCall::EndFrame);
 }
 
 XrResult FrameHookLayer::destroyInstance(XrInstance instance)
@@ -433,6 +488,7 @@ XrResult FrameHookLayer::destroyInstance(XrInstance instance)
         teardown(instance, result);
     } catch (...) {
         // The game's result stands; nothing more the layer can do.
+        noteCaughtException(EntryPoint::DestroyInstance);
     }
     return result;
 }
@@ -454,7 +510,8 @@ void FrameHookLayer::teardown(XrInstance instance, XrResult destroyResult)
         try {
             m_log.writeOutsideFrame("OpenXR instance destroyed (%s); layer idle", XR_SUCCEEDED(destroyResult) ? "ok" : "the runtime returned an error");
             m_log.stop();
-        } catch (const std::exception&) {
+        } catch (...) {
+            noteCaughtException(EntryPoint::DestroyInstance);
         }
     }
 }
@@ -476,6 +533,7 @@ XrResult negotiateLoaderApiLayerInterface(const XrNegotiateLoaderInfo* loaderInf
     try {
         return activeLayer().negotiate(loaderInfo, layerName, request);
     } catch (...) {
+        noteCaughtInEntryPoint(FrameHookLayer::EntryPoint::Negotiate);
         return XR_ERROR_INITIALIZATION_FAILED;
     }
 }

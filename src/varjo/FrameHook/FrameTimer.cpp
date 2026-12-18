@@ -28,6 +28,7 @@ FrameTimer::FrameTimer(int64_t windowNs, uint32_t capacityFrames)
     m_wait.reserve(m_capacityFrames);
     m_end.reserve(m_capacityFrames);
     m_hook.reserve(2u * m_capacityFrames);  // one wait and one end hook per frame
+    m_hookPerFrame.reserve(m_capacityFrames);
     m_scratch.reserve(2u * m_capacityFrames);
 }
 
@@ -52,7 +53,19 @@ void FrameTimer::addWaitFrame(int64_t durationNs, int64_t predictedDisplayTimeNs
     }
 }
 
-void FrameTimer::addHook(int64_t durationNs) { push(m_hook, 2u * static_cast<size_t>(m_capacityFrames), nonNegative(durationNs), m_dropped); }
+void FrameTimer::addHook(int64_t durationNs, HookCall call)
+{
+    const int64_t value = nonNegative(durationNs);
+    push(m_hook, 2u * static_cast<size_t>(m_capacityFrames), value, m_dropped);
+    if (call == HookCall::WaitFrame) {
+        // A new frame starts. A wait whose end never reached the timer is dropped
+        // here, so it can't inflate the next frame.
+        m_frameHookNs = value;
+    } else {
+        push(m_hookPerFrame, m_capacityFrames, m_frameHookNs + value, m_dropped);
+        m_frameHookNs = 0;
+    }
+}
 
 bool FrameTimer::addEndFrame(int64_t durationNs, FrameTimingSummary& out)
 {
@@ -60,7 +73,7 @@ bool FrameTimer::addEndFrame(int64_t durationNs, FrameTimingSummary& out)
 
     const bool spanReached = m_haveWindowStart && (m_lastDisplayNs - m_windowStartDisplayNs) >= m_windowNs;
     const bool anyFull = m_end.size() >= m_capacityFrames || m_wait.size() >= m_capacityFrames ||
-                         m_hook.size() >= 2u * static_cast<size_t>(m_capacityFrames);
+                         m_hook.size() >= 2u * static_cast<size_t>(m_capacityFrames) || m_hookPerFrame.size() >= m_capacityFrames;
     if (!spanReached && !anyFull) {
         return false;
     }
@@ -73,6 +86,8 @@ void FrameTimer::reset()
     m_wait.clear();
     m_end.clear();
     m_hook.clear();
+    m_hookPerFrame.clear();
+    m_frameHookNs = 0;
     m_haveWindowStart = false;
     m_haveLastDisplay = false;
     m_windowStartDisplayNs = 0;
@@ -116,21 +131,17 @@ void FrameTimer::closeWindow(FrameTimingSummary& out)
     out.waitFrame = stats(m_wait);
     out.endFrame = stats(m_end);
     out.hook = stats(m_hook);
-    if (!m_end.empty()) {
-        int64_t hookTotal = 0;
-        for (const int64_t value : m_hook) {
-            hookTotal += value;
-        }
-        out.hookPerFrameMeanMs = static_cast<double>(hookTotal) / static_cast<double>(m_end.size()) / kNsPerMs;
-    }
+    out.hookPerFrame = stats(m_hookPerFrame);
     out.missedFrames = m_missed;
     out.droppedSamples = m_dropped;
 
     // Start the next window. The last display time is kept so missed frames are
-    // still counted across the window boundary.
+    // still counted across the window boundary, and so is the own time of the frame
+    // in progress, whose end call adds its sample to the next window.
     m_wait.clear();
     m_end.clear();
     m_hook.clear();
+    m_hookPerFrame.clear();
     m_haveWindowStart = false;
     m_missed = 0;
     m_dropped = 0;

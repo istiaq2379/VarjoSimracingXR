@@ -30,10 +30,13 @@ struct FrameTimingSummary {
     DurationStats waitFrame;      // time spent in the downstream xrWaitFrame
     DurationStats endFrame;       // time spent in the downstream xrEndFrame
     DurationStats hook;           // the layer's own time per hooked call (wait and end separately), downstream excluded
-    double hookPerFrameMeanMs = 0.0;  // the layer's own time in the window divided by frames: the SR-07 budget's unit
+    DurationStats hookPerFrame;   // the layer's own time per frame (its wait and end calls together): SR-07's statistic
     uint32_t missedFrames = 0;    // display periods skipped between consecutive xrWaitFrame results
     uint32_t droppedSamples = 0;  // samples not stored because a window buffer was full
 };
+
+// Which hooked call an own-time sample comes from.
+enum class HookCall { WaitFrame, EndFrame };
 
 class FrameTimer
 {
@@ -47,8 +50,10 @@ public:
     // time and period it returned. Negative durations count as 0.
     void addWaitFrame(int64_t durationNs, int64_t predictedDisplayTimeNs, int64_t predictedDisplayPeriodNs);
 
-    // The layer's own time in one hooked call (wait or end), downstream time excluded.
-    void addHook(int64_t durationNs);
+    // The layer's own time in one hooked call, downstream time excluded. Each call is
+    // one per-call sample. An EndFrame call also makes one per-frame sample: its own
+    // time plus that of the latest WaitFrame call since the previous EndFrame, if any.
+    void addHook(int64_t durationNs, HookCall call);
 
     // A completed downstream xrEndFrame. Returns true and fills out when this frame
     // closes the window: the window's display span reached windowNs, or it is full.
@@ -67,7 +72,9 @@ private:
     std::vector<int64_t> m_wait;
     std::vector<int64_t> m_end;
     std::vector<int64_t> m_hook;
+    std::vector<int64_t> m_hookPerFrame;
     std::vector<int64_t> m_scratch;
+    int64_t m_frameHookNs = 0;  // own time of the latest WaitFrame call since the last EndFrame
 
     bool m_haveWindowStart = false;
     int64_t m_windowStartDisplayNs = 0;
