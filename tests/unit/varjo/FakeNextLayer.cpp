@@ -1,5 +1,6 @@
 #include "FakeNextLayer.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 #include <cstring>
@@ -173,6 +174,12 @@ XRAPI_ATTR XrResult XRAPI_CALL fakeNextCreateApiLayerInstance(const XrInstanceCr
     }
     f.createHadLayerInfo = layerInfo != nullptr;
     if (layerInfo != nullptr) f.createLayerInfoCopy = *layerInfo;
+    f.createLayerInfoTailBytes = 0;
+    if (layerInfo != nullptr && layerInfo->structSize > sizeof(XrApiLayerCreateInfo)) {
+        const size_t tail = (std::min)(static_cast<size_t>(layerInfo->structSize - sizeof(XrApiLayerCreateInfo)), sizeof(f.createLayerInfoTail));
+        std::memcpy(f.createLayerInfoTail, reinterpret_cast<const unsigned char*>(layerInfo) + sizeof(XrApiLayerCreateInfo), tail);
+        f.createLayerInfoTailBytes = tail;
+    }
     if (f.throwInCreate) throw std::runtime_error("fake xrCreateApiLayerInstance threw");
     if (XR_FAILED(f.createResult) || instance == nullptr) return f.createResult;
     *instance = fakeHandle<XrInstance>(f.forcedInstanceHandle != 0 ? f.forcedInstanceHandle

@@ -61,6 +61,10 @@ struct FakeNext {
     std::vector<std::string> createApiLayers;
     bool createHadLayerInfo = false;
     XrApiLayerCreateInfo createLayerInfoCopy{};
+    // Bytes past the version 1 XrApiLayerCreateInfo that the create received, read as a
+    // newer next layer would: trusting the structSize it was given (up to 32 bytes).
+    unsigned char createLayerInfoTail[32] = {};
+    size_t createLayerInfoTailBytes = 0;
     XrInstance lastCreatedInstance = XR_NULL_HANDLE;
 
     int gipaCalls = 0;

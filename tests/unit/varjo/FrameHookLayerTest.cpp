@@ -13,7 +13,7 @@
 //         header gives, setup lines never lost, no per-frame allocation, and
 //         xrWaitFrame and xrEndFrame on two threads at once.
 // Written from the design in FrameHookLayer.h, FrameHookSettings.h, LayerLog.h and
-// src/varjo/README.md (0b4fdda).
+// src/varjo/README.md (78a27ca).
 // The loader and the next layer are fakes (FakeNextLayer.hpp); no headset or runtime.
 
 #include <gtest/gtest.h>
@@ -312,7 +312,7 @@ TEST_F(LayerDispatch, UT24_UnhookedCallReachesNextLayerUnchanged)
 
 TEST_F(LayerDispatch, UT24_MissingExtensionIsNotEnabledAndIsLogged)
 {
-    GTEST_SKIP() << "Not covered yet: the layer skeleton (0b4fdda) enables no extensions. "
+    GTEST_SKIP() << "Not covered yet: the layer skeleton (78a27ca) enables no extensions. "
                     "Write this part of UT-24 when LayerDispatch enables its first one.";
 }
 
@@ -513,7 +513,7 @@ TEST_F(FrameHook, UT15_SteppedAsideFrameGoesStraightToRuntime)
 
 TEST_F(FrameHook, UT15_RendererErrorFallsBackToPassThrough)
 {
-    GTEST_SKIP() << "Not covered yet: 0b4fdda has no MaskRenderer and no off, pass-through or masking "
+    GTEST_SKIP() << "Not covered yet: 78a27ca has no MaskRenderer and no off, pass-through or masking "
                     "state to switch, so neither 'disable the layer' nor 'inject a renderer error' exists.";
 }
 
@@ -666,6 +666,58 @@ TEST_F(LayerDispatch, UT27_AcceptsNewerLargerCreateInfoAndChainsIt)
     // And the instance is timed as usual.
     const PFN_xrVoidFunction wait = lookup(request, instance, "xrWaitFrame");
     EXPECT_TRUE(wait != fakeFunction("xrWaitFrame") && wait != nullptr && wait != sentinel());
+}
+
+TEST_F(LayerDispatch, UT27_NextLayerGetsWholeLargerCreateInfo)
+{
+    // A newer next layer trusts the structSize it is given. It must get the loader's
+    // struct whole: the loader's struct version and size, the trailing fields unchanged,
+    // and nextInfo moved on to the loader's next link. The loader's own struct stays as
+    // it was. The fake reads structSize bytes, so a short copy shows up here (and under
+    // ASan as a read past the copy).
+    struct NewerCreateInfo {
+        XrApiLayerCreateInfo info;
+        uint64_t newerFields[3];
+    };
+    auto layer = makeActiveLayer(settingsWithLog(goodLog()));
+    XrNegotiateApiLayerRequest request = emptyRequest();
+    ASSERT_EQ(XR_SUCCESS, negotiate(&request));
+
+    LoaderChain chain;
+    NewerCreateInfo createInfo{};
+    createInfo.info = chain.createInfo;
+    createInfo.info.structVersion = XR_API_LAYER_CREATE_INFO_STRUCT_VERSION + 1;
+    createInfo.info.structSize = sizeof(NewerCreateInfo);
+    createInfo.newerFields[0] = 0x1111111111111111ull;
+    createInfo.newerFields[1] = 0x2222222222222222ull;
+    createInfo.newerFields[2] = 0x3333333333333333ull;
+    NewerCreateInfo loaderSent{};
+    std::memcpy(&loaderSent, &createInfo, sizeof(createInfo));
+
+    const XrInstanceCreateInfo game = gameCreateInfo();
+    XrInstance instance = XR_NULL_HANDLE;
+    ASSERT_EQ(XR_SUCCESS, request.createApiLayerInstance(&game, &createInfo.info, &instance));
+    ASSERT_EQ(1, fakeNext().createCalls);
+    ASSERT_TRUE(fakeNext().createHadLayerInfo);
+
+    const XrApiLayerCreateInfo& got = fakeNext().createLayerInfoCopy;
+    EXPECT_EQ(XR_LOADER_INTERFACE_STRUCT_API_LAYER_CREATE_INFO, got.structType);
+    EXPECT_EQ(static_cast<uint32_t>(XR_API_LAYER_CREATE_INFO_STRUCT_VERSION + 1), got.structVersion);
+    EXPECT_EQ(sizeof(NewerCreateInfo), static_cast<size_t>(got.structSize));
+    EXPECT_EQ(&chain.downstream, got.nextInfo);
+    EXPECT_EQ(chain.createInfo.loaderInstance, got.loaderInstance);
+    EXPECT_STREQ(chain.createInfo.settings_file_location, got.settings_file_location);
+
+    ASSERT_EQ(sizeof(createInfo.newerFields), fakeNext().createLayerInfoTailBytes);
+    uint64_t tail[3] = {};
+    std::memcpy(tail, fakeNext().createLayerInfoTail, sizeof(tail));
+    EXPECT_EQ(0x1111111111111111ull, tail[0]);
+    EXPECT_EQ(0x2222222222222222ull, tail[1]);
+    EXPECT_EQ(0x3333333333333333ull, tail[2]);
+
+    // The loader's struct is untouched: its nextInfo still points at this layer's link.
+    EXPECT_EQ(&chain.ours, createInfo.info.nextInfo);
+    EXPECT_EQ(0, std::memcmp(&loaderSent, &createInfo, sizeof(createInfo)));
 }
 
 TEST_F(LayerDispatch, UT27_LookupBeforeAnyInstanceIsHandleInvalid)
@@ -1135,9 +1187,10 @@ TEST_F(FrameHook, UT28_LayerTimePerFrameIsItsTimePerCallSummed)
 TEST_F(FrameHook, UT28_WaitAndEndFrameOnTwoThreadsAddUp)
 {
     // Some engines call xrWaitFrame and xrEndFrame on different threads. One thread waits
-    // and another ends, N times each, at the same time. Nothing may crash, every call
-    // reaches the runtime and its result comes back, and a sample the busy timer lock
-    // skips is counted in "lock misses" (FrameHookLayer.h: they count samples lost).
+    // and another ends, N times each, at the same time. Nothing may crash, and every call
+    // reaches the runtime and its result comes back. FrameHookLayer.h (78a27ca): lock
+    // misses count hooked calls whose timing was skipped because the other hook held the
+    // timer, and each such call loses all of its samples (wait or end, and own time).
     constexpr int kFrames = 2000;
     // Each thread has its own fake clock moving 1 ms per read, so every hooked call
     // measures the same own time however the threads interleave.
@@ -1227,13 +1280,15 @@ TEST_F(FrameHook, UT28_WaitAndEndFrameOnTwoThreadsAddUp)
     const double ownSamples = s.layerPerFrameMean * s.frames / perCallMs;
     const auto ownKept = static_cast<uint64_t>(std::llround(ownSamples));
     ASSERT_NEAR(static_cast<double>(ownKept), ownSamples, 0.2);
-    // Every call offers its downstream time and its own time. A skipped xrWaitFrame
-    // sample (its wait time with its own time), xrEndFrame time and xrEndFrame own time
-    // each count at least one miss: at least 3 (N + 1) - frames - own samples kept. The
-    // -1 allows the own time of a window's closing call to sit in either window.
-    const uint64_t kept = s.frames + ownKept + 1;
-    ASSERT_LE(kept, 3 * ends);
-    EXPECT_GE(lockMisses, 3 * ends - kept) << "frames " << s.frames << ", own samples " << ownKept << ", lock misses " << lockMisses;
+    // So each of the 2 (N + 1) hooked calls in this window either keeps its downstream
+    // time and its own time, or counts one lock miss and keeps nothing: own samples kept
+    // + lock misses = 2 (N + 1), and every kept xrEndFrame (a frame) kept its own time.
+    // The 1 allows the own time of a window's closing call to sit in either window.
+    const uint64_t calls = 2 * ends;
+    EXPECT_GE(ownKept + 1, static_cast<uint64_t>(s.frames)) << "an xrEndFrame kept its end time but lost its own time";
+    EXPECT_GE(ownKept + lockMisses + 1, calls) << "own samples " << ownKept << ", lock misses " << lockMisses << ", calls " << calls;
+    EXPECT_LE(ownKept + lockMisses, calls + 1) << "own samples " << ownKept << ", lock misses " << lockMisses << ", calls " << calls
+                                               << ", frames " << s.frames;
     EXPECT_EQ(lockMisses, s.lockMisses);
     EXPECT_EQ(0u, s.droppedSamples);
 }
