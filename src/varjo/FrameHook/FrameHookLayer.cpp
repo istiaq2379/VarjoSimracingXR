@@ -205,8 +205,10 @@ XrResult FrameHookLayer::createApiLayerInstance(const XrInstanceCreateInfo* info
     // Hand the game's request to the next layer unchanged, minus this layer's link in the
     // chain. The copy keeps all structSize bytes the loader sent and replaces only
     // nextInfo, so a newer loader's larger struct reaches the next layer whole and the
-    // next layer never reads past the copy. On the stack when it fits, as it does today.
-    constexpr size_t kStackSlots = 512 / sizeof(std::max_align_t);
+    // next layer never reads past the copy. On the stack when it fits: version 1 is 544
+    // bytes (settings_file_location alone is 512), so 1 KB leaves room for newer loaders.
+    constexpr size_t kStackSlots = 1024 / sizeof(std::max_align_t);
+    static_assert(sizeof(XrApiLayerCreateInfo) <= kStackSlots * sizeof(std::max_align_t), "the version 1 create info must fit the stack copy");
     std::max_align_t stackStorage[kStackSlots];
     std::vector<std::max_align_t> heapStorage;
     std::max_align_t* storage = stackStorage;
@@ -307,7 +309,15 @@ void FrameHookLayer::noteCaughtException(EntryPoint where) noexcept
         entryPointName(where));
     reportOutsideLog(text);
     try {
-        m_log.write("Caught an exception in %s; the downstream result stands, later ones are counted in the summary line", entryPointName(where));
+        // Off the per-frame path the line must not be dropped, since this report is the
+        // only one for this entry point: wait for the log lock. Per frame, never wait;
+        // a dropped report still shows in the summary's log lines and exceptions counts.
+        const char* format = "Caught an exception in %s; the downstream result stands, later ones are counted in the summary line";
+        if (where == EntryPoint::WaitFrame || where == EntryPoint::EndFrame) {
+            m_log.write(format, entryPointName(where));
+        } else {
+            m_log.writeOutsideFrame(format, entryPointName(where));
+        }
     } catch (...) {
     }
 }
