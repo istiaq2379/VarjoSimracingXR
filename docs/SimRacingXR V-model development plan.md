@@ -396,7 +396,7 @@ Today's code (the helloxr sample with RigConfig, D3D11RigScene, RigCalibration a
 
 ## Unit tests
 
-Twenty-four unit tests cover the modules and run in CI on every commit, with no headset. None has run yet: 0 of 24 passed. Record the commit and set Status after each run.
+Twenty-four unit tests cover the modules and run in CI on every commit, with no headset. The first run, in Windows CI on a5b9dfc, covered UT-15 and UT-24: both are Blocked, since what exists passed but one part of each waits on code that isn't written yet (tests/results/unit.csv has the detail). 0 of 24 passed. Record the commit and set Status after each run.
 
 | ID | Module | Check | Pass when | Status |
 | --- | --- | --- | --- | --- |
@@ -414,7 +414,7 @@ Twenty-four unit tests cover the modules and run in CI on every commit, with no 
 | UT-12 | Anchoring | Press the centre key, save, reload | Same rig pose within 0.1 mm | Not run |
 | UT-13 | HandMask | 26 valid joints, then all joints invalid | Capsules, then the fallback volume | Not run |
 | UT-14 | MaskRenderer (WARP) | Draw a box mask into a test image | Alpha 0 inside, unchanged outside | Not run |
-| UT-15 | FrameHook | Disable the layer, then inject a renderer error | Frame passed through unchanged both times | Not run |
+| UT-15 | FrameHook | Disable the layer, then inject a renderer error | Frame passed through unchanged both times | Blocked (a5b9dfc) |
 | UT-16 | Sampler, Logger | Write 10 samples and 10 log lines, then end the session | Fixed CSV header and columns; all lines in the log; a health summary whose values match the samples | Not run |
 | UT-17 | GameProfiles, GameQuirks | iRacingSim64DX11.exe listed in games.json with its quirks, unknown.exe not | Only listed games enabled; the listed game's quirks come back as written | Not run |
 | UT-18 | ConfigLoader | Load a file that breaks its schema | Refused; the error names the field | Not run |
@@ -423,7 +423,7 @@ Twenty-four unit tests cover the modules and run in CI on every commit, with no 
 | UT-21 | PoseFilter | Still pose with jitter, then a fast move | Jitter cut at rest; lag under 1 frame at speed | Not run |
 | UT-22 | ConfigEditor | Build forms from every schema | Every schema field gets a control | Not run |
 | UT-23 | BenchHost | Create the bench reference spaces with foveated rendering off, then on, then with each creation failing | VIEW space valid both times; combined-eye gaze space only when on; a failure returns its error with every handle null and nothing leaked | Not run |
-| UT-24 | LayerDispatch | Negotiate with a mock loader, call a function the layer doesn't hook, ask for an extension the mock runtime lacks, then make the layer's own setup fail | Negotiation succeeds; the call reaches the next layer unchanged; the missing extension isn't enabled and is logged; after the failure every call passes straight through | Not run |
+| UT-24 | LayerDispatch | Negotiate with a mock loader, call a function the layer doesn't hook, ask for an extension the mock runtime lacks, then make the layer's own setup fail | Negotiation succeeds; the call reaches the next layer unchanged; the missing extension isn't enabled and is logged; after the failure every call passes straight through | Blocked (a5b9dfc) |
 
 ## Integration tests
 
