@@ -1,0 +1,77 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://simracingxr.local/schemas/launcher.schema.json",
+  "title": "SimRacingXR launcher game list (launcher.json)",
+  "description": "The games srxr can start with the SimRacingXR OpenXR layer (milestone M2, M8d; SR-14). Read from %LOCALAPPDATA%\\SimRacingXR\\config\\launcher.json, else from config\\launcher.json beside srxr.exe. games.json and GameProfiles (M13, UT-17) replace this list later.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "games"],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Path or URL of this schema, for editors. Ignored by srxr."
+    },
+    "version": {
+      "type": "integer",
+      "const": 1,
+      "description": "File format version. srxr refuses a newer one and migrates older ones on load."
+    },
+    "games": {
+      "type": "array",
+      "minItems": 1,
+      "description": "One entry per game. Ids must be unique (srxr checks this; JSON Schema can't).",
+      "items": { "$ref": "#/$defs/game" }
+    }
+  },
+  "$defs": {
+    "fileName": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^\\\\/]+$",
+      "description": "An exe file name without a folder, e.g. iRacingSim64DX11.exe. Compared case-insensitively."
+    },
+    "game": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "exeCandidates"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9_-]*$",
+          "description": "What follows 'srxr launch', e.g. iracing. Typed case-insensitively."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The name shown, e.g. iRacing."
+        },
+        "exeCandidates": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 },
+          "description": "Full paths of the exe srxr starts, tried in order; the first that exists is used. %NAME% is replaced from srxr's environment, e.g. %ProgramFiles(x86)%. A path with a variable that isn't set is skipped. --exe replaces the list."
+        },
+        "arguments": {
+          "type": "array",
+          "items": { "type": "string" },
+          "default": [],
+          "description": "Arguments always passed to the exe, before those given after '--'."
+        },
+        "layerProcess": {
+          "$ref": "#/$defs/fileName",
+          "description": "The process that opens OpenXR and so loads the layer, when it isn't the exe srxr starts (iRacing: the UI starts iRacingSim64DX11.exe). Shown and logged only."
+        },
+        "mustNotBeRunning": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/fileName" },
+          "default": [],
+          "description": "Processes that must not be running when srxr starts the game: a process srxr didn't start doesn't get the layer's variable. srxr refuses (or warns with --force)."
+        },
+        "note": {
+          "type": "string",
+          "description": "Shown by 'srxr list'."
+        }
+      }
+    }
+  }
+}

@@ -1,11 +1,13 @@
 # Front end (frontend-dev). Today: SimRacingXR_Launcher, the desktop window that
 # shows whether the Varjo XR-4 and SimRacingXR run, registers the layer, starts the
 # bench with or without it and writes the run log (milestone M1; IF-09, IF-10,
-# IT-01). The ConfigEditor and HeadsetMenu join it later on the same Dear ImGui setup.
+# IT-01), and srxr, the command-line launcher that starts a game with the layer
+# (milestone M2, first version of M8d; SR-09, SR-12, IT-02). The ConfigEditor and
+# HeadsetMenu join them later on the same Dear ImGui setup.
 #
 # Standalone (Windows, x64 MSVC):
 #   cmake -S src/frontend -B build/frontend -A x64 -DSRXR_BUILD_COMMIT=<sha> -DSRXR_BUILD_BRANCH=<branch>
-#   cmake --build build/frontend --config Release --target SimRacingXR_Launcher
+#   cmake --build build/frontend --config Release --target SimRacingXR_Launcher srxr
 # Dear ImGui is fetched at configure time; offline, pass
 #   -DFETCHCONTENT_SOURCE_DIR_IMGUI=<path to a Dear ImGui v1.91.8 checkout>.
 cmake_minimum_required(VERSION 3.20)  # sets CMP0091 NEW, so CMAKE_MSVC_RUNTIME_LIBRARY applies
@@ -13,7 +15,7 @@ project(SimRacingXRFrontend VERSION 0.1.0 LANGUAGES CXX)
 
 # Static C++ runtime (/MT, /MTd in Debug) for every target of a standalone build:
 # srxr_openxr, srxr_diagnostics, srxr_diagnostics_win, srxr_runlog, srxr_launcher_logic,
-# srxr_imgui and SimRacingXR_Launcher. A launcher built with VS 17.10 or later against
+# srxr_cli_logic, srxr_imgui, SimRacingXR_Launcher and srxr. A launcher built with VS 17.10 or later against
 # the DLL runtime crashes in std::mutex when the rig has an older msvcp140.dll. Set
 # before any add_subdirectory or FetchContent, since each target takes the value it
 # sees when it is created. Left alone when a parent project (tests/unit, whose
@@ -28,9 +30,9 @@ if(NOT CMAKE_CXX_STANDARD)
     set(CMAKE_CXX_EXTENSIONS OFF)
 endif()
 
-option(SRXR_FRONTEND_BUILD_APP "Build SimRacingXR_Launcher and fetch Dear ImGui (Windows); OFF builds only srxr_launcher_logic" ON)
-set(SRXR_BUILD_COMMIT "local" CACHE STRING "Commit shown by the launcher and written into its run logs")
-set(SRXR_BUILD_BRANCH "local" CACHE STRING "Branch shown by the launcher and written into its run logs")
+option(SRXR_FRONTEND_BUILD_APP "Build SimRacingXR_Launcher and srxr and fetch Dear ImGui (Windows); OFF builds only the portable logic libraries" ON)
+set(SRXR_BUILD_COMMIT "local" CACHE STRING "Commit shown by the launcher and srxr and written into their logs")
+set(SRXR_BUILD_BRANCH "local" CACHE STRING "Branch shown by the launcher and srxr and written into their logs")
 
 # The code the launcher uses, each in its own binary folder. Skipped when a parent
 # project (e.g. tests/unit) already added it.
@@ -58,14 +60,40 @@ target_link_libraries(srxr_launcher_logic PUBLIC srxr_openxr srxr_diagnostics)
 target_compile_features(srxr_launcher_logic PUBLIC cxx_std_17)
 srxr_frontend_warnings(srxr_launcher_logic)
 
+# Portable: srxr's decisions (arguments, the game list from launcher.json, the launch
+# plan and the whole program behind a platform interface) and the small JSON reader.
+# Builds anywhere, so unit tests (proposed UT-34) link it on any platform.
+add_library(srxr_cli_logic STATIC Cli/SrxrCli.cpp Cli/JsonValue.cpp)
+target_include_directories(srxr_cli_logic PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/Cli")
+target_link_libraries(srxr_cli_logic PUBLIC srxr_launcher_logic srxr_openxr)
+target_compile_features(srxr_cli_logic PUBLIC cxx_std_17)
+srxr_frontend_warnings(srxr_cli_logic)
+
 if(NOT SRXR_FRONTEND_BUILD_APP)
-    message(STATUS "SimRacingXR front end: SRXR_FRONTEND_BUILD_APP is OFF; only srxr_launcher_logic is built.")
+    message(STATUS "SimRacingXR front end: SRXR_FRONTEND_BUILD_APP is OFF; only srxr_launcher_logic and srxr_cli_logic are built.")
     return()
 endif()
 if(NOT WIN32)
-    message(STATUS "SimRacingXR front end: SimRacingXR_Launcher is Windows only; only srxr_launcher_logic is built here.")
+    message(STATUS "SimRacingXR front end: SimRacingXR_Launcher and srxr are Windows only; only the logic libraries are built here.")
     return()
 endif()
+
+# srxr: the command-line launcher, a console exe. It needs no Dear ImGui. The default
+# game list, config/launcher.json, is copied beside it (build folder\config), the
+# layout it looks in after %LOCALAPPDATA%\SimRacingXR\config.
+get_filename_component(SRXR_REPO_DIR "${SRXR_SRC_DIR}/.." ABSOLUTE)
+add_executable(srxr Cli/main.cpp Cli/CliWin.cpp Launcher/WinUtil.cpp)
+target_link_libraries(srxr PRIVATE srxr_cli_logic srxr_launcher_logic srxr_openxr shell32 user32 advapi32)
+target_compile_definitions(srxr PRIVATE
+    UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN
+    SRXR_CLI_VERSION="${SimRacingXRFrontend_VERSION}"
+    SRXR_BUILD_COMMIT="${SRXR_BUILD_COMMIT}"
+    SRXR_BUILD_BRANCH="${SRXR_BUILD_BRANCH}")
+srxr_frontend_warnings(srxr)
+add_custom_command(TARGET srxr POST_BUILD
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:srxr>/config"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${SRXR_REPO_DIR}/config/launcher.json" "$<TARGET_FILE_DIR:srxr>/config/launcher.json"
+    VERBATIM)
 
 # Dear ImGui v1.91.8 (MIT), Win32 and DirectX 11 backends. It has no CMake project,
 # so FetchContent only downloads it and the library is defined here.

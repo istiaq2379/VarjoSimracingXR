@@ -1,0 +1,18 @@
+{
+  "$schema": "../schemas/launcher.schema.json",
+  "version": 1,
+  "games": [
+    {
+      "id": "iracing",
+      "name": "iRacing",
+      "exeCandidates": [
+        "%ProgramFiles(x86)%\\iRacing\\ui\\iRacingUI.exe",
+        "%ProgramFiles%\\iRacing\\ui\\iRacingUI.exe"
+      ],
+      "arguments": [],
+      "layerProcess": "iRacingSim64DX11.exe",
+      "mustNotBeRunning": ["iRacingUI.exe", "iRacingSim64DX11.exe"],
+      "note": "srxr starts the iRacing UI, which starts the sim; the sim inherits the layer's variable. Choose OpenXR as the VR mode in iRacing. Paths unverified until the rig test (IT-02)."
+    }
+  ]
+}
