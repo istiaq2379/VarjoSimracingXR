@@ -1,5 +1,5 @@
 // srxr: the SimRacingXR command-line launcher (M2, first version of M8d; SR-09,
-// SR-12, IF-10, IT-02). Owner: frontend-dev. Everything it decides is in SrxrCli
+// SR-12 in part, IF-10, IT-02). Owner: frontend-dev. Everything it decides is in SrxrCli
 // (portable); this file only turns the UTF-16 arguments into UTF-8.
 #include "CliWin.h"
 #include "WinUtil.h"

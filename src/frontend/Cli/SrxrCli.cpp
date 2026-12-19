@@ -1,5 +1,5 @@
 // SrxrCli: portable decisions of srxr, the command-line launcher (M2, first version
-// of M8d; SR-09, SR-12, SR-14, IF-10, IT-02).
+// of M8d; SR-09, SR-12 in part, SR-14, IF-10, IT-02).
 #include "SrxrCli.h"
 
 #include "JsonValue.h"
@@ -97,7 +97,8 @@ const OptionSpec kOptions[] = {
     {"--config", OptionId::Config, "<path>", false,
      "The game list to use instead of launcher.json from the config folder or beside srxr.exe."},
     {"--force", OptionId::Force, nullptr, true,
-     "Start even when a process that must not run is running (it would not get the variable)."},
+     "Start even when a process that must not run is running, or the layer isn't registered here (the layer then "
+     "probably doesn't load)."},
     {"--dry-run", OptionId::DryRun, nullptr, true, "Print what would be started, and start nothing."},
 };
 
@@ -266,32 +267,44 @@ std::string registrationList(const std::vector<std::filesystem::path>& paths)
     return join(shown, ", ");
 }
 
-void addRegistrationWarnings(const openxr::RegistrationStatus& status, const std::filesystem::path& manifest,
-                             std::vector<std::string>& warnings)
+// With the layer on: a layer the loader won't load from this manifest (not registered,
+// registered disabled, or another copy registered) refuses the start unless --force,
+// which makes it a warning. A registration that can't be read, and other copies next
+// to this one, only warn.
+void addRegistrationChecks(const openxr::RegistrationStatus& status, const std::filesystem::path& manifest, bool force,
+                           LaunchPlan& plan)
 {
     const std::string shown = pathToUtf8(manifest);
+    auto refuse = [&](const std::string& message) {
+        if (force) {
+            plan.warnings.push_back(message + " (--force: starting anyway; the layer will probably not load.)");
+        } else {
+            plan.refusals.push_back(message + " (--force starts anyway.)");
+        }
+    };
     switch (status.state) {
     case openxr::RegistrationState::NotRegistered:
-        warnings.push_back("The layer is not registered, so the OpenXR loader won't load it: register " + shown +
-                           " with SimRacingXR_Launcher (Register layer) or scripts\\Register-Layer.ps1 first.");
-        break;
+        refuse("The layer is not registered, so the OpenXR loader won't load it: register " + shown +
+               " with SimRacingXR_Launcher (Register layer) or scripts\\Register-Layer.ps1 first.");
+        return;
     case openxr::RegistrationState::RegisteredDisabled:
-        warnings.push_back("The layer is registered but disabled (its registry value isn't DWORD 0), so the loader "
-                           "skips it: register it again.");
+        refuse("The layer is registered but disabled (its registry value isn't DWORD 0), so the loader skips it: "
+               "register it again.");
         break;
     case openxr::RegistrationState::RegisteredElsewhere:
-        warnings.push_back("Another copy of the layer is registered (" + registrationList(status.otherSimRacingXREntries) +
-                           "), not " + shown + ": the loader loads that copy. Register this one to be sure which DLL runs.");
+        refuse("Another copy of the layer is registered (" + registrationList(status.otherSimRacingXREntries) + "), not " +
+               shown + ": the loader would load that copy. Register this one to be sure which DLL runs.");
         return;
     case openxr::RegistrationState::QueryFailed:
-        warnings.push_back("Can't read the layer registration: " + status.error);
+        plan.warnings.push_back("Can't read the layer registration: " + status.error);
         return;
     case openxr::RegistrationState::RegisteredHere:
         break;
     }
     if (!status.otherSimRacingXREntries.empty()) {
-        warnings.push_back("Other copies of the layer are registered too (" + registrationList(status.otherSimRacingXREntries) +
-                           "): register this one again to remove them.");
+        plan.warnings.push_back("Other copies of the layer are registered too (" +
+                                registrationList(status.otherSimRacingXREntries) +
+                                "): register this one again to remove them.");
     }
 }
 
@@ -693,7 +706,7 @@ LaunchPlan buildLaunchPlan(const LaunchInput& in, const FileExists& isFile)
                                         ": the loader would skip the layer.");
             }
             if (in.registration) {
-                addRegistrationWarnings(*in.registration, in.manifest, plan.warnings);
+                addRegistrationChecks(*in.registration, in.manifest, rq.force, plan);
             }
         }
     } else if (!m.valid) {

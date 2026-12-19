@@ -1,5 +1,5 @@
 // SrxrCli: the decisions of srxr, the command-line launcher (milestone M2, first
-// version of M8d; SR-09, SR-12, SR-14, IF-10, IT-02; proposed UT-34). Owner: frontend-dev.
+// version of M8d; SR-09, SR-12 in part, SR-14, IF-10, IT-02; proposed UT-34). Owner: frontend-dev.
 //
 // Portable C++17 with no platform headers, so unit-tester can test it on any
 // compiler: the arguments, the game list from launcher.json, the launch plan (exe,
@@ -48,7 +48,7 @@ struct LaunchRequest {
     std::string loaderDebug;                // --loader-debug, lower-case; empty: XR_LOADER_DEBUG left as it is
     std::filesystem::path exe;              // --exe: replaces the game's exe candidates
     std::filesystem::path manifest;         // --manifest: replaces <exe dir>\layer\SimRacingXR_Layer.json
-    bool force = false;                     // --force: a conflicting running process warns instead of refusing
+    bool force = false;                     // --force: a conflicting process or a layer the loader won't load warns instead of refusing
     bool dryRun = false;                    // --dry-run: print the plan, start nothing
     std::vector<std::string> gameArguments; // after "--", passed on as given
 };
@@ -167,11 +167,19 @@ struct LaunchPlan {
 };
 
 // isFile answers for the exe candidates, --exe and the manifest's DLL (resolved with
-// openxr::layerLibraryFile). Refuses when: no exe is found (--exe or a candidate), a
-// mustNotBeRunning process runs (a warning with --force), or, with the layer, the
-// manifest is invalid or its DLL is missing. Warns when: the process list couldn't be read, the manifest has no
-// enable_environment, the layer isn't registered here (with the layer), and without
-// the layer when the manifest can't be read (its disable variable isn't set then).
+// openxr::layerLibraryFile).
+// Refuses when:
+//   - no exe is found (--exe or a candidate);
+//   - a mustNotBeRunning process runs (a warning with --force);
+//   - with the layer: the manifest is invalid, its DLL is missing, or (registration
+//     given) the layer is NotRegistered, RegisteredDisabled or RegisteredElsewhere
+//     (each a warning with --force, as the loader wouldn't load this layer).
+// Warns when:
+//   - the process list couldn't be read;
+//   - with the layer: the manifest has no enable_environment, the registration is
+//     QueryFailed, or other copies are registered beside this one;
+//   - without the layer: the manifest can't be read (its disable variable isn't set).
+// The registration isn't looked at without the layer.
 LaunchPlan buildLaunchPlan(const LaunchInput& input, const FileExists& isFile);
 
 // The header, the notes as "# ...", then "WARNING: ..." and "REFUSED: ..." lines.

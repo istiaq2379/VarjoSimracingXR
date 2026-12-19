@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <tlhelp32.h>
 
+#include <algorithm>
 #include <ctime>
 #include <fstream>
 #include <system_error>
@@ -14,6 +15,8 @@ namespace srxr::frontend::cli {
 
 namespace {
 
+// Writes all of text, or stops at the first failure (a closed pipe or console, a full
+// disk): the caller can't report that anywhere, so it is ignored.
 void writeHandle(DWORD which, const std::string& text)
 {
     HANDLE h = GetStdHandle(which);
@@ -23,28 +26,46 @@ void writeHandle(DWORD which, const std::string& text)
     DWORD mode = 0;
     if (GetConsoleMode(h, &mode)) {
         const std::wstring wide = win::widen(text);
-        DWORD written = 0;
-        WriteConsoleW(h, wide.data(), static_cast<DWORD>(wide.size()), &written, nullptr);
+        std::size_t done = 0;
+        while (done < wide.size()) {
+            DWORD written = 0;
+            const DWORD chunk = static_cast<DWORD>(std::min<std::size_t>(wide.size() - done, 16 * 1024));
+            if (!WriteConsoleW(h, wide.data() + done, chunk, &written, nullptr) || written == 0) {
+                return;
+            }
+            done += written;
+        }
         return;
     }
-    // A file or a pipe: UTF-8 bytes with CRLF, as Notepad and PowerShell expect.
+    // A file or a pipe: UTF-8 bytes with CRLF, as Notepad and PowerShell expect. A "\n"
+    // that already follows a '\r' is left alone, so "\r\n" stays "\r\n".
     std::string bytes;
     bytes.reserve(text.size() + text.size() / 16);
+    char previous = '\0';
     for (const char c : text) {
-        if (c == '\n') {
+        if (c == '\n' && previous != '\r') {
             bytes += '\r';
         }
         bytes += c;
+        previous = c;
     }
-    DWORD written = 0;
-    WriteFile(h, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr);
+    std::size_t done = 0;
+    while (done < bytes.size()) {
+        DWORD written = 0;
+        const DWORD chunk = static_cast<DWORD>(std::min<std::size_t>(bytes.size() - done, 1u << 20));
+        if (!WriteFile(h, bytes.data() + done, chunk, &written, nullptr) || written == 0) {
+            return;
+        }
+        done += written;
+    }
 }
 
 }  // namespace
 
 std::vector<std::string> WindowsCliPlatform::environment()
 {
-    return win::currentEnvironment();
+    invalidEnvironment_.clear();
+    return win::currentEnvironment(&invalidEnvironment_);
 }
 
 std::filesystem::path WindowsCliPlatform::exeDir()
@@ -113,8 +134,20 @@ std::string WindowsCliPlatform::utcNow()
 
 bool WindowsCliPlatform::start(const LaunchPlan& plan, std::uint32_t& processId, std::string& error)
 {
-    std::wstring commandLine = win::widen(plan.commandLine);  // CreateProcessW may write into it
-    std::wstring environment = win::environmentBlock(plan.environment);
+    if (!invalidEnvironment_.empty()) {
+        error = win::invalidEnvironmentError(invalidEnvironment_);
+        return false;
+    }
+    std::wstring environment;
+    if (!win::environmentBlock(plan.environment, environment, error)) {
+        return false;
+    }
+    const std::optional<std::wstring> wideCommandLine = win::widenStrict(plan.commandLine);
+    if (!wideCommandLine) {
+        error = "the command line is not valid UTF-8";
+        return false;
+    }
+    std::wstring commandLine = *wideCommandLine;  // CreateProcessW may write into it
     STARTUPINFOW si{};
     si.cb = sizeof(si);
     PROCESS_INFORMATION pi{};

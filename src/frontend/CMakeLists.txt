@@ -2,7 +2,7 @@
 # shows whether the Varjo XR-4 and SimRacingXR run, registers the layer, starts the
 # bench with or without it and writes the run log (milestone M1; IF-09, IF-10,
 # IT-01), and srxr, the command-line launcher that starts a game with the layer
-# (milestone M2, first version of M8d; SR-09, SR-12, IT-02). The ConfigEditor and
+# (milestone M2, first version of M8d; SR-09, SR-12 in part, IT-02). The ConfigEditor and
 # HeadsetMenu join them later on the same Dear ImGui setup.
 #
 # Standalone (Windows, x64 MSVC):
@@ -80,7 +80,9 @@ endif()
 
 # srxr: the command-line launcher, a console exe. It needs no Dear ImGui. The default
 # game list, config/launcher.json, is copied beside it (build folder\config), the
-# layout it looks in after %LOCALAPPDATA%\SimRacingXR\config.
+# layout it looks in after %LOCALAPPDATA%\SimRacingXR\config, and its schema to
+# build folder\schemas, where the list's "$schema" (../schemas/launcher.schema.json)
+# finds it, as in the rig bundle.
 get_filename_component(SRXR_REPO_DIR "${SRXR_SRC_DIR}/.." ABSOLUTE)
 add_executable(srxr Cli/main.cpp Cli/CliWin.cpp Launcher/WinUtil.cpp)
 target_link_libraries(srxr PRIVATE srxr_cli_logic srxr_launcher_logic srxr_openxr shell32 user32 advapi32)
@@ -93,6 +95,8 @@ srxr_frontend_warnings(srxr)
 add_custom_command(TARGET srxr POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:srxr>/config"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${SRXR_REPO_DIR}/config/launcher.json" "$<TARGET_FILE_DIR:srxr>/config/launcher.json"
+    COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:srxr>/schemas"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${SRXR_REPO_DIR}/schemas/launcher.schema.json" "$<TARGET_FILE_DIR:srxr>/schemas/launcher.schema.json"
     VERBATIM)
 
 # Dear ImGui v1.91.8 (MIT), Win32 and DirectX 11 backends. It has no CMake project,

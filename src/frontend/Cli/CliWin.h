@@ -22,12 +22,20 @@ public:
     std::vector<std::string> globalEnvironmentWarnings(const LayerVariables& variables) override;
     std::string utcNow() override;
     // CreateProcessW with the plan's UTF-16 environment block (CREATE_UNICODE_ENVIRONMENT),
-    // no inherited handles; closes its handles at once and does not wait.
+    // no inherited handles; closes its handles at once and does not wait. Fails, naming
+    // the variable, when srxr's environment had an entry that isn't valid UTF-16 or the
+    // plan has one that isn't valid UTF-8, instead of passing on a cut or changed block.
     bool start(const LaunchPlan& plan, std::uint32_t& processId, std::string& error) override;
     bool writeLines(const std::filesystem::path& file, const std::vector<std::string>& lines, std::string& error) override;
-    // WriteConsoleW on a console, UTF-8 bytes when redirected to a file or pipe.
+    // WriteConsoleW on a console, UTF-8 bytes with CRLF when redirected to a file or pipe.
+    // A failed write (closed pipe, full disk) is ignored: there is nowhere left to report it.
     void out(const std::string& text) override;
     void err(const std::string& text) override;
+
+private:
+    // Names of srxr's environment entries that aren't valid UTF-16 (left out of
+    // environment()); start() refuses while there are any.
+    std::vector<std::string> invalidEnvironment_;
 };
 
 }  // namespace srxr::frontend::cli
