@@ -33,6 +33,17 @@ std::string upperName(const std::string& name)
     return out;
 }
 
+// Lexically normal and without a trailing separator ("/a/b/" -> "/a/b"), except a
+// root such as "/" or "C:\\", which keeps it.
+std::filesystem::path normalFolder(const std::filesystem::path& folder)
+{
+    std::filesystem::path p = folder.lexically_normal();
+    while (!p.empty() && !p.has_filename() && p.has_relative_path()) {
+        p = p.parent_path();
+    }
+    return p;
+}
+
 }  // namespace
 
 // ---- UTF-8 paths ----------------------------------------------------------------
@@ -62,7 +73,7 @@ LauncherPaths defaultLauncherPaths(const std::filesystem::path& launcherExe, con
                                    const std::filesystem::path& layerLog)
 {
     LauncherPaths p;
-    p.launcherDir = launcherExe.parent_path().lexically_normal();
+    p.launcherDir = normalFolder(launcherExe.lexically_normal().parent_path());
     p.benchExe = (p.launcherDir / kBenchFolder / utf8ToPath(dg::SystemStatusInput{}.benchExeName)).lexically_normal();
     p.layerManifest = (p.launcherDir / kLayerFolder / kLayerManifestName).lexically_normal();
     p.runlogExe = (p.launcherDir / kRunlogExeName).lexically_normal();

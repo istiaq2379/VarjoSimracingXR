@@ -50,8 +50,10 @@ struct LauncherPaths {
     std::filesystem::path layerLog;             // as given: diagnostics::defaultLayerLogFile()
 };
 
-// launcherExe: the launcher's own full path. Paths are lexically normal; nothing is
-// checked on disk. An empty dataRoot leaves the per-user paths empty.
+// launcherExe: the launcher's own full path. Paths are lexically normal, and
+// launcherDir has no trailing separator ("/a/x/../L.exe" gives "/a"; a root keeps
+// its own, e.g. "/"). Nothing is checked on disk. An empty dataRoot leaves the
+// per-user paths empty.
 LauncherPaths defaultLauncherPaths(const std::filesystem::path& launcherExe, const std::filesystem::path& dataRoot,
                                    const std::filesystem::path& layerLog);
 
@@ -81,7 +83,10 @@ bool environmentNameLess(const std::string& a, const std::string& b);
 // The bench's environment from the launcher's (each "NAME=value"), never changing the
 // launcher's own. WithLayer: enable variable = "1", disable variable removed.
 // WithoutLayer: enable variable removed, disable variable = "1". A non-empty
-// loaderDebug sets XR_LOADER_DEBUG to it. Names match case-insensitively; a duplicate
+// loaderDebug sets XR_LOADER_DEBUG to it; an empty one leaves XR_LOADER_DEBUG as the
+// launcher's environment has it (an existing value survives, none is added). A set
+// variable keeps the name as the manifest spells it, replacing an entry whose name
+// differs only in case. Names match case-insensitively; a duplicate
 // name keeps its first entry; empty entries are dropped. The result is sorted with
 // environmentNameLess, ready for an environment block.
 std::vector<std::string> buildChildEnvironment(const std::vector<std::string>& parentEnvironment,
@@ -141,7 +146,9 @@ Headline applicationHeadline(const diagnostics::SystemStatus& status);
 
 // ---- Log text -------------------------------------------------------------------
 
-// The last maxLines lines of text ("\r\n" or "\n"), without a trailing newline.
+// The last maxLines lines of text, without a trailing newline. Lines end at "\n";
+// trailing "\n" and "\r" are dropped first, and every '\r' in the result is removed,
+// so CRLF text comes back with "\n" only. maxLines 0 or text of only newlines gives "".
 std::string lastLines(const std::string& text, std::size_t maxLines);
 
 // The last maxBytes of a file, starting after the first newline when the file is
@@ -166,9 +173,13 @@ struct RunLogContext {
 };
 
 // Reasons to ask before writing a run log: the bench was last started without the
-// layer, the layer log is missing or older than the last start (a stale log from an
-// earlier run), the launcher didn't start the bench, or the bench still runs (no
-// clean shutdown yet). Empty: write without asking.
+// layer, the layer log is missing (layerLogExists false), the launcher didn't start
+// the bench, or the bench still runs (no clean shutdown yet). The layer log is stale
+// when its last write is more than 1 s before the last start (layerLogWriteUnixS + 1 <
+// lastStartUnixS); the 1 s covers file time stamp resolution, so a write in the same
+// or the previous second counts as fresh. With layerLogExists true but no write time,
+// or no start time, the staleness check is skipped (no warning from it).
+// Empty: write without asking.
 std::vector<std::string> runLogWarnings(const RunLogContext& context);
 
 struct RunLogHeaderInfo {

@@ -6,12 +6,13 @@
 # targets don't exist yet, so this folder must come after tests/unit/openxr and
 # tests/unit/diagnostics (see ../CMakeLists.txt); the checks below fail the configure
 # otherwise, instead of building a second copy.
-# Not built here: SimRacingXR_Launcher and Dear ImGui (Windows only). Note that on
-# Windows src/frontend still fetches Dear ImGui at configure time.
+# Not built here: SimRacingXR_Launcher and Dear ImGui (SRXR_FRONTEND_BUILD_APP is OFF below,
+# so the configure fetches no Dear ImGui).
 # EXCLUDE_FROM_ALL: only what the tests link is built.
 if(NOT TARGET srxr_openxr OR NOT TARGET srxr_diagnostics)
     message(FATAL_ERROR "tests/unit/frontend must be added after tests/unit/openxr and tests/unit/diagnostics")
 endif()
+set(SRXR_FRONTEND_BUILD_APP OFF CACHE BOOL "" FORCE)  # only srxr_launcher_logic: no Dear ImGui fetch, no launcher
 add_subdirectory("${SRXR_REPO_ROOT}/src/frontend" "${CMAKE_CURRENT_BINARY_DIR}/src-frontend" EXCLUDE_FROM_ALL)
 
 add_executable(ut_frontend_launcherlogic

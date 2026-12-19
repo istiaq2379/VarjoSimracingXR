@@ -17,6 +17,7 @@ if(NOT CMAKE_CXX_STANDARD)
     set(CMAKE_CXX_EXTENSIONS OFF)
 endif()
 
+option(SRXR_FRONTEND_BUILD_APP "Build SimRacingXR_Launcher and fetch Dear ImGui (Windows); OFF builds only srxr_launcher_logic" ON)
 set(SRXR_BUILD_COMMIT "local" CACHE STRING "Commit shown by the launcher and written into its run logs")
 set(SRXR_BUILD_BRANCH "local" CACHE STRING "Branch shown by the launcher and written into its run logs")
 
@@ -46,6 +47,10 @@ target_link_libraries(srxr_launcher_logic PUBLIC srxr_openxr srxr_diagnostics)
 target_compile_features(srxr_launcher_logic PUBLIC cxx_std_17)
 srxr_frontend_warnings(srxr_launcher_logic)
 
+if(NOT SRXR_FRONTEND_BUILD_APP)
+    message(STATUS "SimRacingXR front end: SRXR_FRONTEND_BUILD_APP is OFF; only srxr_launcher_logic is built.")
+    return()
+endif()
 if(NOT WIN32)
     message(STATUS "SimRacingXR front end: SimRacingXR_Launcher is Windows only; only srxr_launcher_logic is built here.")
     return()
