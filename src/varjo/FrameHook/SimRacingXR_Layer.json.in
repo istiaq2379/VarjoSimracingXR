@@ -1,0 +1,12 @@
+{
+    "file_format_version": "1.0.0",
+    "api_layer": {
+        "name": "@SRXR_LAYER_NAME@",
+        "library_path": "@SRXR_LAYER_LIBRARY_PATH@",
+        "api_version": "1.0",
+        "implementation_version": "@PROJECT_VERSION@",
+        "description": "SimRacingXR frame hook: passes every OpenXR call through and logs frame timing",
+        @SRXR_LAYER_ENABLE_ENV_ENTRY@
+        "disable_environment": "@SRXR_LAYER_DISABLE_ENV@"
+    }
+}

@@ -1,0 +1,135 @@
+#pragma once
+
+// FrameHook: the OpenXR API layer core (IF-01). This skeleton sits between the
+// game and the next layer or runtime, passes every call through unchanged, and
+// times the game's xrWaitFrame and xrEndFrame calls. It hooks only
+// xrGetInstanceProcAddr, xrWaitFrame, xrEndFrame and xrDestroyInstance; every
+// other function goes straight to the next layer or the runtime.
+//
+// Written from the OpenXR loader specification ("API layer interaction"). No code
+// from OpenXR-Layer-Template is copied. XR_NO_PROTOTYPES is defined for this code,
+// so it can never call the loader directly: every downstream call goes through a
+// function pointer from the next layer.
+//
+// Once per timing window (a second) the layer writes one line to its log:
+//   frames <n> in <span> ms | wait ms mean <a> p99 <b> max <c> | end ms mean <a> p99 <b> max <c> |
+//   layer ms per frame mean <a> p99 <b> max <c> | missed <n> | dropped <n>, lock misses <n>, log lines <n>, exceptions <n>
+// wait and end are the downstream xrWaitFrame and xrEndFrame. "layer" is this layer's
+// own time per frame: each xrEndFrame call's time plus that of the latest xrWaitFrame
+// call before it, downstream time excluded. Its p99 is the statistic of the SR-07 CPU
+// budget (hook time per frame). A frame whose xrWaitFrame missed the timer lock
+// counts only its xrEndFrame time.
+// dropped: samples this window couldn't keep because a buffer was full.
+// lock misses: hooked calls so far whose timing was skipped because the other hook
+// held the timer; each such call loses all of its samples (wait or end, and own time).
+// log lines: log lines lost so far because the log queue was full or busy.
+// exceptions: exceptions the layer caught so far. The first in each entry point is
+// also reported once, with the entry point's name: in the log, and for the entry
+// points off the frame path also in the debugger output (never from xrWaitFrame or
+// xrEndFrame, where OutputDebugString could stall the frame).
+//
+// SR-11: the game's calls and results always pass through unchanged. If the
+// layer's own setup fails (the log can't be opened, xrDestroyInstance can't be
+// found downstream, or anything throws), it steps aside for that instance and
+// hooks nothing, so every call goes straight to the next layer. A failure while
+// a second instance is created leaves the first, timed instance as it was. On Windows the
+// cause goes to the debugger output (OutputDebugString; DebugView shows it), since
+// the log may be what failed. No exception ever leaves the layer into the loader or
+// the game: each is caught, counted and reported, and the downstream result stands.
+
+#include <openxr/openxr.h>
+#include <openxr/openxr_loader_negotiation.h>
+
+#include <atomic>
+#include <cstdint>
+#include <mutex>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "FrameHookSettings.h"
+#include "FrameTimer.h"
+#include "LayerLog.h"
+
+namespace srxr
+{
+class FrameHookLayer
+{
+public:
+    using ClockNs = int64_t (*)();  // monotonic nanoseconds
+
+    // layerName must match the manifest. Allocates the timer and log queue here,
+    // never on the per-frame path.
+    FrameHookLayer(std::string layerName, FrameHookSettings settings, ClockNs clock);
+
+    // The loader entry points, in the order the loader uses them.
+    XrResult negotiate(const XrNegotiateLoaderInfo* loaderInfo, const char* layerName, XrNegotiateApiLayerRequest* request);
+    XrResult createApiLayerInstance(const XrInstanceCreateInfo* info, const XrApiLayerCreateInfo* layerInfo, XrInstance* instance);
+    XrResult getInstanceProcAddr(XrInstance instance, const char* name, PFN_xrVoidFunction* function);
+
+    // The hooked calls.
+    XrResult waitFrame(XrSession session, const XrFrameWaitInfo* frameWaitInfo, XrFrameState* frameState);
+    XrResult endFrame(XrSession session, const XrFrameEndInfo* frameEndInfo);
+    XrResult destroyInstance(XrInstance instance);
+
+    // The entry points, for counting and reporting caught exceptions.
+    enum class EntryPoint : uint32_t { Negotiate, CreateApiLayerInstance, GetInstanceProcAddr, WaitFrame, EndFrame, DestroyInstance };
+    // Counts a caught exception; the first in each entry point is reported once. Never throws.
+    void noteCaughtException(EntryPoint where) noexcept;
+    uint64_t caughtExceptions() const { return m_caughtExceptions.load(std::memory_order_relaxed); }
+
+    const LayerLog& log() const { return m_log; }
+    // Timing samples skipped because the wait and end hooks ran at the same moment on two threads.
+    uint64_t timerLockMisses() const { return m_timerLockMisses.load(std::memory_order_relaxed); }
+
+private:
+    bool startLog(const XrInstanceCreateInfo& info);  // false: setup failed, step aside
+    void stepAside(const char* cause) noexcept;
+    void recordEndFrame(int64_t entered, int64_t before, int64_t after);
+    void teardown(XrInstance instance, XrResult destroyResult);
+
+    const std::string m_layerName;
+    const FrameHookSettings m_settings;
+    const ClockNs m_clock;
+
+    std::mutex m_setupMutex;  // instance create and destroy only; never taken per frame
+
+    // The next layer's xrGetInstanceProcAddr for each instance created through this
+    // layer, since each instance can have its own chain below this layer. Kept apart
+    // from the per-frame path; xrGetInstanceProcAddr takes this lock briefly.
+    void rememberChain(XrInstance instance, PFN_xrGetInstanceProcAddr next);
+    void forgetChain(XrInstance instance);
+    PFN_xrGetInstanceProcAddr nextChain(XrInstance instance);
+    std::mutex m_chainMutex;
+    std::vector<std::pair<XrInstance, PFN_xrGetInstanceProcAddr>> m_chains;
+    PFN_xrGetInstanceProcAddr m_latestNextGetInstanceProcAddr = nullptr;
+
+    // The instance this layer times: set when it is created through this layer,
+    // cleared when it is destroyed.
+    std::atomic<XrInstance> m_instance{XR_NULL_HANDLE};
+    std::atomic<PFN_xrWaitFrame> m_nextWaitFrame{nullptr};
+    std::atomic<PFN_xrEndFrame> m_nextEndFrame{nullptr};
+    std::atomic<PFN_xrDestroyInstance> m_nextDestroyInstance{nullptr};
+
+    std::mutex m_timerMutex;  // per frame only with try_lock: a busy lock skips the sample
+    FrameTimer m_timer;
+    std::atomic<uint64_t> m_timerLockMisses{0};
+
+    std::atomic<uint64_t> m_caughtExceptions{0};
+    std::atomic<uint32_t> m_reportedEntryPoints{0};  // one bit per EntryPoint already reported
+
+    LayerLog m_log;
+};
+
+// The process-wide layer behind the exported entry points. Created on first use
+// with the bootstrap settings and never destroyed, so nothing runs at DLL unload.
+FrameHookLayer& activeLayer();
+
+// Tests only: route the entry points to another layer; nullptr goes back to the
+// process-wide one. Not thread-safe.
+void setActiveLayerForTesting(FrameHookLayer* layer);
+
+// The body of the exported xrNegotiateLoaderApiLayerInterface. Catches everything,
+// so no exception crosses into the loader.
+XrResult negotiateLoaderApiLayerInterface(const XrNegotiateLoaderInfo* loaderInfo, const char* layerName, XrNegotiateApiLayerRequest* request);
+}  // namespace srxr
