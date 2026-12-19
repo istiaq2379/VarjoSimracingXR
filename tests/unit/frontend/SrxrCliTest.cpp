@@ -9,12 +9,15 @@
 //   Check: parse every command and option including bad ones, load good and broken
 //     launcher.json game lists, expand %VARIABLES% in exe candidates, and build the
 //     launch plan for iRacing with and without the layer, with iRacing already
-//     running, with and without --force, and with a broken or unregistered manifest,
-//     through a fake platform.
+//     running, with and without --force, with a broken manifest, and with a layer
+//     that is not registered, registered disabled, registered elsewhere or whose
+//     registration can't be read, through a fake platform.
 //   Pass when: usage errors exit 2 naming the argument; a broken file is refused
-//     naming the field; the child environment has only the layer variables changed
-//     and is sorted; a running iRacing refuses unless --force; a dry run starts
-//     nothing.
+//     naming the field; the child environment has only the layer variables changed,
+//     every other entry passed on unchanged and untruncated, and is sorted; a running
+//     iRacing refuses unless --force; with the layer, a layer that is not registered,
+//     registered disabled or registered elsewhere refuses unless --force (then a
+//     warning), and an unreadable registration only warns; a dry run starts nothing.
 //
 // What the cases check, in more detail:
 // - parseArguments: help, --help, -h, --version, list, launch; every option in the
@@ -33,7 +36,9 @@
 //   named, a lone '%' kept.
 // - buildLaunchPlan: exe candidates in order with unset variables skipped, --exe, the
 //   command line, the environment (only the layer and loader variables differ from
-//   srxr's own, sorted for CreateProcess), refusals and warnings as the header lists.
+//   srxr's own, the others byte for byte and never truncated, sorted for
+//   CreateProcess), refusals and warnings as the header lists, including the
+//   registration refusals and their --force warnings (SrxrCli.h, README refusal table).
 // - runCli through a fake CliPlatform: exit codes, dry run starts nothing and writes
 //   no log, a start writes the log, a failed start exits 1, the launcher.json lookup
 //   order and a broken user copy never falling back to the bundled default, list,
@@ -1020,6 +1025,39 @@ TEST(SrxrPlan, UT34_WithLayerOnlyLayerVariablesChangeAndSorted)
     EXPECT_NE(std::find(plan.environment.begin(), plan.environment.end(), "=C:=C:\\work"), plan.environment.end());
 }
 
+// Entries the portable code passes on are never cut or changed (README, CliWin row: no
+// cut or changed environment): a value at the Windows limit of 32767 characters, UTF-8
+// beyond ASCII, '=' inside the value, and bytes that aren't valid UTF-8 (the Windows
+// platform refuses those at the start; the portable plan must not alter them first).
+std::vector<std::string> awkwardEntries()
+{
+    return {"LONG_VALUE=" + std::string(32767, 'x'),
+            "UTF8_VALUE=Gr\xC3\xBC\xC3\x9F\x65 \xE6\x97\xA5\xE6\x9C\xAC \xF0\x9F\x8F\x8E end",
+            "EQUALS_VALUE=a=b==c=",
+            "BAD_UTF8=\xC3(\xFF\x80 tail",
+            "EMPTY_VALUE="};
+}
+
+TEST(SrxrPlan, UT34_OtherEntriesAreNeverTruncatedOrChanged)
+{
+    for (auto mode : {LayerMode::WithLayer, LayerMode::WithoutLayer}) {
+        SCOPED_TRACE(mode == LayerMode::WithLayer ? "with layer" : "without layer");
+        auto in = planInput();
+        in.request.mode = mode;
+        for (const auto& e : awkwardEntries()) in.parentEnvironment.push_back(e);
+        const auto plan = cli::buildLaunchPlan(in, Disk{}.fn());
+        ASSERT_TRUE(plan.canStart) << joined(plan.refusals);
+        for (const auto& e : awkwardEntries()) {
+            const auto found = entriesNamed(plan.environment, srxr::frontend::environmentName(e));
+            ASSERT_EQ(found.size(), 1u) << srxr::frontend::environmentName(e);
+            EXPECT_EQ(found[0].size(), e.size()) << srxr::frontend::environmentName(e);
+            EXPECT_TRUE(found[0] == e) << srxr::frontend::environmentName(e) << " changed";
+        }
+        EXPECT_EQ(withoutLayerVariables(plan.environment), withoutLayerVariables(in.parentEnvironment));
+        EXPECT_TRUE(sortedForCreateProcess(plan.environment));
+    }
+}
+
 TEST(SrxrPlan, UT34_EnvironmentChangesNameOnlyLayerAndLoaderVariables)
 {
     auto in = planInput();
@@ -1028,13 +1066,8 @@ TEST(SrxrPlan, UT34_EnvironmentChangesNameOnlyLayerAndLoaderVariables)
     ASSERT_TRUE(plan.canStart);
     const auto& ch = plan.environmentChanges;
     EXPECT_NE(std::find(ch.begin(), ch.end(), std::string(kEnable) + "=1"), ch.end()) << joined(ch);
-    // SrxrCli.h documents "NAME removed"; the README's example prints "<disable variable>
-    // not set". The two design sources disagree on the wording, so either is accepted here
-    // and the disagreement is reported to frontend-dev.
-    const bool disableShownRemoved =
-        std::find(ch.begin(), ch.end(), std::string(kDisable) + " removed") != ch.end() ||
-        std::find(ch.begin(), ch.end(), std::string(kDisable) + " not set") != ch.end();
-    EXPECT_TRUE(disableShownRemoved) << joined(ch);
+    // SrxrCli.h and the README both say "NAME not set" (since ea3f007).
+    EXPECT_NE(std::find(ch.begin(), ch.end(), std::string(kDisable) + " not set"), ch.end()) << joined(ch);
     EXPECT_NE(std::find(ch.begin(), ch.end(), "XR_LOADER_DEBUG=info"), ch.end()) << joined(ch);
     for (const auto& c : ch) {
         const std::string name = c.substr(0, c.find_first_of("= "));
@@ -1214,15 +1247,40 @@ TEST(SrxrPlan, UT34_ManifestWithoutEnableEnvironmentWarns)
     EXPECT_FALSE(plan.warnings.empty());
 }
 
-TEST(SrxrPlan, UT34_UnregisteredLayerWarnsButStarts)
+// With the layer, a layer the loader won't load from this manifest is refused; --force
+// turns the refusal into a warning (SrxrCli.h buildLaunchPlan, README refusal table).
+TEST(SrxrPlan, UT34_LayerTheLoaderWontLoadRefusesUnlessForce)
 {
     for (auto state : {RegistrationState::NotRegistered, RegistrationState::RegisteredDisabled,
-                       RegistrationState::RegisteredElsewhere, RegistrationState::QueryFailed}) {
+                       RegistrationState::RegisteredElsewhere}) {
         SCOPED_TRACE(srxr::openxr::toString(state));
         auto in = planInput();
-        in.registration = RegistrationStatus{state, {}, state == RegistrationState::QueryFailed ? "denied" : ""};
+        std::vector<fs::path> others;
+        if (state == RegistrationState::RegisteredElsewhere) others = {root() / "old" / "SimRacingXR_Layer.json"};
+        in.registration = RegistrationStatus{state, others, ""};
+
+        auto plan = cli::buildLaunchPlan(in, Disk{}.fn());
+        EXPECT_FALSE(plan.canStart);
+        EXPECT_FALSE(plan.refusals.empty());
+
+        in.request.force = true;
+        plan = cli::buildLaunchPlan(in, Disk{}.fn());
+        EXPECT_TRUE(plan.canStart) << joined(plan.refusals);
+        EXPECT_TRUE(plan.refusals.empty()) << joined(plan.refusals);
+        EXPECT_FALSE(plan.warnings.empty());
+    }
+}
+
+TEST(SrxrPlan, UT34_UnreadableRegistrationOnlyWarns)
+{
+    for (bool force : {false, true}) {
+        SCOPED_TRACE(force ? "--force" : "no --force");
+        auto in = planInput();
+        in.request.force = force;
+        in.registration = RegistrationStatus{RegistrationState::QueryFailed, {}, "denied (fake)"};
         const auto plan = cli::buildLaunchPlan(in, Disk{}.fn());
         EXPECT_TRUE(plan.canStart) << joined(plan.refusals);
+        EXPECT_TRUE(plan.refusals.empty());
         EXPECT_FALSE(plan.warnings.empty());
     }
 }
@@ -1237,22 +1295,27 @@ TEST(SrxrPlan, UT34_AnotherRegisteredCopyWarnsEvenWhenRegisteredHere)
     EXPECT_FALSE(plan.warnings.empty());
 }
 
-TEST(SrxrPlan, UT34_RegistrationNotWarnedWithoutLayer)
+TEST(SrxrPlan, UT34_RegistrationNotLookedAtWithoutLayer)
 {
-    auto in = planInput();
-    in.request.mode = LayerMode::WithoutLayer;
-    in.registration = RegistrationStatus{RegistrationState::NotRegistered, {}, {}};
-    const auto plan = cli::buildLaunchPlan(in, Disk{}.fn());
-    EXPECT_TRUE(plan.canStart);
-    EXPECT_TRUE(plan.warnings.empty()) << joined(plan.warnings);
+    for (auto state : {RegistrationState::NotRegistered, RegistrationState::RegisteredDisabled,
+                       RegistrationState::RegisteredElsewhere, RegistrationState::QueryFailed}) {
+        SCOPED_TRACE(srxr::openxr::toString(state));
+        auto in = planInput();
+        in.request.mode = LayerMode::WithoutLayer;
+        in.registration = RegistrationStatus{state, {root() / "old" / "SimRacingXR_Layer.json"}, "denied (fake)"};
+        const auto plan = cli::buildLaunchPlan(in, Disk{}.fn());
+        EXPECT_TRUE(plan.canStart) << joined(plan.refusals);
+        EXPECT_TRUE(plan.warnings.empty()) << joined(plan.warnings);
+    }
 }
 
 TEST(SrxrPlan, UT34_PlanTextOrderAndNoOtherEnvironment)
 {
     auto in = planInput();
-    in.runningProcesses = {"iRacingUI.exe"};
+    in.runningProcesses = {"iRacingUI.exe"};  // a refusal
     in.processListRead = true;
-    in.registration = RegistrationStatus{RegistrationState::NotRegistered, {}, {}};
+    // A warning: an unreadable registration only warns, with or without --force.
+    in.registration = RegistrationStatus{RegistrationState::QueryFailed, {}, "denied (fake)"};
     const auto plan = cli::buildLaunchPlan(in, Disk{}.fn());
     ASSERT_FALSE(plan.refusals.empty());
     ASSERT_FALSE(plan.warnings.empty());
@@ -1432,13 +1495,46 @@ TEST(SrxrRun, UT34_BrokenManifestWarnsWithoutLayer)
     EXPECT_TRUE(contains(p.all(), "WARNING:"));
 }
 
-TEST(SrxrRun, UT34_UnregisteredManifestWarnsAndStarts)
+TEST(SrxrRun, UT34_UnregisteredLayerRefusesUnlessForce)
 {
     FakePlatform p;
     p.reg = RegistrationStatus{RegistrationState::NotRegistered, {}, {}};
+    EXPECT_EQ(run(p, {"launch", "iracing"}), cli::kExitRefused) << p.all();
+    EXPECT_EQ(p.startCalls, 0);
+    EXPECT_TRUE(contains(p.all(), "REFUSED:")) << p.all();
+
+    FakePlatform f;
+    f.reg = RegistrationStatus{RegistrationState::NotRegistered, {}, {}};
+    EXPECT_EQ(run(f, {"launch", "iracing", "--force"}), cli::kExitOk) << f.all();
+    EXPECT_EQ(f.startCalls, 1);
+    EXPECT_TRUE(contains(f.all(), "WARNING:")) << f.all();
+    EXPECT_FALSE(contains(f.all(), "REFUSED:")) << f.all();
+}
+
+TEST(SrxrRun, UT34_UnreadableRegistrationWarnsAndStarts)
+{
+    FakePlatform p;
+    p.reg = RegistrationStatus{RegistrationState::QueryFailed, {}, "denied (fake)"};
     EXPECT_EQ(run(p, {"launch", "iracing"}), cli::kExitOk) << p.all();
     EXPECT_EQ(p.startCalls, 1);
     EXPECT_TRUE(contains(p.all(), "WARNING:"));
+}
+
+TEST(SrxrRun, UT34_StartedEnvironmentKeepsOtherEntriesWhole)
+{
+    FakePlatform p;
+    for (const auto& e : awkwardEntries()) p.env.push_back(e);
+    EXPECT_EQ(run(p, {"launch", "iracing"}), cli::kExitOk) << p.all();
+    ASSERT_EQ(p.startCalls, 1);
+    for (const auto& e : awkwardEntries()) {
+        const auto found = entriesNamed(p.startedPlan.environment, srxr::frontend::environmentName(e));
+        ASSERT_EQ(found.size(), 1u) << srxr::frontend::environmentName(e);
+        EXPECT_TRUE(found[0] == e) << srxr::frontend::environmentName(e) << " changed or cut";
+    }
+    EXPECT_EQ(withoutLayerVariables(p.startedPlan.environment), withoutLayerVariables(p.env));
+    // And never printed.
+    EXPECT_FALSE(contains(p.all(), std::string(64, 'x')));
+    EXPECT_FALSE(contains(p.all(), "a=b==c="));
 }
 
 TEST(SrxrRun, UT34_GlobalVariableWarningsAreShown)
