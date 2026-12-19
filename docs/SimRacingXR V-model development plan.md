@@ -46,7 +46,7 @@ Fourteen system requirements turn the driver’s wishes into things that can be 
 | SR-06 | Use only features free on the XR-4 or covered by the Legacy license | No Varjo Base license notification | UR-04 | ST-08 |
 | SR-07 | Keep the layer’s cost per frame small | CPU ≤ 0.3 ms, GPU ≤ 0.5 ms, 90 FPS held | UR-05 | ST-05 |
 | SR-08 | Keep the layer’s memory small and flat | CPU ≤ 100 MB and VRAM ≤ 256 MB added; growth ≤ 2 MB per hour | UR-05 | ST-06 |
-| SR-09 | Load as an OpenXR API layer in iRacing, LMU and ACE; in AC and RaceRoom through OpenComposite | Mask works in each game | UR-06, UR-12 | IT-02, IT-11, ST-09 |
+| SR-09 | Load as an OpenXR API layer in iRacing, LMU and ACE; in AC and RaceRoom through OpenComposite | Mask works in each game | UR-06, UR-12 | IT-02, IT-11, IT-15, ST-09 |
 | SR-10 | Read and write calibration.json in one fixed config folder, shared by bench and layer | Same mask placement in both | UR-07 | IT-07 |
 | SR-11 | Pass the game frame through unchanged when disabled or on any error, and log the cause | Never a black or frozen frame | UR-05, UR-09 | ST-07 |
 | SR-12 | Enable per game by executable name; install with one installer | No manual file copying | UR-10 | IT-02, AT-10 |
@@ -55,7 +55,7 @@ Fourteen system requirements turn the driver’s wishes into things that can be 
 
 ## Architecture
 
-The tool splits into four subsystems around one shared configuration: the front end, detection and tracking, the Varjo XR-4 integration layer, and diagnostics. Each subsystem is its own static library with its own tests, and all four read their settings from JSON files. The integration layer has two hosts: the OpenXR API layer inside each game, and the bench app, which opens its own OpenXR session for calibration. Varjo runs only one OpenXR app at a time, so during a race only the layer runs. If the layer route fails at step 3, Plan B uses the same subsystems in a native Varjo overlay with blend control masks.
+The tool splits into four subsystems around one shared configuration: the front end, detection and tracking, the Varjo XR-4 integration layer, and diagnostics. Each subsystem is its own static library with its own tests, and all four read their settings from JSON files. The integration layer has two hosts: the OpenXR API layer inside each game, and the bench app, which opens its own OpenXR session for calibration. The integration layer has two owners. The Varjo integration builds the layer itself: LayerDispatch, FrameHook, masking and the Varjo extensions. The OpenXR integration gets it into each game and proves it there: registration, per-game profiles and quirks, layer order, and OpenXR validation runs. They meet at IF-10. Varjo runs only one OpenXR app at a time, so during a race only the layer runs. If the layer route fails at step 3, Plan B uses the same subsystems in a native Varjo overlay with blend control masks.
 
 *Diagram: Four subsystems around one JSON configuration (architecture · 4 subsystems, 1 configuration)*
 
@@ -63,7 +63,7 @@ Each interface below gets its own integration test.
 
 | ID | Between | What crosses it | Tested by |
 | --- | --- | --- | --- |
-| IF-01 | Game and Varjo integration layer (OpenXR loader) | xrCreateSession, xrCreateSwapchain and xrEndFrame calls; blend mode and layer flags | IT-02, IT-03 |
+| IF-01 | Game and the integration layer (OpenXR loader, LayerDispatch) | xrCreateSession, xrCreateSwapchain and xrEndFrame calls; blend mode and layer flags | IT-02, IT-03 |
 | IF-02 | Detection and Varjo integration | Mask volumes go in; hand joints and marker poses come out | IT-01, IT-03, IT-06 |
 | IF-03 | Wheel (DirectInput) and detection | Steering axis value becomes the wheel angle | IT-04 |
 | IF-04 | Varjo marker or spatial anchor and detection | Marker pose becomes the rig pose; centre key event | IT-05 |
@@ -71,7 +71,8 @@ Each interface below gets its own integration test.
 | IF-06 | Configuration and all four subsystems | JSON files checked against their schemas at load | IT-07, IT-13 |
 | IF-07 | pipeline.json and the Pipeline module | Which components run and how they connect | IT-13 |
 | IF-08 | Front end and configuration | Desktop editor and headset menu write JSON; the layer picks up changes | IT-14 |
-| IF-09 | Diagnostics and every subsystem | Log lines, memory and frame-time samples, Tracy zones | IT-09 |
+| IF-09 | Diagnostics and every subsystem | Log lines, memory and frame-time samples, Tracy zones, the run health summary | IT-09 |
+| IF-10 | OpenXR integration and Varjo integration | The layer links the src/openxr library and asks GameProfiles once, in xrCreateApiLayerInstance, with the executable name: on or off, and the route. If the answer is off or the call fails, the layer steps aside; there are no per-frame calls. GameQuirks gives the game's swapchain format, sRGB, depth and view configuration. The installer registers the DLL and the manifest the src/varjo build generates, which is the single source of the layer name and its enable and disable variables; registration reads it and never repeats them | IT-02, IT-11, IT-15 |
 
 ### Configuration
 
@@ -83,7 +84,7 @@ Everything tunable lives in JSON files in %LOCALAPPDATA%\\SimRacingXR\\config, e
 | calibration.json | Anchor pose, hub centre and axis, rim radius, rotation range | Detection | On save |
 | pipeline.json | Which components run and how they connect: angle source, anchor source, mask sources, filters, render route | All four | Next session start |
 | input.json | Wheel device and axis, centre key and other bindings, button box mapping | Detection, front end | On save |
-| games.json | Each game on or off by executable name, and its route | Varjo integration | Next game start |
+| games.json | Each game on or off by executable name, its quirks, and a route that overrides the render route in pipeline.json for that game | OpenXR integration | Next game start |
 | diagnostics.json | Log level, CSV rate, Tracy on or off, output folder | Diagnostics | On save |
 
 pipeline.json is the switch that changes the architecture. At session start the Pipeline module reads it and builds the listed components by name from a registry. Swapping the angle source to SimHub telemetry, or the render route to a passthrough mesh, is a one-line change. A new kind of component still needs code, written once and registered by name.
@@ -102,7 +103,7 @@ Code generation stays narrow. The JSON Schemas generate the C++ config structs, 
 
 ## Module design
 
-Twenty-one modules, grouped by subsystem. Everything outside the Varjo integration is plain C++ with no headset dependency, so CI can unit-test it; only FrameHook, MaskRenderer and BenchHost touch OpenXR and Varjo. Unit tests use GoogleTest through CTest. Render tests use the WARP software D3D11 device, so they run without a GPU or headset.
+Twenty-three modules, grouped by subsystem; the integration layer's modules are split by owner into OpenXR integration and Varjo integration. Everything outside the integration layer is plain C++ with no headset dependency, so CI can unit-test it; only LayerDispatch, FrameHook, MaskRenderer and BenchHost touch OpenXR and Varjo. Unit tests use GoogleTest through CTest. Render tests use the WARP software D3D11 device, so they run without a GPU or headset.
 
 | Subsystem | Module | Responsibility | Design rule | Tests |
 | --- | --- | --- | --- | --- |
@@ -116,11 +117,13 @@ Twenty-one modules, grouped by subsystem. Everything outside the Varjo integrati
 | Detection | HandMask | Capsules from hand joints | Fallback volume when joints are invalid | UT-13 |
 | Detection | PoseFilter | Smooths marker and hand poses | One Euro filter, settings in pipeline.json | UT-21 |
 | Detection | MaskGeometry | Meshes for mask volumes | Grow masks by inflating sizes and radii, never by pushing faces out | UT-08 |
-| Varjo integration | FrameHook | API layer state: off, pass-through, masking | Any error falls back to pass-through | UT-15 |
+| Varjo integration | LayerDispatch | Loader negotiation and the dispatch chain; hands the hooked calls to FrameHook; enables the extensions the layer needs | Written from the OpenXR loader spec, with OpenXR-Layer-Template as a reference; calls the layer doesn't hook go straight to the next layer; if its own setup fails, it steps aside | UT-24 |
+| Varjo integration | FrameHook | What the layer does in the hooked calls: off, pass-through, masking | Any error falls back to pass-through | UT-15 |
 | Varjo integration | MaskRenderer | Draws the masks for the chosen route | Alpha in the game frame or a passthrough mesh, picked in pipeline.json | UT-14 |
-| Varjo integration | GameProfiles | Per-game enable list | From games.json, matched by executable name | UT-17 |
-| Varjo integration | BenchHost | The bench app’s own OpenXR session | Same subsystems and config as the layer | IT-01 |
-| Diagnostics | Logger | Text log | spdlog, async, rotating files; level from diagnostics.json | UT-16 |
+| OpenXR integration | GameProfiles | Per-game enable list and route | From games.json, matched by executable name; asked once per game start, never per frame | UT-17 |
+| OpenXR integration | GameQuirks | What differs per game: swapchain format and sRGB, depth submitted, view configuration, OpenComposite | From games.json, behind GameProfiles; no game-specific code anywhere else | UT-17 |
+| Varjo integration | BenchHost | The bench app’s own OpenXR session | Same subsystems and config as the layer | UT-23, IT-01 |
+| Diagnostics | Logger | Text log, and the run health summary at session end | spdlog, async, rotating files; level from diagnostics.json; summary computed from the run's samples | UT-16 |
 | Diagnostics | Sampler | Memory and frame-time samples, CSV writer | Sampling costs under 0.05 ms | UT-16 |
 | Diagnostics | Profiler | CPU and GPU timing zones | Tracy zones, off unless diagnostics.json turns them on | IT-09 |
 | Configuration | ConfigLoader | Loads and checks every JSON file | A file that breaks its schema is refused with the field named; last good config kept | UT-02, UT-18 |
@@ -134,7 +137,8 @@ Most of the hard parts already exist as proven algorithms or permissive open-sou
 
 | Subsystem | Need | Reuse | License |
 | --- | --- | --- | --- |
-| Varjo integration | API layer skeleton: loader registration, call dispatch | [OpenXR-Layer-Template](https://github.com/mbucchia/OpenXR-Layer-Template) | MIT |
+| Varjo integration | API layer skeleton: loader negotiation, call dispatch | Written from the OpenXR loader spec; [OpenXR-Layer-Template](https://github.com/mbucchia/OpenXR-Layer-Template) is a reference only | MIT (reference only) |
+| OpenXR integration | Check the layer against the OpenXR spec in every game (test only, not shipped) | Core validation and api_dump API layers from [OpenXR-SDK-Source](https://github.com/KhronosGroup/OpenXR-SDK-Source) | Apache 2.0 |
 | Varjo integration | Passthrough only inside the rig | Alpha in the game frame, or a passthrough mesh layer (XR\_ANDROID\_composition\_layer\_passthrough\_mesh), which [Varjo’s mixed reality docs](https://developer.varjo.com/docs/openxr/mixed-reality) name for cockpits; try both at step 3 | Varjo runtime |
 | Detection | Rig anchor | XR\_VARJO\_marker\_tracking, averaged over several frames, then frozen by the centre key | Varjo runtime |
 | Detection | Hands over the game | XR\_EXT\_hand\_tracking joints as capsules; or Varjo’s depth test in a 0 to 1 m range, which needs the game’s depth buffer | Varjo runtime |
@@ -180,15 +184,18 @@ Tick items as the work goes: `[ ]` not started, `[~]` in progress, `[x]` done an
 - [ ] ConfigLoader and ConfigStore with the fixed config folder, and the JSON Schemas beside the JSON files
 - [ ] RigConfig load and save for every primitive
 - [ ] BenchHost with its own OpenXR session
+- [ ] Tests: UT-23
 - [ ] Record IT-01 before changing the route
 
 **Step 3: Decide the masking route**
 
-- [ ] OpenXR API layer skeleton and loader registration
+- [ ] LayerDispatch written from the OpenXR loader spec (OpenXR-Layer-Template as a reference), with its manifest
+- [ ] Development registration with the manifest's `enable_environment` variable, so the layer loads only where that variable is set until GameProfiles exists. The loader reads it from the game's own environment, so iRacing gets a launch script that sets it; never set it user-wide, which would load the layer into every OpenXR app, the bench included
 - [ ] xrEndFrame hook that passes the game frame through, then cuts a hard-coded test mask
 - [ ] Try alpha blend with source alpha in the game frame
 - [ ] If that fails, try XR\_ANDROID\_composition\_layer\_passthrough\_mesh
-- [ ] Tests: UT-14, UT-15
+- [ ] Tests: UT-14, UT-15, UT-24
+- [ ] Run iRacing once with the core validation layer (the first part of IT-15)
 - [ ] Run IT-03 in iRacing, then pick the route or start Plan B (IT-10)
 
 **G1 gate**
@@ -238,11 +245,12 @@ Tick items as the work goes: `[ ]` not started, `[~]` in progress, `[x]` done an
 - [ ] iRacing first, then LMU and ACE, then AC and RaceRoom through OpenComposite
 - [ ] One installer
 - [ ] Tests: UT-17
-- [ ] Run IT-02, IT-08, IT-11 and IT-13
+- [ ] Run IT-02, IT-08, IT-11, IT-13 and IT-15
 
 **Step 9: Diagnostics and performance**
 
 - [ ] Logger, one-second CSV Sampler and optional Tracy CPU and GPU zones
+- [ ] Run health summary at session end, in the format under "Proof of a working change"
 - [ ] Crash dumps
 - [ ] CPU and GPU memory sampling, frame timing and missed-frame counting, as in "How it is measured"
 - [ ] Tests: UT-16
@@ -250,7 +258,7 @@ Tick items as the work goes: `[ ]` not started, `[~]` in progress, `[x]` done an
 
 **G3 gate**
 
-- [ ] IT-02, IT-08, IT-11 and IT-13 pass
+- [ ] IT-02, IT-08, IT-11, IT-13 and IT-15 pass
 - [ ] ST-09 passes in all five games
 - [ ] Diagnostics are complete, with no missing CSV rows
 - [ ] The layer is within the performance budget
@@ -290,10 +298,10 @@ Ten Claude Code agents split the work: six developers build, three agents verify
 | model-algorithm-dev | Wheel, button box, hand, leg and anchor models and their algorithms | src/detection | UT-04 to UT-08, UT-11 to UT-13, UT-20, UT-21, IT-04 to IT-06, IT-12 |
 | diagnostics-dev | Logs, Tracy profiling, frame-time sampling, crash dumps, the diagnostics CSV | src/diagnostics (except memory/) | UT-16, IT-09 |
 | memory-management-dev | CPU and GPU memory budgets, allocation tracking, GPU resource pool, leak hunting | src/diagnostics/memory, and the memory rules in every module | UT-16, IT-09, ST-06 |
-| varjo-xr4-integration-dev | API layer core, mask rendering, Varjo extensions, bench app, Plan B overlay | src/varjo (except games/) | UT-14, UT-15, IT-01, IT-03, IT-06, IT-10, ST-01, ST-07, ST-08 |
-| game-integration-dev | Per-game profiles and quirks, OpenComposite, installer, SimHub and Crew Chief coexistence | src/varjo/games, installer/ | UT-17, IT-02, IT-08, IT-11, ST-09 |
-| unit-tester | Writes and runs every unit test from the module design | tests/unit | UT-01 to UT-22 |
-| integration-tester | Rig checklists and harnesses for integration and system tests; records results | tests/integration, tests/system, tests/results | IT-01 to IT-14, ST-01 to ST-09 |
+| varjo-xr4-integration-dev | The layer itself (LayerDispatch, FrameHook), mask rendering, Varjo extensions, bench app, Plan B overlay | src/varjo, and varjo-openxr/ until today's bench code moves into src/ | UT-14, UT-15, UT-23, UT-24, IT-01, IT-02, IT-03, IT-06, IT-10, ST-01, ST-07, ST-08 |
+| openxr-integration-dev | Gets the layer into each game's OpenXR chain and proves it correct there: registration and the installer, per-game profiles and quirks (native OpenXR and OpenComposite), layer order and coexistence, and OpenXR validation runs in every game | src/openxr, installer/, tools/openxr | UT-17, IT-02, IT-03, IT-08, IT-11, IT-15, ST-09 |
+| unit-tester | Writes and runs every unit test from the module design | tests/unit, tests/results/unit.csv | UT-01 to UT-24 |
+| integration-tester | Rig checklists and harnesses for integration and system tests; records results | tests/integration, tests/system, tests/results/integration.csv | IT-01 to IT-15, ST-01 to ST-09 |
 | performance-report-generator | Turns diagnostics CSVs into the CPU, GPU and memory report against the budgets | tools/perf, reports/perf | ST-05, ST-06 |
 | reviewer | Reviews every change against the rules, interfaces, budgets and traceability; read-only | nothing | All changes |
 
@@ -304,17 +312,19 @@ An arrow points from an agent to the agent whose work it needs, labelled with th
 ```mermaid
 flowchart TB
   subgraph DEV[Developers]
-    GI[game-integration-dev]
+    OX[openxr-integration-dev]
     VX[varjo-xr4-integration-dev]
     MA[model-algorithm-dev]
     MM[memory-management-dev]
     FE[frontend-dev]
     DG[diagnostics-dev]
   end
-  GI -->|IF-01| VX
+  VX -->|IF-10 profiles, quirks| OX
+  OX -->|IF-10 layer DLL| VX
   VX -->|IF-02, IF-04| MA
   VX -->|GpuResourcePool| MM
   VX -->|IF-07, IF-08| FE
+  OX -->|IF-06| FE
   MA -->|IF-06| FE
   MA -->|IF-09| DG
   MM -->|IF-09| DG
@@ -334,22 +344,23 @@ flowchart TB
 | 1 | diagnostics-dev | frontend-dev | IF-06: diagnostics.json |
 | 2 | memory-management-dev | diagnostics-dev, frontend-dev | IF-09: memory samples go into the diagnostics CSV; IF-06 |
 | 2 | model-algorithm-dev | frontend-dev, diagnostics-dev | IF-06: rig.json, calibration.json, input.json, pipeline.json; IF-09 |
-| 3 | varjo-xr4-integration-dev | model-algorithm-dev, memory-management-dev, frontend-dev, diagnostics-dev | IF-02 and IF-04: hand joints and marker poses go into detection, mask volumes come back; GpuResourcePool for its GPU textures and buffers; IF-07: components built by the Pipeline; IF-08: the layer draws HeadsetMenu and picks up config changes; IF-09 |
-| 4 | game-integration-dev | varjo-xr4-integration-dev, frontend-dev, diagnostics-dev | IF-01: the layer inside each game; IF-06: games.json; IF-09 |
+| 3 | openxr-integration-dev | varjo-xr4-integration-dev, frontend-dev, diagnostics-dev | IF-10: the layer DLL and manifest it registers and validates in each game; IF-06: games.json; IF-09 |
+| 3 | varjo-xr4-integration-dev | openxr-integration-dev, model-algorithm-dev, memory-management-dev, frontend-dev, diagnostics-dev | IF-10: GameProfiles and GameQuirks say whether the layer is on and what the game submits; IF-02 and IF-04: hand joints and marker poses go into detection, mask volumes come back; GpuResourcePool for its GPU textures and buffers; IF-07: components built by the Pipeline; IF-08: the layer draws HeadsetMenu and picks up config changes; IF-09 |
 | Verify | unit-tester | every developer's module design | Module design table |
-| Verify | integration-tester | all six developers, once the bench (IT-01) or the layer (IT-02) runs | IF-01 to IF-09 |
+| Verify | integration-tester | all six developers, once the bench (IT-01) or the layer (IT-02) runs | IF-01 to IF-10 |
 | Verify | performance-report-generator | diagnostics-dev and memory-management-dev for the CSV, integration-tester for the recorded runs | The CSV in "How it is measured" |
 | Verify | reviewer | every change | Rules for all code |
 
-The layers say what a module needs before it can be finished, not the order of work. The build steps still start with the Varjo route spike on a hard-coded mask (step 3), and diagnostics is finished at step 9. frontend-dev and diagnostics-dev need each other only through IF-06 and IF-09, so once those two interfaces are agreed they build in parallel. Before a module in a higher layer is finished, the interfaces it uses are agreed with the owners below it.
+The layers say what a module needs before it can be finished, not the order of work. The build steps still start with the Varjo route spike on a hard-coded mask (step 3), and diagnostics is finished at step 9. frontend-dev and diagnostics-dev need each other only through IF-06 and IF-09, and openxr-integration-dev and varjo-xr4-integration-dev only through IF-10, so once those interfaces are agreed each pair builds in parallel. Before a module in a higher layer is finished, the interfaces it uses are agreed with the owners below it.
 
 ### Workflow for a change
 
 1. The owning developer agent makes the change in its own folders and lists the requirement and test IDs it serves.
 2. unit-tester writes or updates the unit tests and runs them all.
-3. reviewer reviews the diff. Findings go back to the owner, and nothing merges while a finding is open.
-4. For rig work, integration-tester updates the test checklist, you run it on the rig, and the result is recorded.
-5. At each gate, performance-report-generator builds the report from the run's CSVs.
+3. For a change in behaviour, the change is run (on the rig for rig work), and the PR gets its proof: screenshots in the description and the run log committed (see "Proof of a working change").
+4. reviewer reviews the diff and the proof. Findings, including missing proof, go back to the owner as a PR comment, and you decide whether to merge. reviewer never approves; when the proof check passes, the final review is yours.
+5. For rig work, integration-tester updates the test checklist and records the result.
+6. At each gate, performance-report-generator builds the report from the run's CSVs.
 
 A change that crosses two owners' folders starts with the interface (IF-xx) agreed between them. A developer that needs something in another owner's folder describes it and stops.
 
@@ -360,8 +371,9 @@ The system requirements already set most of the rules: nothing tunable in the so
 - A new setting needs a schema change too.
 - A feature that needs a Varjo Base Pro license gets a note in this plan before it is used.
 - No allocation on the per-frame path after warm-up, on the CPU or the GPU.
-- Commit messages and change summaries name the requirement and test IDs they serve, for example `SR-03, UT-06`.
+- Commit messages and change summaries name the requirement and test IDs they serve, for example `SR-03, UT-06`. Branch, commit and pull request names carry the agent's role (see .claude/CLAUDE.md).
 - Check a library's license before adding it, and add it to the reuse table.
+- A PR that changes behaviour carries proof that it works: screenshots and a committed run log. The `proof` check on GitHub comments on the pull request when either is missing.
 
 ### Target folder layout
 
@@ -371,20 +383,20 @@ src/config/              ConfigLoader, ConfigStore, RigConfig, Pipeline
 src/detection/           WheelInput, WheelCalibration, RigKinematics, Anchoring, HandMask, PoseFilter, MaskGeometry
 src/diagnostics/         Logger, Profiler, FrameSampler
 src/diagnostics/memory/  MemorySampler, AllocationTracker, GpuResourcePool
-src/varjo/               FrameHook, MaskRenderer, BenchHost
-src/varjo/games/         GameProfiles, per-game quirks
+src/varjo/               LayerDispatch, FrameHook, MaskRenderer, BenchHost
+src/openxr/              GameProfiles, GameQuirks
 installer/               Layer registration and install
 config/                  Default JSON files
 schemas/                 JSON Schemas
 tests/unit/  tests/integration/  tests/system/  tests/results/
-tools/perf/  reports/perf/
+tools/perf/  tools/openxr/  reports/perf/
 ```
 
 Today's code (the helloxr sample with RigConfig, D3D11RigScene, RigCalibration and HandGestures) moves into this layout as each part is worked on.
 
 ## Unit tests
 
-Twenty-two unit tests cover the modules and run in CI on every commit, with no headset. None has run yet: 0 of 22 passed. Record the commit and set Status after each run.
+Twenty-four unit tests cover the modules and run in CI on every commit, with no headset. None has run yet: 0 of 24 passed. Record the commit and set Status after each run.
 
 | ID | Module | Check | Pass when | Status |
 | --- | --- | --- | --- | --- |
@@ -403,23 +415,25 @@ Twenty-two unit tests cover the modules and run in CI on every commit, with no h
 | UT-13 | HandMask | 26 valid joints, then all joints invalid | Capsules, then the fallback volume | Not run |
 | UT-14 | MaskRenderer (WARP) | Draw a box mask into a test image | Alpha 0 inside, unchanged outside | Not run |
 | UT-15 | FrameHook | Disable the layer, then inject a renderer error | Frame passed through unchanged both times | Not run |
-| UT-16 | Sampler, Logger | Write 10 samples and 10 log lines | Fixed CSV header and columns; all lines in the log | Not run |
-| UT-17 | GameProfiles | iRacingSim64DX11.exe listed in games.json, unknown.exe not | Only listed games enabled | Not run |
+| UT-16 | Sampler, Logger | Write 10 samples and 10 log lines, then end the session | Fixed CSV header and columns; all lines in the log; a health summary whose values match the samples | Not run |
+| UT-17 | GameProfiles, GameQuirks | iRacingSim64DX11.exe listed in games.json with its quirks, unknown.exe not | Only listed games enabled; the listed game's quirks come back as written | Not run |
 | UT-18 | ConfigLoader | Load a file that breaks its schema | Refused; the error names the field | Not run |
 | UT-19 | Pipeline | pipeline.json with one known and one unknown component | Known one built; load fails naming the unknown one | Not run |
 | UT-20 | WheelCalibration | Fit 12 rim points with 1 mm noise | Centre within 1 mm, axis within 0.2° | Not run |
 | UT-21 | PoseFilter | Still pose with jitter, then a fast move | Jitter cut at rest; lag under 1 frame at speed | Not run |
 | UT-22 | ConfigEditor | Build forms from every schema | Every schema field gets a control | Not run |
+| UT-23 | BenchHost | Create the bench reference spaces with foveated rendering off, then on, then with each creation failing | VIEW space valid both times; combined-eye gaze space only when on; a failure returns its error with every handle null and nothing leaked | Not run |
+| UT-24 | LayerDispatch | Negotiate with a mock loader, call a function the layer doesn't hook, ask for an extension the mock runtime lacks, then make the layer's own setup fail | Negotiation succeeds; the call reaches the next layer unchanged; the missing extension isn't enabled and is logged; after the failure every call passes straight through | Not run |
 
 ## Integration tests
 
-Fourteen integration tests join the subsystems one interface at a time on the real rig. IT-03 is the step 3 checkpoint that decides the route. None has run yet: 0 of 14 passed.
+Fifteen integration tests join the subsystems one interface at a time on the real rig. IT-03 is the step 3 checkpoint that decides the route. None has run yet: 0 of 15 passed.
 
 | ID | Interface | Setup | Pass when | Status |
 | --- | --- | --- | --- | --- |
 | IT-01 | IF-02 | Bench on the XR-4 with the rig loaded | Rig drawn; cutouts show passthrough | Not run |
-| IT-02 | IF-01 | Layer registered, iRacing started, empty mask | Layer loads; game image unchanged | Not run |
-| IT-03 | IF-01, IF-02 | Layer cuts one hard-coded box in iRacing | Real hands visible through the box while driving | Not run |
+| IT-02 | IF-01, IF-10 | Layer registered, iRacing started, empty mask | Layer loads; game image unchanged | Not run |
+| IT-03 | IF-01, IF-02, IF-10 | Layer cuts one hard-coded box in iRacing | Real hands visible through the box while driving | Not run |
 | IT-04 | IF-03 | Bench, wheel turned lock to lock | Mask rim stays on the real rim | Not run |
 | IT-05 | IF-04 | Marker on the rig, centre key pressed, then recentre in Varjo Base | Mask doesn’t move | Not run |
 | IT-06 | IF-02 | Hands on and off the wheel, on the bench and in iRacing | Capsules follow the hands; fallback volume when tracking drops | Not run |
@@ -431,6 +445,7 @@ Fourteen integration tests join the subsystems one interface at a time on the re
 | IT-12 | IF-05 | Press each button on the button box | Its mask lights up | Not run |
 | IT-13 | IF-06, IF-07 | Switch the angle source or render route in pipeline.json, restart iRacing | The new pipeline runs, no rebuild | Not run |
 | IT-14 | IF-08 | Change a mask size in the desktop editor, then in the headset menu | JSON saved; change visible in the game | Not run |
+| IT-15 | IF-01, IF-10 | Each game with the Khronos core validation layer after SimRacingXR in the chain | No validation error from SimRacingXR; the API layer order is recorded | Not run |
 
 ## System and acceptance tests
 
@@ -507,7 +522,7 @@ Every stakeholder requirement traces through a system requirement to the tests t
 | UR-03 Centre key | SR-04 | IT-05 | ST-04 | AT-03 |
 | UR-04 No Pro license | SR-06 | IT-10 | ST-08 | AT-04 |
 | UR-05 90 FPS | SR-07, SR-08, SR-11 | IT-09 | ST-05, ST-06, ST-07 | AT-05 |
-| UR-06 iRacing, LMU, ACE | SR-09 | IT-02 | ST-09 | AT-06 |
+| UR-06 iRacing, LMU, ACE | SR-09 | IT-02, IT-15 | ST-09 | AT-06 |
 | UR-07 Calibrate once | SR-10 | IT-07 |  | AT-07 |
 | UR-08 Button box | SR-01 | IT-12 | ST-01 | AT-08 |
 | UR-09 SimHub, Crew Chief | SR-11, SR-13 | IT-08 | ST-07 | AT-09 |
@@ -523,6 +538,46 @@ Every stakeholder requirement traces through a system requirement to the tests t
 - System tests: at each gate, with the diagnostics CSV saved.
 - Acceptance tests: at release, after a full race.
 - A failed test blocks its gate. Each failure gets an issue with the test ID, commit, CSV and a short clip; a fix reruns that test and its whole level.
+
+### Proof of a working change
+
+Every pull request that changes behaviour (code, config, schemas, installer) carries proof that it works. A pull request that changes only documentation, `.claude/`, `.github/` or recorded results is exempt.
+
+1. **Screenshots** in the pull request's Proof section: the change working, in the headset view, the game or the bench, as fits the change. A short clip counts.
+2. **A run log**, committed in the pull request at `tests/results/runs/<branch>.log`, with every `/` in the branch name replaced by `-`. It is the log of a run of the pull request's code, and it ends with the run health summary below. A rerun replaces the file. The owning developer commits the log for its own pull request, so `tests/results/runs/` is the one folder every developer may write to.
+
+The `proof` check (`.github/workflows/pr-proof.yml`) runs on every pull request. It fails, and comments on the pull request with what is missing, when there's no image or clip in the description, no run log at that path, or a log without the summary or with `result=FAIL`. reviewer checks the same, plus that the log's commit is the pull request's code and that the numbers are real. Neither blocks the merge: the comment tells you what is missing, and the final review and the merge are yours.
+
+The Logger writes the summary at session end from the run's own samples (IF-09). Values come from the diagnostics CSV, and the budgets are the ones under "CPU and GPU memory and performance":
+
+```text
+=== SimRacingXR run health ===
+commit=3698513 branch=varjo-xr4-integration-dev/example date=2026-12-17T08:30:00Z
+target=iRacing varjo_base=4.10 duration_s=1500 warmup_s=300
+layer_loaded=yes state=masking
+errors=0 passthrough_fallbacks=0 crash=no clean_shutdown=yes
+hook_cpu_ms_p99=0.21 budget=0.30 PASS
+mask_gpu_ms_p99=0.34 budget=0.50 PASS
+missed_frames=3 baseline=3 PASS
+cpu_private_growth_mb_per_h=0.4 budget=2 PASS
+gpu_dedicated_growth_mb=0 budget=0 PASS
+csv_rows=1500 expected=1500 gaps=0 PASS
+openxr_validation_errors=n/a
+result=PASS
+```
+
+| Indicator | Shows | From |
+| --- | --- | --- |
+| layer_loaded, state | The layer (or the bench) started and reached its working state | FrameHook state (SR-09) |
+| errors, passthrough_fallbacks, crash, clean_shutdown | Nothing broke; any fallback to pass-through has its cause in the log above | Logger, CrashDump (SR-11) |
+| hook_cpu_ms_p99, mask_gpu_ms_p99 | Time per frame within budget | FrameSampler (SR-07) |
+| missed_frames | No more missed 90 Hz frames than the baseline run with the layer off | FrameSampler (SR-07) |
+| cpu_private_growth_mb_per_h, gpu_dedicated_growth_mb | Memory stays flat after warm-up | Memory sampling (SR-08) |
+| csv_rows | The diagnostics CSV has a row every second | Sampler (IT-09) |
+| openxr_validation_errors | Errors the core validation layer reports for SimRacingXR, or `n/a` when the run didn't have it in the chain | tools/openxr (IT-15) |
+| result | PASS only when every line above passes | Logger |
+
+Until the Logger exists (step 9), the run log is the app's console output from the run, followed by the summary with every indicator the code can't measure yet written as `n/a`. `result=PASS` then means that the indicators it does show all pass and that the screenshots show the change working.
 
 ### Test environment
 
@@ -540,3 +595,4 @@ Every stakeholder requirement traces through a system requirement to the tests t
 - Does iRacing submit a depth buffer, so Varjo’s depth test could stand in for hand capsules?
 - Does the passthrough mesh layer work when added by an API layer inside the game’s session?
 - Does GpuResourcePool, between the Varjo integration and memory management, need its own IF-xx and integration test? The interface table has none yet.
+- Does BenchHost's own session with the Varjo OpenXR runtime (reference spaces, swapchains) need its own IF row? IF-01 covers only the game and the layer.

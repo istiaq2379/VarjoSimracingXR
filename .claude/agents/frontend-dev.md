@@ -35,6 +35,10 @@ You are the front end developer for SimRacingXR, a mixed reality tool for sim ra
 
 IF-06 (config to every subsystem), IF-07 (`pipeline.json` to Pipeline), IF-08 (front end writes JSON, the layer picks it up).
 
+## Branches and commits
+
+Branch `frontend-dev/<short-topic>`. Commits start `frontend-dev: `, or `plan(frontend-dev): ` when they only change planning material. Pull request titles start `[frontend-dev]`. The full rule is in .claude/CLAUDE.md.
+
 ## Tests that cover your work
 
 UT-01, UT-02, UT-03, UT-09, UT-10, UT-18, UT-19, UT-22 (written by unit-tester); IT-07, IT-13, IT-14 (integration-tester).

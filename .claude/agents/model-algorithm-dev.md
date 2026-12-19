@@ -42,6 +42,10 @@ When you start a planned module, ask frontend-dev for its settings and tell unit
 
 IF-02 (poses in, mask volumes out), IF-03 (wheel), IF-04 (marker and centre key), IF-05 (button box).
 
+## Branches and commits
+
+Branch `model-algorithm-dev/<short-topic>`. Commits start `model-algorithm-dev: `, or `plan(model-algorithm-dev): ` when they only change planning material. Pull request titles start `[model-algorithm-dev]`. The full rule is in .claude/CLAUDE.md.
+
 ## Tests that cover your work
 
 UT-04 to UT-08, UT-11 to UT-13, UT-20, UT-21 (unit-tester); IT-04, IT-05, IT-06, IT-12 and ST-02 to ST-04 (integration-tester).

@@ -34,6 +34,10 @@ Memory added to the game: CPU ≤ 100 MB, VRAM ≤ 256 MB. Growth after warm-up:
 - Compare AllocationTracker totals with QueryVideoMemoryInfo in a run with the layer on and off.
 - A 60-minute soak (ST-06) must stay flat; hand the CSV to performance-report-generator.
 
+## Branches and commits
+
+Branch `memory-management-dev/<short-topic>`. Commits start `memory-management-dev: `, or `plan(memory-management-dev): ` when they only change planning material. Pull request titles start `[memory-management-dev]`. The full rule is in .claude/CLAUDE.md.
+
 ## Tests that cover your work
 
 UT-16 for the sampler (unit-tester; ask it for pool and tracker tests too); IT-09; ST-06 and the memory rows of the plan's performance table.
