@@ -1,26 +1,169 @@
+# Windows x64 build and unit tests: build step 1 of the V-model plan, and "Unit
+# tests: every commit, on a Windows CI runner" (plan: When each level runs).
+#
+# Three jobs build the three CMake projects the way their READMEs say:
+#   bench  varjo-openxr/   the bench app (BenchHost-to-be), Release and Debug
+#   layer  src/varjo/      the API layer DLL and its manifest, Release and Debug,
+#                          then checks the export, the manifest and the static C++ runtime
+#   unit   tests/unit/     GoogleTest through CTest, Debug and Release
+# The run-log job then writes a run log ending with the run health summary
+# (plan: Proof of a working change), with n/a for what CI can't measure.
 name: Build
 
 on:
   push:
-    branches: [main]
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  windows:
-    name: Windows x64 (MSVC)
+  bench:
+    name: Bench app (Windows x64, MSVC)
+    # Every push runs this. A pull request runs it only from a fork: a branch in
+    # this repository already ran it on push, and the pull request shows that run.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       - name: Configure
-        run: cmake -S varjo-openxr -B build -A x64
+        run: cmake -S varjo-openxr -B build/bench -A x64
 
       - name: Build Release
-        run: cmake --build build --config Release --parallel
+        run: cmake --build build/bench --config Release --parallel
 
       - name: Build Debug
-        run: cmake --build build --config Debug --parallel
+        run: cmake --build build/bench --config Debug --parallel
+
+      - name: Upload the Release bench app
+        uses: actions/upload-artifact@v7
+        with:
+          name: bench-release
+          path: build/bench/Release/SimRacingXR.exe
+          if-no-files-found: error
+
+  layer:
+    name: API layer (Windows x64, MSVC)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure
+        run: cmake -S src/varjo -B build/varjo -A x64
+
+      - name: Build Release
+        run: cmake --build build/varjo --config Release --parallel
+
+      - name: Build Debug
+        run: cmake --build build/varjo --config Debug --parallel
+
+      - name: Check the DLL and its manifest
+        run: ./.github/scripts/check-layer.ps1 -BuildDir build/varjo -Configs Release,Debug -Report layer-check.txt
+
+      - name: Upload the check
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: layer-check
+          path: layer-check.txt
+          if-no-files-found: ignore
+
+      - name: Upload the Release layer
+        uses: actions/upload-artifact@v7
+        with:
+          name: layer-release
+          path: |
+            build/varjo/Release/SimRacingXR_Layer.dll
+            build/varjo/Release/SimRacingXR_Layer.json
+            build/varjo/Release/SimRacingXR_Layer.pdb
+          if-no-files-found: error
+
+  unit:
+    name: Unit tests (Windows x64, MSVC)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure (fetches GoogleTest)
+        run: cmake -S tests/unit -B build/unit -A x64
+
+      - name: Build Debug
+        run: cmake --build build/unit --config Debug --parallel
+
+      - name: Build Release
+        run: cmake --build build/unit --config Release --parallel
+
+      # Both configurations run even when one fails, so one run shows every failure.
+      - name: Run unit tests, Debug
+        id: test_debug
+        run: |
+          New-Item -ItemType Directory -Force unit-results | Out-Null
+          ctest --test-dir build/unit -C Debug --output-on-failure --no-tests=error --timeout 300 --output-junit "$PWD/unit-results/junit-Debug.xml" | Tee-Object unit-results/ctest-Debug.txt
+          exit $LASTEXITCODE
+
+      - name: Run unit tests, Release
+        id: test_release
+        if: ${{ !cancelled() && steps.test_debug.outcome != 'skipped' }}
+        run: |
+          New-Item -ItemType Directory -Force unit-results | Out-Null
+          ctest --test-dir build/unit -C Release --output-on-failure --no-tests=error --timeout 300 --output-junit "$PWD/unit-results/junit-Release.xml" | Tee-Object unit-results/ctest-Release.txt
+          exit $LASTEXITCODE
+
+      - name: Upload the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: unit-results
+          path: unit-results/
+          if-no-files-found: ignore
+
+  run-log:
+    name: Run log and health summary
+    needs: [bench, layer, unit]
+    if: ${{ !cancelled() && needs.unit.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+
+      # Every artifact, each in its own folder; a job that failed early may have none.
+      - name: Download the job results
+        uses: actions/download-artifact@v8
+        with:
+          path: results
+
+      - name: Write the run log
+        env:
+          BENCH_RESULT: ${{ needs.bench.result }}
+          LAYER_RESULT: ${{ needs.layer.result }}
+          UNIT_RESULT: ${{ needs.unit.result }}
+          RUN_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          RUN_BRANCH: ${{ github.head_ref || github.ref_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 .github/scripts/run_health.py results run.log >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the run log
+        uses: actions/upload-artifact@v7
+        with:
+          name: run-log
+          path: run.log
+          if-no-files-found: error
