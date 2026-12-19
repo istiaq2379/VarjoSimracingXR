@@ -3,13 +3,13 @@
 results per UT ID, then the run health summary (plan: Proof of a working change).
 
 CI runs no game and no headset, so every rig indicator is n/a. The extra lines
-before result= say what CI did check: the bench and layer builds and the unit
-tests. result=PASS only when all of those pass.
+before result= say what CI did check: the bench, layer and launcher builds and
+the unit tests. result=PASS only when all of those pass.
 
 Usage: run_health.py <results dir> <run log path>
 The results dir holds the downloaded artifacts (layer-check.txt, junit-*.xml,
 ctest-*.txt, toolchain.txt, in any subfolder). Environment: BENCH_RESULT, LAYER_RESULT,
-UNIT_RESULT (the jobs' results), RUN_COMMIT, RUN_BRANCH, RUN_URL.
+LAUNCHER_RESULT, UNIT_RESULT (the jobs' results), RUN_COMMIT, RUN_BRANCH, RUN_URL.
 Prints a Markdown summary for the GitHub job summary.
 """
 import datetime
@@ -61,7 +61,7 @@ def main():
     branch = env("RUN_BRANCH", "unknown")
     run_url = env("RUN_URL", "")
     date = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-    job = {name: env(f"{name.upper()}_RESULT", "unknown") for name in ("bench", "layer", "unit")}
+    job = {name: env(f"{name.upper()}_RESULT", "unknown") for name in ("bench", "layer", "launcher", "unit")}
 
     toolchain = read(find(results, "toolchain.txt")) or "image=n/a vs=n/a msvc=n/a cmake=n/a"
     toolchain = " ".join(toolchain.split())
@@ -99,7 +99,8 @@ def main():
     body.append("")
 
     bench_ok = job["bench"] == "success"
-    result = "PASS" if bench_ok and layer_ok and unit_ok else "FAIL"
+    launcher_ok = job["launcher"] == "success"
+    result = "PASS" if bench_ok and layer_ok and launcher_ok and unit_ok else "FAIL"
     summary = [
         "=== SimRacingXR run health ===",
         f"commit={commit} branch={branch} date={date}",
@@ -115,6 +116,7 @@ def main():
         "openxr_validation_errors=n/a",
         f"bench_build=Release,Debug {'PASS' if bench_ok else 'FAIL'}",
         f"layer_build=Release,Debug {'PASS' if layer_ok else 'FAIL'}",
+        f"launcher_build=Release {'PASS' if launcher_ok else 'FAIL'}",
         *unit_lines,
         f"result={result}",
     ]
