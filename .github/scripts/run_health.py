@@ -8,7 +8,7 @@ tests. result=PASS only when all of those pass.
 
 Usage: run_health.py <results dir> <run log path>
 The results dir holds the downloaded artifacts (layer-check.txt, junit-*.xml,
-ctest-*.txt, in any subfolder). Environment: BENCH_RESULT, LAYER_RESULT,
+ctest-*.txt, toolchain.txt, in any subfolder). Environment: BENCH_RESULT, LAYER_RESULT,
 UNIT_RESULT (the jobs' results), RUN_COMMIT, RUN_BRANCH, RUN_URL.
 Prints a Markdown summary for the GitHub job summary.
 """
@@ -63,7 +63,10 @@ def main():
     date = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     job = {name: env(f"{name.upper()}_RESULT", "unknown") for name in ("bench", "layer", "unit")}
 
-    body = [f"SimRacingXR CI run log: {run_url}", f"commit={commit} branch={branch}", ""]
+    toolchain = read(find(results, "toolchain.txt")) or "image=n/a vs=n/a msvc=n/a cmake=n/a"
+    toolchain = " ".join(toolchain.split())
+    body = [f"SimRacingXR CI run log: {run_url}", f"commit={commit} branch={branch}",
+            f"toolchain: {toolchain}", ""]
 
     layer_check = read(find(results, "layer-check.txt"))
     body += ["--- API layer check (Windows x64, MSVC) ---",
@@ -100,7 +103,7 @@ def main():
     summary = [
         "=== SimRacingXR run health ===",
         f"commit={commit} branch={branch} date={date}",
-        "target=ci-windows-x64 varjo_base=n/a duration_s=n/a warmup_s=n/a",
+        f"target=ci-windows-x64 {toolchain} varjo_base=n/a duration_s=n/a warmup_s=n/a",
         "layer_loaded=n/a state=n/a",
         "errors=n/a passthrough_fallbacks=n/a crash=n/a clean_shutdown=n/a",
         "hook_cpu_ms_p99=n/a budget=0.30 n/a",

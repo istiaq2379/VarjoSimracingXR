@@ -1,17 +1,29 @@
 # Checks the API layer that the src/varjo build makes, for each configuration:
 #   - SimRacingXR_Layer.dll and SimRacingXR_Layer.json sit side by side
-#   - the manifest is valid JSON, names the layer and points at the DLL beside it
+#   - the manifest is valid JSON, points at the DLL beside it, and carries the layer
+#     name and the enable and disable variables that src/varjo/CMakeLists.txt sets
+#     (the single source of all three, IF-10); the enable variable is required, since
+#     build step 3 relies on it to keep a registered layer out of every other process
 #   - the DLL exports xrNegotiateLoaderApiLayerInterface and nothing else
 #   - the DLL loads no C++ runtime DLL (static runtime, see src/varjo/CMakeLists.txt)
 # Writes what it found to -Report, ending with layer_check=PASS or FAIL, and exits 1 on FAIL.
 param(
     [Parameter(Mandatory)] [string] $BuildDir,
     [string[]] $Configs = @('Release'),
-    [string] $Report = 'layer-check.txt'
+    [string] $Report = 'layer-check.txt',
+    [string] $LayerCMake = 'src/varjo/CMakeLists.txt'
 )
 $ErrorActionPreference = 'Stop'
 
-$expectedName = 'XR_APILAYER_SIMRACINGXR_framehook'
+# The names the manifest must carry, from set(SRXR_LAYER_...) in the layer's CMakeLists.txt.
+$cmakeText = Get-Content -Raw $LayerCMake
+function CMakeSetting([string] $name) {
+    if ($cmakeText -match ('set\(' + $name + '\s+"([^"]+)"\)')) { return $Matches[1] }
+    throw "$name not found in $LayerCMake"
+}
+$expectedName = CMakeSetting 'SRXR_LAYER_NAME'
+$expectedEnable = CMakeSetting 'SRXR_LAYER_ENABLE_ENV'
+$expectedDisable = CMakeSetting 'SRXR_LAYER_DISABLE_ENV'
 $expectedExports = @('xrNegotiateLoaderApiLayerInterface')
 $runtimeDll = '(?i)^(msvcp\d|vcruntime\d|concrt\d|ucrtbase|api-ms-win-crt-)'
 
@@ -43,7 +55,8 @@ foreach ($config in $Configs) {
     if ($layer.name -ne $expectedName) { Fail "${config}: manifest name is '$($layer.name)', expected '$expectedName'" }
     $target = Join-Path $dir $layer.library_path
     if (-not (Test-Path $target)) { Fail "${config}: manifest library_path '$($layer.library_path)' does not find the DLL" }
-    if (-not $layer.disable_environment) { Fail "${config}: manifest has no disable_environment" }
+    if ($layer.enable_environment -ne $expectedEnable) { Fail "${config}: manifest enable_environment is '$($layer.enable_environment)', expected '$expectedEnable' (configure with SRXR_LAYER_REQUIRE_ENABLE_ENV=ON until GameProfiles decides per game)" }
+    if ($layer.disable_environment -ne $expectedDisable) { Fail "${config}: manifest disable_environment is '$($layer.disable_environment)', expected '$expectedDisable'" }
     Note ("layer {0}: {1} ({2} bytes), manifest {3} -> {4}, enable_environment={5}, disable_environment={6}" -f
         $config, (Split-Path $dll -Leaf), (Get-Item $dll).Length, $layer.name, $layer.library_path,
         $(if ($layer.enable_environment) { $layer.enable_environment } else { 'none' }), $layer.disable_environment)

@@ -7,7 +7,13 @@
 #                          then checks the export, the manifest and the static C++ runtime
 #   unit   tests/unit/     GoogleTest through CTest, Debug and Release
 # The run-log job then writes a run log ending with the run health summary
-# (plan: Proof of a working change), with n/a for what CI can't measure.
+# (plan: Proof of a working change), with n/a for what CI can't measure, and the
+# runner image, MSVC and CMake versions the unit job used.
+#
+# A branch in this repository is built on every push, and its pull request shows
+# that push run as its check; the pull_request event builds only fork pull
+# requests (their merge commit). Nothing here builds a pull request merged with a
+# newer main: update the branch from main to get that run.
 name: Build
 
 on:
@@ -18,9 +24,10 @@ on:
 permissions:
   contents: read
 
+# A newer push cancels a branch's older run, but every commit on main gets a full run.
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   bench:
@@ -104,6 +111,18 @@ jobs:
       - name: Configure (fetches GoogleTest)
         run: cmake -S tests/unit -B build/unit -A x64
 
+      # windows-latest moves to new images and Visual Studio versions without notice.
+      - name: Record the toolchain
+        run: |
+          New-Item -ItemType Directory -Force unit-results | Out-Null
+          $msvc = Select-String -Path build/unit/CMakeFiles/*/CMakeCXXCompiler.cmake -Pattern 'set\(CMAKE_CXX_COMPILER_VERSION "([^"]+)"\)' |
+              Select-Object -First 1 | ForEach-Object { $_.Matches[0].Groups[1].Value }
+          $cmake = ((cmake --version) | Select-Object -First 1) -replace '^cmake version ', ''
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property catalog_productDisplayVersion
+          $line = "image=$($env:ImageOS)/$($env:ImageVersion) vs=$vs msvc=$msvc cmake=$cmake"
+          Write-Host $line
+          Set-Content -Encoding utf8 unit-results/toolchain.txt $line
+
       - name: Build Debug
         run: cmake --build build/unit --config Debug --parallel
 
@@ -156,7 +175,8 @@ jobs:
           BENCH_RESULT: ${{ needs.bench.result }}
           LAYER_RESULT: ${{ needs.layer.result }}
           UNIT_RESULT: ${{ needs.unit.result }}
-          RUN_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          # The commit that was built: the pushed commit, or a fork pull request's merge commit.
+          RUN_COMMIT: ${{ github.sha }}
           RUN_BRANCH: ${{ github.head_ref || github.ref_name }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: python3 .github/scripts/run_health.py results run.log >> "$GITHUB_STEP_SUMMARY"
