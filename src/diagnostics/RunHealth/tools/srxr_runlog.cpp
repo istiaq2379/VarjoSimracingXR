@@ -8,11 +8,15 @@
 #include "SystemStatusWin.h"
 #endif
 
+#include <cstdint>
 #include <cstdio>
 #include <ctime>
+#include <exception>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <locale>
+#include <memory>
 #include <optional>
 #include <sstream>
 #include <string>
@@ -66,10 +70,12 @@ bool parseValue(const std::string& text, T& out)
     return true;
 }
 
-bool parseArgs(int argc, char** argv, Options& o, std::string& error)
+// args: the command line without the program name, in UTF-8.
+bool parseArgs(const std::vector<std::string>& args, Options& o, std::string& error)
 {
-    for (int i = 1; i < argc; ++i) {
-        const std::string arg = argv[i];
+    const size_t argc = args.size();
+    for (size_t i = 0; i < argc; ++i) {
+        const std::string& arg = args[i];
         if (arg == "--help" || arg == "-h") {
             error.clear();
             return false;
@@ -78,7 +84,7 @@ bool parseArgs(int argc, char** argv, Options& o, std::string& error)
             error = "missing value after " + arg;
             return false;
         }
-        const std::string value = argv[++i];
+        const std::string& value = args[++i];
         if (arg == "--layer-log") {
             o.layerLog = value;
         } else if (arg == "--console") {
@@ -163,13 +169,12 @@ std::string installedVarjoBase(std::string& source)
     source = "no Varjo Base install found";
     return "n/a";
 }
-}  // namespace
 
-int main(int argc, char** argv)
+int run(const std::vector<std::string>& args)
 {
     Options o;
     std::string error;
-    if (!parseArgs(argc, argv, o, error)) {
+    if (!parseArgs(args, o, error)) {
         if (!error.empty()) {
             std::cerr << "srxr_runlog: " << error << "\n";
         }
@@ -251,3 +256,32 @@ int main(int argc, char** argv)
     }
     return health.result == dg::Verdict::Pass ? kExitPass : kExitFail;
 }
+}  // namespace
+
+#if defined(_WIN32)
+// The arguments arrive as UTF-16 so that paths outside the ANSI code page survive;
+// everything after this works in UTF-8 and opens files through u8path.
+int wmain(int argc, wchar_t** argv)
+{
+    std::vector<std::string> args;
+    try {
+        for (int i = 1; i < argc; ++i) {
+            args.push_back(std::filesystem::path(argv[i]).u8string());
+        }
+    } catch (const std::exception&) {
+        std::cerr << "srxr_runlog: an argument is not valid UTF-16\n";
+        return kExitBadInput;
+    }
+    return run(args);
+}
+#else
+int main(int argc, char** argv)
+{
+    // Other platforms pass the bytes as they are, which is UTF-8 on Linux and macOS.
+    std::vector<std::string> args;
+    for (int i = 1; i < argc; ++i) {
+        args.emplace_back(argv[i]);
+    }
+    return run(args);
+}
+#endif

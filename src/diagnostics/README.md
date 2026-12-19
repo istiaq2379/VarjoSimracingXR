@@ -44,6 +44,8 @@ srxr_runlog --console bench-console.txt ^
 | `--baseline-missed <n>` | none: `missed_frames` gets the verdict `n/a` |
 | `--hook-budget-ms <ms>` | 0.30 (plan budget, SR-07) |
 
+The warm-up and the budgets (`warmupS`, `hookBudgetMs`, `maskGpuBudgetMs` and the memory growth budgets in `RunHealthInput`, `RunHealth.h`) are inputs, not constants. Until `diagnostics.json` exists (M4), they hold the plan's defaults, and `--warmup-s` and `--hook-budget-ms` override two of them.
+
 It prints the summary block. The exit code is 0 on `result=PASS`, 1 on `result=FAIL` (the reasons go to stderr and the run log header) and 2 on bad input. The run log holds a header, `--- Bench console ---`, `--- Layer log ---`, then the summary last, as the `proof` check expects.
 
 How each indicator is computed from the layer log:
@@ -68,6 +70,8 @@ for (const auto& line : srxr::diagnostics::querySystemStatus(*probe, input).line
     draw(line.level /* Green, Amber, Red */, line.name, line.state, line.sentence);
 ```
 
+`defaultLayerLogFile()` (`SystemStatus.cpp`) copies where the layer writes its log. The source is `src/varjo/FrameHook/FrameHookSettings.cpp` (`bootstrapFrameHookSettings`: `%LOCALAPPDATA%\SimRacingXR\logs\SimRacingXR_Layer.log`, the temp folder when LOCALAPPDATA is unset). If one of them changes, change the other in the same change. Otherwise srxr_runlog and the status lines read a log that the layer no longer writes.
+
 | Line | Green | Amber | Red |
 | --- | --- | --- | --- |
 | Varjo Base | `Running`: a process in `kVarjoProcessNames` runs. The sentence gives the version | `Unknown`: the process list can't be read | `NotRunning` |
@@ -79,7 +83,7 @@ for (const auto& line : srxr::diagnostics::querySystemStatus(*probe, input).line
 `fps` is (frames - 1) / display span. The span runs from the first frame's predicted display time to the last frame's.
 
 - **Varjo Base version.** It comes first from the uninstall entry whose DisplayName contains "Varjo Base" (DisplayVersion, under `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`, in the 64-bit and 32-bit views). If there is no such entry, it is the product version in the file version resource of a running Varjo process. Otherwise it is `unknown`.
-- **VarjoLib.dll.** It is looked for in the active runtime's library folder, then in the folders of the running Varjo processes. No install path is hard-coded. The DLL stays loaded once it has been asked.
+- **VarjoLib.dll.** It is looked for in the active runtime's library folder, then in the folders of the running Varjo processes. No install path is hard-coded. The probe loads the DLL and looks up `varjo_IsAvailable` once per path, then reuses both on each poll. It loads again only when the path changes. A DLL stays loaded once it has been loaded.
 - **No OpenXR session is opened.** Varjo runs one OpenXR app at a time.
 - **Process names.** The names in `kVarjoProcessNames` (`SystemStatus.h`) have not been checked against a source or the rig yet. Confirm them in Task Manager on gunner2379.
 

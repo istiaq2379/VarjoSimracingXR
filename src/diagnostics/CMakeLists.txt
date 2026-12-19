@@ -51,4 +51,8 @@ if(SRXR_DIAGNOSTICS_BUILD_TOOLS)
         target_link_libraries(srxr_runlog PRIVATE srxr_diagnostics)
     endif()
     srxr_diagnostics_warnings(srxr_runlog)
+    if(MINGW)
+        # The Windows entry point is wmain (UTF-16 arguments); MSVC finds it on its own.
+        target_link_options(srxr_runlog PRIVATE -municode)
+    endif()
 endif()

@@ -211,20 +211,28 @@ public:
 
     HeadsetPresence queryVarjoIsAvailable(const std::string& varjoLibPath, std::string& detail) override
     {
-        // The DLL stays loaded for the life of the process: unloading a library that may
-        // have started threads is riskier than keeping one small DLL mapped.
-        HMODULE module = LoadLibraryExW(toWide(varjoLibPath).c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
-        if (module == nullptr) {
-            detail = "can't load " + varjoLibPath + " (error " + std::to_string(GetLastError()) + ")";
-            return HeadsetPresence::Unknown;
+        // Asked once a second: load the DLL and look up varjo_IsAvailable once per path,
+        // then reuse both. A new path (Varjo Base moved or updated) loads that one.
+        // Every module stays loaded for the life of the process: unloading a library
+        // that may have started threads is riskier than keeping one small DLL mapped.
+        if (varjoLibPath != varjoLibPath_ || varjoModule_ == nullptr) {
+            varjoLibPath_ = varjoLibPath;
+            varjoIsAvailable_ = nullptr;
+            varjoModule_ = LoadLibraryExW(toWide(varjoLibPath).c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
+            if (varjoModule_ == nullptr) {
+                // Not cached as a failure: the next call tries again, as before.
+                detail = "can't load " + varjoLibPath + " (error " + std::to_string(GetLastError()) + ")";
+                return HeadsetPresence::Unknown;
+            }
+            varjoIsAvailable_ =
+                reinterpret_cast<VarjoIsAvailableFn>(reinterpret_cast<void*>(GetProcAddress(varjoModule_, "varjo_IsAvailable")));
         }
-        const auto isAvailable = reinterpret_cast<VarjoIsAvailableFn>(reinterpret_cast<void*>(GetProcAddress(module, "varjo_IsAvailable")));
-        if (isAvailable == nullptr) {
+        if (varjoIsAvailable_ == nullptr) {
             detail = varjoLibPath + " has no varjo_IsAvailable";
             return HeadsetPresence::Unknown;
         }
         detail = "varjo_IsAvailable in " + varjoLibPath;
-        return isAvailable() != 0 ? HeadsetPresence::Available : HeadsetPresence::NotAvailable;
+        return varjoIsAvailable_() != 0 ? HeadsetPresence::Available : HeadsetPresence::NotAvailable;
     }
 
 private:
@@ -249,6 +257,12 @@ private:
         CloseHandle(snapshot);
         return listed;
     }
+
+    // The VarjoLib.dll last asked for, its module and its varjo_IsAvailable (null when
+    // the DLL has none). One probe lives on one thread, so no lock.
+    std::string varjoLibPath_;
+    HMODULE varjoModule_ = nullptr;
+    VarjoIsAvailableFn varjoIsAvailable_ = nullptr;
 };
 }  // namespace
 
