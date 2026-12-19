@@ -38,3 +38,5 @@ endfunction()
 
 # One folder per subsystem.
 add_subdirectory(varjo)
+add_subdirectory(openxr)
+add_subdirectory(diagnostics)
