@@ -392,7 +392,7 @@ tests/unit/  tests/integration/  tests/system/  tests/results/
 tools/perf/  tools/openxr/  reports/perf/
 ```
 
-Today's code (the helloxr sample with RigConfig, D3D11RigScene, RigCalibration and HandGestures) moves into this layout as each part is worked on. Until a part moves, the legacy bench in `varjo-openxr/` belongs to varjo-xr4-integration-dev; a part that moves goes to the owner of its new folder. Repo-level files (`README.md`, `.gitattributes`, `.github/`, `docs/`, `.claude/CLAUDE.md`) are kept by the person driving the agents, not by an agent.
+Today's code (the helloxr sample with RigConfig, D3D11RigScene, RigCalibration and HandGestures) moves into this layout as each part is worked on. Until a part moves, the legacy bench in `varjo-openxr/` belongs to varjo-xr4-integration-dev; a part that moves goes to the owner of its new folder. Repo-level files (`README.md`, `.gitattributes`, `.github/`, `docs/`, `.claude/CLAUDE.md`) belong to no agent: an agent changes one in its own commit when its work needs it (a status in the plan, a build step in CI), and the person driving the agents approves the change in review. The Windows build workflow (`.github/workflows/build.yml` and `.github/scripts/`) is kept in step with the CMake projects by varjo-xr4-integration-dev, which owns the code it builds, and the unit test steps by unit-tester.
 
 ## Unit tests
 
