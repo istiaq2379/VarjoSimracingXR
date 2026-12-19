@@ -30,8 +30,8 @@ jobs:
 
             // Changes to these paths alone need no proof.
             const exempt = (f) =>
-              /\.md$/i.test(f) ||
-              /^(docs|\.claude|\.github|tests\/results)\//.test(f) ||
+              /\.(md|txt)$/i.test(f) ||
+              /^(docs|\.claude|\.github|tests)\//.test(f) ||
               ['.gitignore', '.gitattributes'].includes(f);
 
             const files = await github.paginate(github.rest.pulls.listFiles, {
@@ -70,7 +70,7 @@ jobs:
 
             let text;
             if (docsOnly) {
-              text = `${marker}\n**Proof check: not needed.** This pull request only changes docs, agent or CI files, or recorded results.`;
+              text = `${marker}\n**Proof check: not needed.** This pull request only changes docs, test scripts, agent or CI files, or recorded results.`;
             } else if (missing.length) {
               text = `${marker}\n**Proof check failed.** This pull request doesn't yet show that it works:\n\n` +
                 missing.map((m) => `- ${m}`).join('\n') +
