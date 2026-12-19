@@ -1,5 +1,6 @@
-SimRacingXR CI run log: https://github.com/istiaq2379/VarjoSimracingXR/actions/runs/50466537084
-commit=a5b9dfc branch=varjo-xr4-integration-dev/windows-ci
+SimRacingXR CI run log: https://github.com/istiaq2379/VarjoSimracingXR/actions/runs/50468458281
+commit=670af2c branch=varjo-xr4-integration-dev/windows-ci
+toolchain: image=win25-vs2026/20261213.340.1 vs=18.13.0 msvc=19.52.37032.0 cmake=4.5.0
 
 --- API layer check (Windows x64, MSVC) ---
 layer Release: SimRacingXR_Layer.dll (293376 bytes), manifest XR_APILAYER_SIMRACINGXR_framehook -> .\SimRacingXR_Layer.dll, enable_environment=ENABLE_XR_APILAYER_SIMRACINGXR_FRAMEHOOK, disable_environment=DISABLE_XR_APILAYER_SIMRACINGXR_FRAMEHOOK
@@ -13,19 +14,19 @@ layer_check=PASS
 --- Unit tests, Debug (ctest) ---
 Test project D:/a/VarjoSimracingXR/VarjoSimracingXR/build/unit
       Start  1: LayerDispatch.UT24_NegotiationWithMockLoaderSucceeds
- 1/61 Test  #1: LayerDispatch.UT24_NegotiationWithMockLoaderSucceeds ...........................   Passed    0.02 sec
+ 1/61 Test  #1: LayerDispatch.UT24_NegotiationWithMockLoaderSucceeds ...........................   Passed    0.01 sec
       Start  2: LayerDispatch.UT24_CreateInstancePassesNextLinkOnAndCreateInfoUnchanged
- 2/61 Test  #2: LayerDispatch.UT24_CreateInstancePassesNextLinkOnAndCreateInfoUnchanged ........   Passed    0.06 sec
+ 2/61 Test  #2: LayerDispatch.UT24_CreateInstancePassesNextLinkOnAndCreateInfoUnchanged ........   Passed    0.02 sec
       Start  3: LayerDispatch.UT24_UnhookedCallReachesNextLayerUnchanged
- 3/61 Test  #3: LayerDispatch.UT24_UnhookedCallReachesNextLayerUnchanged .......................   Passed    0.02 sec
+ 3/61 Test  #3: LayerDispatch.UT24_UnhookedCallReachesNextLayerUnchanged .......................   Passed    0.01 sec
       Start  4: LayerDispatch.UT24_MissingExtensionIsNotEnabledAndIsLogged
- 4/61 Test  #4: LayerDispatch.UT24_MissingExtensionIsNotEnabledAndIsLogged .....................***Skipped   0.02 sec
+ 4/61 Test  #4: LayerDispatch.UT24_MissingExtensionIsNotEnabledAndIsLogged .....................***Skipped   0.01 sec
       Start  5: LayerDispatch.UT24_AfterSetupFailureEveryCallPassesStraightThrough
- 5/61 Test  #5: LayerDispatch.UT24_AfterSetupFailureEveryCallPassesStraightThrough .............   Passed    0.02 sec
+ 5/61 Test  #5: LayerDispatch.UT24_AfterSetupFailureEveryCallPassesStraightThrough .............   Passed    0.01 sec
       Start  6: LayerDispatch.UT24_StepsAsideWhenNextLayerLacksDestroyInstance
- 6/61 Test  #6: LayerDispatch.UT24_StepsAsideWhenNextLayerLacksDestroyInstance .................   Passed    0.02 sec
+ 6/61 Test  #6: LayerDispatch.UT24_StepsAsideWhenNextLayerLacksDestroyInstance .................   Passed    0.01 sec
       Start  7: LayerDispatch.UT24_StepsAsideWhenSetupThrows
- 7/61 Test  #7: LayerDispatch.UT24_StepsAsideWhenSetupThrows ...................................   Passed    0.17 sec
+ 7/61 Test  #7: LayerDispatch.UT24_StepsAsideWhenSetupThrows ...................................   Passed    0.02 sec
       Start  8: LayerDispatch.UT27_RefusesWrongLayerName
  8/61 Test  #8: LayerDispatch.UT27_RefusesWrongLayerName .......................................   Passed    0.01 sec
       Start  9: LayerDispatch.UT27_RefusesWrongLoaderInfoStruct
@@ -39,43 +40,43 @@ Test project D:/a/VarjoSimracingXR/VarjoSimracingXR/build/unit
       Start 13: LayerDispatch.UT27_AcceptsNewerLargerCreateInfoAndChainsIt
 13/61 Test #13: LayerDispatch.UT27_AcceptsNewerLargerCreateInfoAndChainsIt .....................   Passed    0.01 sec
       Start 14: LayerDispatch.UT27_NextLayerGetsWholeLargerCreateInfo
-14/61 Test #14: LayerDispatch.UT27_NextLayerGetsWholeLargerCreateInfo ..........................   Passed    0.02 sec
+14/61 Test #14: LayerDispatch.UT27_NextLayerGetsWholeLargerCreateInfo ..........................   Passed    0.01 sec
       Start 15: LayerDispatch.UT27_NextLayerGetsWholeCreateInfoBeyondTheStackCopy
-15/61 Test #15: LayerDispatch.UT27_NextLayerGetsWholeCreateInfoBeyondTheStackCopy ..............   Passed    0.02 sec
+15/61 Test #15: LayerDispatch.UT27_NextLayerGetsWholeCreateInfoBeyondTheStackCopy ..............   Passed    0.01 sec
       Start 16: LayerDispatch.UT27_LookupBeforeAnyInstanceIsHandleInvalid
-16/61 Test #16: LayerDispatch.UT27_LookupBeforeAnyInstanceIsHandleInvalid ......................   Passed    0.02 sec
+16/61 Test #16: LayerDispatch.UT27_LookupBeforeAnyInstanceIsHandleInvalid ......................   Passed    0.01 sec
       Start 17: LayerDispatch.UT27_NoExceptionLeavesTheLayer
 17/61 Test #17: LayerDispatch.UT27_NoExceptionLeavesTheLayer ...................................   Passed    0.02 sec
       Start 18: LayerDispatch.UT27_CaughtExceptionsAreCountedAndFirstPerEntryPointLoggedOnce
-18/61 Test #18: LayerDispatch.UT27_CaughtExceptionsAreCountedAndFirstPerEntryPointLoggedOnce ...   Passed    0.22 sec
+18/61 Test #18: LayerDispatch.UT27_CaughtExceptionsAreCountedAndFirstPerEntryPointLoggedOnce ...   Passed    0.17 sec
       Start 19: LayerDispatch.UT27_RefusesBadLayerCreateInfo
-19/61 Test #19: LayerDispatch.UT27_RefusesBadLayerCreateInfo ...................................   Passed    0.02 sec
+19/61 Test #19: LayerDispatch.UT27_RefusesBadLayerCreateInfo ...................................   Passed    0.01 sec
       Start 20: LayerDispatch.UT27_SecondInstancePassesThroughUntouched
-20/61 Test #20: LayerDispatch.UT27_SecondInstancePassesThroughUntouched ........................   Passed    0.02 sec
+20/61 Test #20: LayerDispatch.UT27_SecondInstancePassesThroughUntouched ........................   Passed    0.01 sec
       Start 21: LayerDispatch.UT27_SetupFailureOnSecondInstanceLeavesFirstHooked
-21/61 Test #21: LayerDispatch.UT27_SetupFailureOnSecondInstanceLeavesFirstHooked ...............   Passed    0.02 sec
+21/61 Test #21: LayerDispatch.UT27_SetupFailureOnSecondInstanceLeavesFirstHooked ...............   Passed    0.01 sec
       Start 22: LayerDispatch.UT27_EachInstanceKeepsItsOwnNextChain
-22/61 Test #22: LayerDispatch.UT27_EachInstanceKeepsItsOwnNextChain ............................   Passed    0.02 sec
+22/61 Test #22: LayerDispatch.UT27_EachInstanceKeepsItsOwnNextChain ............................   Passed    0.01 sec
       Start 23: LayerDispatch.UT27_ReusedHandleGetsTheNewInstancesChain
-23/61 Test #23: LayerDispatch.UT27_ReusedHandleGetsTheNewInstancesChain ........................   Passed    0.02 sec
+23/61 Test #23: LayerDispatch.UT27_ReusedHandleGetsTheNewInstancesChain ........................   Passed    0.01 sec
       Start 24: LayerDispatch.UT27_DestroyPassesThroughThenNextInstanceIsHookedAgain
-24/61 Test #24: LayerDispatch.UT27_DestroyPassesThroughThenNextInstanceIsHookedAgain ...........   Passed    0.02 sec
+24/61 Test #24: LayerDispatch.UT27_DestroyPassesThroughThenNextInstanceIsHookedAgain ...........   Passed    0.01 sec
       Start 25: LayerDispatch.UT27_FailedCreatePassesErrorAndTracksNothing
-25/61 Test #25: LayerDispatch.UT27_FailedCreatePassesErrorAndTracksNothing .....................   Passed    0.02 sec
+25/61 Test #25: LayerDispatch.UT27_FailedCreatePassesErrorAndTracksNothing .....................   Passed    0.01 sec
       Start 26: FrameHook.UT15_HookedFramePassesThroughUnchanged
-26/61 Test #26: FrameHook.UT15_HookedFramePassesThroughUnchanged ...............................   Passed    0.02 sec
+26/61 Test #26: FrameHook.UT15_HookedFramePassesThroughUnchanged ...............................   Passed    0.01 sec
       Start 27: FrameHook.UT15_SteppedAsideFrameGoesStraightToRuntime
-27/61 Test #27: FrameHook.UT15_SteppedAsideFrameGoesStraightToRuntime ..........................   Passed    0.02 sec
+27/61 Test #27: FrameHook.UT15_SteppedAsideFrameGoesStraightToRuntime ..........................   Passed    0.01 sec
       Start 28: FrameHook.UT15_RendererErrorFallsBackToPassThrough
-28/61 Test #28: FrameHook.UT15_RendererErrorFallsBackToPassThrough .............................***Skipped   0.02 sec
+28/61 Test #28: FrameHook.UT15_RendererErrorFallsBackToPassThrough .............................***Skipped   0.01 sec
       Start 29: FrameHook.UT28_LogsOneSummaryPerClosedWindowAndKeepsSetupLines
-29/61 Test #29: FrameHook.UT28_LogsOneSummaryPerClosedWindowAndKeepsSetupLines .................   Passed    0.50 sec
+29/61 Test #29: FrameHook.UT28_LogsOneSummaryPerClosedWindowAndKeepsSetupLines .................   Passed    0.44 sec
       Start 30: FrameHook.UT28_LayerTimePerFrameIncludesTheWaitCall
-30/61 Test #30: FrameHook.UT28_LayerTimePerFrameIncludesTheWaitCall ............................   Passed    0.44 sec
+30/61 Test #30: FrameHook.UT28_LayerTimePerFrameIncludesTheWaitCall ............................   Passed    0.41 sec
       Start 31: FrameHook.UT28_WaitAndEndFrameOnTwoThreadsAddUp
 31/61 Test #31: FrameHook.UT28_WaitAndEndFrameOnTwoThreadsAddUp ................................   Passed    0.03 sec
       Start 32: FrameHook.UT28_HookedFramesDontAllocateAfterWarmUp
-32/61 Test #32: FrameHook.UT28_HookedFramesDontAllocateAfterWarmUp .............................   Passed    0.02 sec
+32/61 Test #32: FrameHook.UT28_HookedFramesDontAllocateAfterWarmUp .............................   Passed    0.01 sec
       Start 33: FrameTimer.UT25_WindowClosesWhenDisplaySpanReachesWindow
 33/61 Test #33: FrameTimer.UT25_WindowClosesWhenDisplaySpanReachesWindow .......................   Passed    0.01 sec
       Start 34: FrameTimer.UT25_WindowClosesWhenFullWithoutDroppingSamples
@@ -109,35 +110,35 @@ Test project D:/a/VarjoSimracingXR/VarjoSimracingXR/build/unit
       Start 48: LayerLog.UT26_WritesFormattedLinesInOrder
 48/61 Test #48: LayerLog.UT26_WritesFormattedLinesInOrder ......................................   Passed    0.02 sec
       Start 49: LayerLog.UT26_StopWritesEveryQueuedLine
-49/61 Test #49: LayerLog.UT26_StopWritesEveryQueuedLine ........................................   Passed    0.22 sec
+49/61 Test #49: LayerLog.UT26_StopWritesEveryQueuedLine ........................................   Passed    0.03 sec
       Start 50: LayerLog.UT26_WriteOutsideFrameNeverDropsWhileTheQueueHasRoom
-50/61 Test #50: LayerLog.UT26_WriteOutsideFrameNeverDropsWhileTheQueueHasRoom ..................   Passed    7.03 sec
+50/61 Test #50: LayerLog.UT26_WriteOutsideFrameNeverDropsWhileTheQueueHasRoom ..................   Passed    0.23 sec
       Start 51: LayerLog.UT26_WriteOutsideFrameDropsAndCountsWhenStoppedOrFull
-51/61 Test #51: LayerLog.UT26_WriteOutsideFrameDropsAndCountsWhenStoppedOrFull .................   Passed    0.26 sec
+51/61 Test #51: LayerLog.UT26_WriteOutsideFrameDropsAndCountsWhenStoppedOrFull .................   Passed    0.18 sec
       Start 52: LayerLog.UT26_LineArrivingDuringStopIsWrittenOrCounted
-52/61 Test #52: LayerLog.UT26_LineArrivingDuringStopIsWrittenOrCounted .........................   Passed   52.45 sec
+52/61 Test #52: LayerLog.UT26_LineArrivingDuringStopIsWrittenOrCounted .........................   Passed   47.50 sec
       Start 53: LayerLog.UT26_DropsAndCountsLinesWhenStopped
 53/61 Test #53: LayerLog.UT26_DropsAndCountsLinesWhenStopped ...................................   Passed    0.01 sec
       Start 54: LayerLog.UT26_DropsAndCountsLinesWhenQueueFull
-54/61 Test #54: LayerLog.UT26_DropsAndCountsLinesWhenQueueFull .................................   Passed    0.23 sec
+54/61 Test #54: LayerLog.UT26_DropsAndCountsLinesWhenQueueFull .................................   Passed    0.14 sec
       Start 55: LayerLog.UT26_StopIsSafeTwiceAndWhenNeverStarted
 55/61 Test #55: LayerLog.UT26_StopIsSafeTwiceAndWhenNeverStarted ...............................   Passed    0.01 sec
       Start 56: LayerLog.UT26_StartFailsAndStaysStoppedWhenFileCantBeOpened
 56/61 Test #56: LayerLog.UT26_StartFailsAndStaysStoppedWhenFileCantBeOpened ....................   Passed    0.01 sec
       Start 57: LayerLog.UT26_StartCreatesFolderAndTruncatesFile
-57/61 Test #57: LayerLog.UT26_StartCreatesFolderAndTruncatesFile ...............................   Passed    0.02 sec
+57/61 Test #57: LayerLog.UT26_StartCreatesFolderAndTruncatesFile ...............................   Passed    0.01 sec
       Start 58: LayerLog.UT26_RestartsAfterStop
-58/61 Test #58: LayerLog.UT26_RestartsAfterStop ................................................   Passed    0.02 sec
+58/61 Test #58: LayerLog.UT26_RestartsAfterStop ................................................   Passed    0.01 sec
       Start 59: LayerLog.UT26_LongLineIsCutNotSplit
 59/61 Test #59: LayerLog.UT26_LongLineIsCutNotSplit ............................................   Passed    0.01 sec
       Start 60: LayerLog.UT26_ZeroQueueLinesIsTreatedAsOne
 60/61 Test #60: LayerLog.UT26_ZeroQueueLinesIsTreatedAsOne .....................................   Passed    0.01 sec
       Start 61: LayerLog.UT26_WriteDoesntAllocate
-61/61 Test #61: LayerLog.UT26_WriteDoesntAllocate ..............................................   Passed    0.02 sec
+61/61 Test #61: LayerLog.UT26_WriteDoesntAllocate ..............................................   Passed    0.01 sec
 
 100% tests passed out of 61
 
-Total Test time (real) =  64.30 sec
+Total Test time (real) =  50.34 sec
 
 The following tests did not run:
 	  4 - LayerDispatch.UT24_MissingExtensionIsNotEnabledAndIsLogged (Skipped)
@@ -180,7 +181,7 @@ Test project D:/a/VarjoSimracingXR/VarjoSimracingXR/build/unit
       Start 17: LayerDispatch.UT27_NoExceptionLeavesTheLayer
 17/61 Test #17: LayerDispatch.UT27_NoExceptionLeavesTheLayer ...................................   Passed    0.01 sec
       Start 18: LayerDispatch.UT27_CaughtExceptionsAreCountedAndFirstPerEntryPointLoggedOnce
-18/61 Test #18: LayerDispatch.UT27_CaughtExceptionsAreCountedAndFirstPerEntryPointLoggedOnce ...   Passed    0.23 sec
+18/61 Test #18: LayerDispatch.UT27_CaughtExceptionsAreCountedAndFirstPerEntryPointLoggedOnce ...   Passed    0.15 sec
       Start 19: LayerDispatch.UT27_RefusesBadLayerCreateInfo
 19/61 Test #19: LayerDispatch.UT27_RefusesBadLayerCreateInfo ...................................   Passed    0.01 sec
       Start 20: LayerDispatch.UT27_SecondInstancePassesThroughUntouched
@@ -202,9 +203,9 @@ Test project D:/a/VarjoSimracingXR/VarjoSimracingXR/build/unit
       Start 28: FrameHook.UT15_RendererErrorFallsBackToPassThrough
 28/61 Test #28: FrameHook.UT15_RendererErrorFallsBackToPassThrough .............................***Skipped   0.01 sec
       Start 29: FrameHook.UT28_LogsOneSummaryPerClosedWindowAndKeepsSetupLines
-29/61 Test #29: FrameHook.UT28_LogsOneSummaryPerClosedWindowAndKeepsSetupLines .................   Passed    0.46 sec
+29/61 Test #29: FrameHook.UT28_LogsOneSummaryPerClosedWindowAndKeepsSetupLines .................   Passed    0.40 sec
       Start 30: FrameHook.UT28_LayerTimePerFrameIncludesTheWaitCall
-30/61 Test #30: FrameHook.UT28_LayerTimePerFrameIncludesTheWaitCall ............................   Passed    0.44 sec
+30/61 Test #30: FrameHook.UT28_LayerTimePerFrameIncludesTheWaitCall ............................   Passed    0.39 sec
       Start 31: FrameHook.UT28_WaitAndEndFrameOnTwoThreadsAddUp
 31/61 Test #31: FrameHook.UT28_WaitAndEndFrameOnTwoThreadsAddUp ................................   Passed    0.02 sec
       Start 32: FrameHook.UT28_HookedFramesDontAllocateAfterWarmUp
@@ -242,17 +243,17 @@ Test project D:/a/VarjoSimracingXR/VarjoSimracingXR/build/unit
       Start 48: LayerLog.UT26_WritesFormattedLinesInOrder
 48/61 Test #48: LayerLog.UT26_WritesFormattedLinesInOrder ......................................   Passed    0.01 sec
       Start 49: LayerLog.UT26_StopWritesEveryQueuedLine
-49/61 Test #49: LayerLog.UT26_StopWritesEveryQueuedLine ........................................   Passed    0.07 sec
+49/61 Test #49: LayerLog.UT26_StopWritesEveryQueuedLine ........................................   Passed    0.02 sec
       Start 50: LayerLog.UT26_WriteOutsideFrameNeverDropsWhileTheQueueHasRoom
-50/61 Test #50: LayerLog.UT26_WriteOutsideFrameNeverDropsWhileTheQueueHasRoom ..................   Passed    0.17 sec
+50/61 Test #50: LayerLog.UT26_WriteOutsideFrameNeverDropsWhileTheQueueHasRoom ..................   Passed    0.19 sec
       Start 51: LayerLog.UT26_WriteOutsideFrameDropsAndCountsWhenStoppedOrFull
-51/61 Test #51: LayerLog.UT26_WriteOutsideFrameDropsAndCountsWhenStoppedOrFull .................   Passed    0.05 sec
+51/61 Test #51: LayerLog.UT26_WriteOutsideFrameDropsAndCountsWhenStoppedOrFull .................   Passed    0.03 sec
       Start 52: LayerLog.UT26_LineArrivingDuringStopIsWrittenOrCounted
-52/61 Test #52: LayerLog.UT26_LineArrivingDuringStopIsWrittenOrCounted .........................   Passed   25.29 sec
+52/61 Test #52: LayerLog.UT26_LineArrivingDuringStopIsWrittenOrCounted .........................   Passed   27.46 sec
       Start 53: LayerLog.UT26_DropsAndCountsLinesWhenStopped
 53/61 Test #53: LayerLog.UT26_DropsAndCountsLinesWhenStopped ...................................   Passed    0.01 sec
       Start 54: LayerLog.UT26_DropsAndCountsLinesWhenQueueFull
-54/61 Test #54: LayerLog.UT26_DropsAndCountsLinesWhenQueueFull .................................   Passed    0.03 sec
+54/61 Test #54: LayerLog.UT26_DropsAndCountsLinesWhenQueueFull .................................   Passed    0.02 sec
       Start 55: LayerLog.UT26_StopIsSafeTwiceAndWhenNeverStarted
 55/61 Test #55: LayerLog.UT26_StopIsSafeTwiceAndWhenNeverStarted ...............................   Passed    0.01 sec
       Start 56: LayerLog.UT26_StartFailsAndStaysStoppedWhenFileCantBeOpened
@@ -262,7 +263,7 @@ Test project D:/a/VarjoSimracingXR/VarjoSimracingXR/build/unit
       Start 58: LayerLog.UT26_RestartsAfterStop
 58/61 Test #58: LayerLog.UT26_RestartsAfterStop ................................................   Passed    0.01 sec
       Start 59: LayerLog.UT26_LongLineIsCutNotSplit
-59/61 Test #59: LayerLog.UT26_LongLineIsCutNotSplit ............................................   Passed    0.02 sec
+59/61 Test #59: LayerLog.UT26_LongLineIsCutNotSplit ............................................   Passed    0.01 sec
       Start 60: LayerLog.UT26_ZeroQueueLinesIsTreatedAsOne
 60/61 Test #60: LayerLog.UT26_ZeroQueueLinesIsTreatedAsOne .....................................   Passed    0.01 sec
       Start 61: LayerLog.UT26_WriteDoesntAllocate
@@ -270,7 +271,7 @@ Test project D:/a/VarjoSimracingXR/VarjoSimracingXR/build/unit
 
 100% tests passed out of 61
 
-Total Test time (real) =  27.42 sec
+Total Test time (real) =  29.19 sec
 
 The following tests did not run:
 	  4 - LayerDispatch.UT24_MissingExtensionIsNotEnabledAndIsLogged (Skipped)
@@ -285,8 +286,8 @@ UT-27: Debug passed=18 failed=0 skipped=0; Release passed=18 failed=0 skipped=0
 UT-28: Debug passed=4 failed=0 skipped=0; Release passed=4 failed=0 skipped=0
 
 === SimRacingXR run health ===
-commit=a5b9dfc branch=varjo-xr4-integration-dev/windows-ci date=2026-12-19T08:44:46Z
-target=ci-windows-x64 varjo_base=n/a duration_s=n/a warmup_s=n/a
+commit=670af2c branch=varjo-xr4-integration-dev/windows-ci date=2026-12-19T09:05:39Z
+target=ci-windows-x64 image=win25-vs2026/20261213.340.1 vs=18.13.0 msvc=19.52.37032.0 cmake=4.5.0 varjo_base=n/a duration_s=n/a warmup_s=n/a
 layer_loaded=n/a state=n/a
 errors=n/a passthrough_fallbacks=n/a crash=n/a clean_shutdown=n/a
 hook_cpu_ms_p99=n/a budget=0.30 n/a
