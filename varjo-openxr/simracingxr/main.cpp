@@ -42,9 +42,32 @@ struct SwapChain {
 
 enum Key { NOOP, Quit, ViewOffset, Passthrough, CreateSpatialAnchor, DeleteSpatialAnchors };
 
+// The console input the keys come from. Standard input when it is a console; otherwise (a
+// launcher redirected stdin, or it is not a console) the console itself through CONIN$, opened
+// once, so Esc and m still work. Prints once which input is used.
+HANDLE keyInput()
+{
+    static HANDLE input = [] {
+        HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
+        DWORD mode = 0;
+        if (in != NULL && in != INVALID_HANDLE_VALUE && GetConsoleMode(in, &mode)) {
+            printf("Keys: read from standard input (a console)\n");
+            return in;
+        }
+        HANDLE con = CreateFileW(L"CONIN$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (con != INVALID_HANDLE_VALUE) {
+            printf("Keys: standard input is not a console, reading from CONIN$\n");
+            return con;
+        }
+        printf("Keys: standard input is not a console and CONIN$ could not be opened (error %lu); keys will not work\n", GetLastError());
+        return in;
+    }();
+    return input;
+}
+
 Key gotKey(char* rawChar = nullptr)
 {
-    HANDLE in = GetStdHandle(STD_INPUT_HANDLE);
+    HANDLE in = keyInput();
     INPUT_RECORD input;
     DWORD count = 0;
     while (GetNumberOfConsoleInputEvents(in, &count) && count > 0) {
@@ -128,9 +151,11 @@ bool getEnvironmentVariable(const char* name, std::string& value)
 // What the run log needs to tell whether the SimRacingXR layer is in this process's chain (IT-01).
 struct LayerReport {
     bool found = false;       // the loader reports it in xrEnumerateApiLayerProperties
-    bool enableSet = false;   // SRXR_LAYER_ENABLE_ENV is set
-    bool disableSet = false;  // SRXR_LAYER_DISABLE_ENV is set
-    bool active() const { return found && enableSet && !disableSet; }
+    bool enableSet = false;   // SRXR_LAYER_ENABLE_ENV is set (information only)
+    bool disableSet = false;  // SRXR_LAYER_DISABLE_ENV is set (information only)
+    // The loader already leaves an implicit layer out of xrEnumerateApiLayerProperties when its
+    // enable variable is unset or its disable variable is set, so a layer it reports is active.
+    bool active() const { return found; }
 };
 
 // Lists every API layer the loader reports, and the state of our layer's enable and

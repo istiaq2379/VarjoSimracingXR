@@ -8,6 +8,9 @@ scripts\                  fallback PowerShell scripts; keep them together (they 
 VERSION.txt               commit, branch, CI run and build date
 
 IT-01 in brief (close every game and Varjo Lab Tools first; one OpenXR app at a time):
+0. Install or update the Microsoft Visual C++ 2015-2022 x64 Redistributable (the latest, from Microsoft's site:
+   https://aka.ms/vs/17/release/vc_redist.x64.exe). The bench uses the DLL runtime (its vendored OpenXR loader
+   is /MD) and an older one can crash a newer build. The launcher and srxr_runlog use the static runtime.
 1. Unzip to C:\SimRacingXR\rig, then in PowerShell: Get-ChildItem C:\SimRacingXR\rig -Recurse | Unblock-File
 2. Start Varjo Base, connect the XR-4, write down the Varjo Base version.
 3. Start SimRacingXR_Launcher.exe, note the lights, click Register layer.
