@@ -172,10 +172,10 @@ Tick items as the work goes: `[ ]` not started, `[~]` in progress, `[x]` done an
 **Step 1: Testable baseline**
 
 - [ ] Record the baseline commit and the Varjo Base version used for testing
-- [ ] Windows 64-bit CMake build with CTest and GoogleTest, runnable in CI
-- [ ] Keep the current bench app working as BenchHost
+- [x] Windows 64-bit CMake build with CTest and GoogleTest, runnable in CI
+- [~] Keep the current bench app working as BenchHost (builds in CI; IT-01 on the rig still to run)
 - [x] Repository rules and reviewer checklist (.claude/CLAUDE.md and .claude/agents/)
-- [ ] Shared build workflow
+- [x] Shared build workflow (`.github/workflows/build.yml`)
 - [ ] WARP D3D11 device for render tests
 
 **Step 2: Bench and shared interfaces**
@@ -585,13 +585,13 @@ Until the Logger exists (step 9), the run log is the app's console output from t
 - Varjo XR-4 on the Legacy license; the Varjo Base version is recorded with every run, since features added after 4.10 aren’t covered.
 - Logitech G Pro wheel, Reaperware button box, Simagic P-HPR, SimHub, Crew Chief.
 - Games: iRacing, Le Mans Ultimate, Assetto Corsa EVO, Assetto Corsa through Content Manager and OpenComposite, RaceRoom.
+- CI: GitHub Actions on the `windows-latest` runner (Visual Studio, x64). Every push builds the bench and the layer and runs the unit tests in Debug and Release (`.github/workflows/build.yml`); integration and system tests run on gunner2379.
 
 ### Open questions
 
 - Do the proposed targets hold: 10 mm rim error, 2° angle, 5 mm shift, 100 MB CPU, 256 MB VRAM?
 - Which Varjo Base version gets pinned for testing?
 - Does hand tracking work outside OpenXR, for Plan B?
-- Where does CI run: GitHub Actions or a local runner on gunner2379?
 - Does iRacing submit a depth buffer, so Varjo’s depth test could stand in for hand capsules?
 - Does the passthrough mesh layer work when added by an API layer inside the game’s session?
 - Does GpuResourcePool, between the Varjo integration and memory management, need its own IF-xx and integration test? The interface table has none yet.

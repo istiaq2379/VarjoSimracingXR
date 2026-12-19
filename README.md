@@ -23,9 +23,27 @@ The wheel mask comes from a one-time calibration and the steering angle read fro
 
 ## Status
 
-Early development. The repo holds a calibration bench built on Varjo's OpenXR helloxr sample (in `varjo-openxr/`), with rig mask primitives, calibration editing and hand gestures. No automated tests have run yet.
+Early development. The repo holds a calibration bench built on Varjo's OpenXR helloxr sample (in `varjo-openxr/`), with rig mask primitives, calibration editing and hand gestures, and the skeleton of the OpenXR API layer (in `src/varjo/`), which passes every call through and logs frame timing. The layer's unit tests run on Windows in CI on every push; nothing has run on the rig yet.
 
 The work follows a V-model: every requirement has a test that proves it, and each phase closes only when its tests pass.
+
+## Build and test
+
+Windows 64-bit, Visual Studio 2022 or later with the C++ workload, and CMake 3.20 or later. From the repository root:
+
+```
+cmake -S varjo-openxr -B build/bench -A x64
+cmake --build build/bench --config Release
+
+cmake -S src/varjo -B build/varjo -A x64
+cmake --build build/varjo --config Release
+
+cmake -S tests/unit -B build/unit -A x64
+cmake --build build/unit --config Debug
+ctest --test-dir build/unit -C Debug --output-on-failure
+```
+
+The first builds the bench app, the second the layer DLL with its manifest beside it, and the third the unit tests (the first configure fetches GoogleTest). Every push runs the same steps on GitHub's Windows runner ([Build workflow](.github/workflows/build.yml)), checks the layer's export, manifest and static C++ runtime, and writes a run log with the run health summary. Each run keeps the Release bench app, the Release layer and the run log as downloadable artifacts.
 
 ## Where to look
 
