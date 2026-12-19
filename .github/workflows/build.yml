@@ -244,7 +244,9 @@ jobs:
           mkdir -p rig/bench rig/layer rig/scripts
           cp in/launcher/SimRacingXR_Launcher.exe in/launcher/srxr_runlog.exe rig/
           cp in/bench/SimRacingXR.exe rig/bench/
-          cp in/layer/SimRacingXR_Layer.dll in/layer/SimRacingXR_Layer.json in/layer/SimRacingXR_Layer.pdb rig/layer/
+          cp in/layer/SimRacingXR_Layer.dll in/layer/SimRacingXR_Layer.json rig/layer/
+          # A Release build writes no .pdb unless the layer is built with debug info; ship it when there is one.
+          if [ -f in/layer/SimRacingXR_Layer.pdb ]; then cp in/layer/SimRacingXR_Layer.pdb rig/layer/; fi
           cp installer/dev/*.ps1 rig/scripts/
           test -f rig/scripts/LayerRegistration.ps1
           python3 - <<'PY'
