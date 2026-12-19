@@ -110,6 +110,71 @@ bool hasArgument(int argc, char** argv, const char* parameter)
     return false;
 }
 
+// Whether name is set in this process's environment, where the OpenXR loader looks for
+// a layer's enable and disable variables. value gets its value when it is set.
+bool getEnvironmentVariable(const char* name, std::string& value)
+{
+    value.clear();
+    const DWORD size = GetEnvironmentVariableA(name, nullptr, 0);
+    if (size == 0) {
+        return false;
+    }
+    value.resize(size);
+    const DWORD length = GetEnvironmentVariableA(name, value.data(), size);
+    value.resize(length < size ? length : 0);
+    return true;
+}
+
+// What the run log needs to tell whether the SimRacingXR layer is in this process's chain (IT-01).
+struct LayerReport {
+    bool found = false;       // the loader reports it in xrEnumerateApiLayerProperties
+    bool enableSet = false;   // SRXR_LAYER_ENABLE_ENV is set
+    bool disableSet = false;  // SRXR_LAYER_DISABLE_ENV is set
+    bool active() const { return found && enableSet && !disableSet; }
+};
+
+// Lists every API layer the loader reports, and the state of our layer's enable and
+// disable variables. The loader leaves out an implicit layer whose enable variable is
+// unset or whose disable variable is set, so a layer missing here was skipped, not broken.
+LayerReport printApiLayers()
+{
+    LayerReport report;
+    uint32_t layerCount = 0;
+    XRCHECK(xrEnumerateApiLayerProperties(0, &layerCount, nullptr));
+    std::vector<XrApiLayerProperties> layers(layerCount, XrApiLayerProperties{XR_TYPE_API_LAYER_PROPERTIES});
+    XRCHECK(xrEnumerateApiLayerProperties(layerCount, &layerCount, layers.data()));
+    layers.resize(layerCount);
+
+    printf("API layers reported by the loader: %u\n", layerCount);
+    for (const XrApiLayerProperties& layer : layers) {
+        printf("    %s, spec %u.%u.%u, layer version %u: %s\n", layer.layerName, static_cast<unsigned>(XR_VERSION_MAJOR(layer.specVersion)),
+            static_cast<unsigned>(XR_VERSION_MINOR(layer.specVersion)), static_cast<unsigned>(XR_VERSION_PATCH(layer.specVersion)), layer.layerVersion,
+            layer.description);
+        if (strcmp(layer.layerName, SRXR_LAYER_NAME) == 0) {
+            report.found = true;
+        }
+    }
+
+    std::string value;
+    report.enableSet = getEnvironmentVariable(SRXR_LAYER_ENABLE_ENV, value);
+    printf("SimRacingXR layer %s: %s by the loader\n", SRXR_LAYER_NAME, report.found ? "found" : "not found");
+    printf("    %s: %s%s%s\n", SRXR_LAYER_ENABLE_ENV, report.enableSet ? "set (\"" : "not set", report.enableSet ? value.c_str() : "", report.enableSet ? "\")" : "");
+    report.disableSet = getEnvironmentVariable(SRXR_LAYER_DISABLE_ENV, value);
+    printf("    %s: %s%s%s\n", SRXR_LAYER_DISABLE_ENV, report.disableSet ? "set (\"" : "not set", report.disableSet ? value.c_str() : "", report.disableSet ? "\")" : "");
+    if (!report.found) {
+        printf("    Set XR_LOADER_DEBUG=all to see which manifests the loader read and why it skipped them\n");
+    }
+    return report;
+}
+
+// The absolute form of a path relative to the working directory, or path itself if that fails.
+std::string absolutePath(const char* path)
+{
+    char full[MAX_PATH]{};
+    const DWORD length = GetFullPathNameA(path, MAX_PATH, full, nullptr);
+    return (length > 0 && length < MAX_PATH) ? std::string(full) : std::string(path);
+}
+
 void printViewSizes(bool foveationSupported, const std::vector<XrViewConfigurationView>& configViews, const std::vector<XrViewConfigurationView>& foveatedViews)
 {
     auto outputViews = [](const std::vector<XrViewConfigurationView>& views) {
@@ -201,6 +266,12 @@ bool createSwapchainsForViews(XrSession session, const std::vector<XrViewConfigu
 
 int main(int argc, char** argv)
 {
+    // The launcher redirects the console to a file: write every line as it happens, so the
+    // log streams and keeps what came before a crash. (The MSVC runtime treats _IOLBF as full
+    // buffering, hence _IONBF; std::cout is synced with stdout and follows it.)
+    setvbuf(stdout, nullptr, _IONBF, 0);
+    setvbuf(stderr, nullptr, _IONBF, 0);
+
     const bool useDepthTest = hasArgument(argc, argv, "--use-depth-test");
     const bool useDepthTestRange = hasArgument(argc, argv, "--use-depth-test-range");
     const bool useEnvironmentDepthEstimation = hasArgument(argc, argv, "--use-environment-depth-estimation");
@@ -212,6 +283,11 @@ int main(int argc, char** argv)
     const bool noSrgb = hasArgument(argc, argv, "--no-srgb");
     const bool useSpatialEntityMarkers = hasArgument(argc, argv, "--spatial-entity-markers");
     const bool useOpenXR11 = hasArgument(argc, argv, "--openxr11");
+
+    // IT-01: which layers this run has, and which calibration file it reads and writes.
+    const LayerReport layerReport = printApiLayers();
+    const std::string rigCalibrationPath = absolutePath("rig_calibration.txt");
+    printf("Rig calibration file: %s\n", rigCalibrationPath.c_str());
 
 #pragma region Boilerplate
     uint32_t instanceExtensionCount;
@@ -362,6 +438,7 @@ int main(int argc, char** argv)
 
     XrInstance instance;
     XRCHECK(xrCreateInstance(&createInfo, &instance));
+    printf("SimRacingXR layer: %s\n", layerReport.active() ? "active" : "not in the chain");
 
     {
         const std::string title = "Varjo SimRacingXR running on " + GetRuntimePath(instance) + " runtime";
@@ -746,7 +823,7 @@ int main(int argc, char** argv)
     float viewOffset = 1.f;
     bool enablePassthrough = true;
 
-    RigCalibration rigCalibration("rig_calibration.txt");
+    RigCalibration rigCalibration(rigCalibrationPath);
     GestureRecognizer gestureRecognizer;
     rigCalibration.printHelp();
     renderer->setRigConfig(rigCalibration.config());

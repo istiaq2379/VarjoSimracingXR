@@ -1,7 +1,7 @@
 # Checks the API layer that the src/varjo build makes, for each configuration:
 #   - SimRacingXR_Layer.dll and SimRacingXR_Layer.json sit side by side
 #   - the manifest is valid JSON, points at the DLL beside it, and carries the layer
-#     name and the enable and disable variables that src/varjo/CMakeLists.txt sets
+#     name and the enable and disable variables that src/varjo/LayerIdentity.cmake sets
 #     (the single source of all three, IF-10); the enable variable is required, since
 #     build step 3 relies on it to keep a registered layer out of every other process
 #   - the DLL exports xrNegotiateLoaderApiLayerInterface and nothing else
@@ -11,11 +11,11 @@ param(
     [Parameter(Mandatory)] [string] $BuildDir,
     [string[]] $Configs = @('Release'),
     [string] $Report = 'layer-check.txt',
-    [string] $LayerCMake = 'src/varjo/CMakeLists.txt'
+    [string] $LayerCMake = 'src/varjo/LayerIdentity.cmake'
 )
 $ErrorActionPreference = 'Stop'
 
-# The names the manifest must carry, from set(SRXR_LAYER_...) in the layer's CMakeLists.txt.
+# The names the manifest must carry, from set(SRXR_LAYER_...) in src/varjo/LayerIdentity.cmake.
 $cmakeText = Get-Content -Raw $LayerCMake
 function CMakeSetting([string] $name) {
     if ($cmakeText -match ('set\(' + $name + '\s+"([^"]+)"\)')) { return $Matches[1] }

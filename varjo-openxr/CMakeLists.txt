@@ -47,5 +47,14 @@ add_library(GLM INTERFACE)
 target_include_directories(GLM INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/vendor/GLM/include)
 add_library(GLM::GLM ALIAS GLM)
 
+# The API layer's name and enable and disable variables, from the layer's own build
+# (src/varjo/LayerIdentity.cmake), so the bench can report whether the layer is in
+# its chain (IT-01) without repeating the names.
+include("${CMAKE_CURRENT_SOURCE_DIR}/../src/varjo/LayerIdentity.cmake")
+target_compile_definitions(${_target} PRIVATE
+    SRXR_LAYER_NAME="${SRXR_LAYER_NAME}"
+    SRXR_LAYER_ENABLE_ENV="${SRXR_LAYER_ENABLE_ENV}"
+    SRXR_LAYER_DISABLE_ENV="${SRXR_LAYER_DISABLE_ENV}")
+
 # d3d11, dxgi and d3dcompiler are linked with #pragma comment(lib, ...) in main.cpp.
 target_link_libraries(${_target} OpenXR OpenXRLoader GLM "pathcch.lib" "shlwapi.lib" windowscodecs)
