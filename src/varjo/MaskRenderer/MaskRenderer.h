@@ -1,0 +1,125 @@
+#pragma once
+
+// MaskRenderer: the interface FrameHook draws masks through (plan Module design,
+// MaskRenderer; SR-01, UT-14, UT-15). Route "alpha_in_game_frame": write alpha 0
+// inside the mask mesh into the game's own swapchain image, leaving its colour as it
+// is, optionally after writing alpha 1 everywhere else in the eye's rectangle.
+//
+// Plain C++ with no OpenXR, D3D or platform headers, so FrameHook stays portable and a
+// unit test can hand FrameHook a fake renderer (UT-15: inject a renderer error). The
+// D3D11 implementation is D3D11MaskRenderer.h (Windows); UT-14 drives it on WARP.
+//
+// Threading: not thread-safe. FrameHook calls one renderer from one thread at a time
+// (under its mask lock).
+//
+// Allocation: startSession and addSwapchain allocate (session start and swapchain
+// creation, the warm-up). draw, takeTiming and the error path never allocate: errors
+// go into a fixed-size MaskRendererError.
+
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
+#include <functional>
+#include <memory>
+
+namespace srxr
+{
+// A cause for the log, in a fixed buffer so the per-frame path never allocates.
+struct MaskRendererError {
+    char text[192] = {};
+
+    void set(const char* format, ...)
+#if defined(__GNUC__) || defined(__clang__)
+        __attribute__((format(printf, 2, 3)))
+#endif
+        ;
+};
+
+struct MaskSessionDesc {
+    void* nativeDevice = nullptr;  // D3D11: the game's ID3D11Device* (from XrGraphicsBindingD3D11KHR)
+    // The mask mesh in mesh space (metres), uploaded once. Three floats per vertex,
+    // three indices per triangle. The renderer keeps no pointer to these after startSession.
+    const float* positions = nullptr;
+    uint32_t vertexCount = 0;
+    const uint32_t* indices = nullptr;
+    uint32_t indexCount = 0;
+    bool forceAlphaOne = true;  // write alpha 1 in the eye rectangle before cutting the mask
+};
+
+// One swapchain the game created, as the game asked for it (XrSwapchainCreateInfo).
+struct MaskSwapchainDesc {
+    int64_t format = 0;  // the game's view format (D3D11: a DXGI_FORMAT value)
+    uint32_t width = 0;
+    uint32_t height = 0;
+    uint32_t arraySize = 0;
+    uint32_t sampleCount = 0;
+    uint32_t mipCount = 0;
+};
+
+// One eye to draw into a swapchain image.
+struct MaskEyeDraw {
+    int32_t x = 0;  // the eye's rectangle in the image (XrSwapchainSubImage::imageRect), pixels
+    int32_t y = 0;
+    int32_t width = 0;
+    int32_t height = 0;
+    uint32_t arraySlice = 0;  // XrSwapchainSubImage::imageArrayIndex
+    // Clip space from mesh space, row-major for column vectors: clip = M * (x, y, z, 1).
+    // D3D clip conventions (z in 0..1, +y up in clip space = the top of the image).
+    float clipFromMesh[16] = {};
+};
+
+// GPU time of the mask draws since the last takeTiming (both eyes of one frame are
+// one sample when they are drawn in one call).
+struct MaskTiming {
+    uint32_t gpuSamples = 0;
+    double gpuMeanMs = 0.0;
+    double gpuMaxMs = 0.0;
+};
+
+class MaskRenderer
+{
+public:
+    virtual ~MaskRenderer() = default;
+
+    // Session start: create every GPU resource the draws need (shaders, states, mesh
+    // buffers, timing queries). False, with the cause, when it can't; the renderer is
+    // then unusable and FrameHook passes every frame through.
+    virtual bool startSession(const MaskSessionDesc& desc, MaskRendererError& error) = 0;
+
+    // A swapchain the game created: prepare to draw into its images (D3D11: one render
+    // target view per image and array slice). textures are the native images in
+    // xrEnumerateSwapchainImages order (D3D11: ID3D11Texture2D*). False, with the cause,
+    // when this swapchain can't be masked (format without alpha, MSAA, no render target
+    // binding); it is then not registered.
+    virtual bool addSwapchain(uint64_t key, const MaskSwapchainDesc& desc, void* const* textures, uint32_t textureCount, MaskRendererError& error) = 0;
+
+    // The swapchain is about to be destroyed: drop what addSwapchain made. Unknown keys are ignored.
+    virtual void removeSwapchain(uint64_t key) = 0;
+
+    // Draws the mask for eyeCount eyes into image imageIndex of swapchain key, which the
+    // game still holds (acquired and waited, not yet released). Leaves the game's
+    // graphics state as it found it. False, with the cause, on any problem (unknown
+    // swapchain, index or slice out of range, rectangle outside the image).
+    virtual bool draw(uint64_t key, uint32_t imageIndex, const MaskEyeDraw* eyes, uint32_t eyeCount, MaskRendererError& error) = 0;
+
+    // GPU timing gathered since the last call, then reset. Never blocks on the GPU.
+    virtual void takeTiming(MaskTiming& timing) = 0;
+
+    // Session end: release every GPU resource and the device reference. Safe to call twice.
+    virtual void endSession() = 0;
+};
+
+// Makes the renderer for the platform's graphics API (D3D11 on Windows), or nullptr
+// where there is none. FrameHookSettings::makeMaskRenderer holds the one to use, so a
+// test can put a fake in its place.
+using MaskRendererFactory = std::function<std::unique_ptr<MaskRenderer>()>;
+
+inline void MaskRendererError::set(const char* format, ...)
+{
+    va_list args;
+    va_start(args, format);
+    std::vsnprintf(text, sizeof(text), format, args);
+    va_end(args);
+}
+}  // namespace srxr
