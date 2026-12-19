@@ -1,0 +1,93 @@
+# Front end (frontend-dev). Today: SimRacingXR_Launcher, the desktop window that
+# shows whether the Varjo XR-4 and SimRacingXR run, registers the layer, starts the
+# bench with or without it and writes the run log (milestone M1; IF-09, IF-10,
+# IT-01). The ConfigEditor and HeadsetMenu join it later on the same Dear ImGui setup.
+#
+# Standalone (Windows, x64 MSVC):
+#   cmake -S src/frontend -B build/frontend -A x64 -DSRXR_BUILD_COMMIT=<sha> -DSRXR_BUILD_BRANCH=<branch>
+#   cmake --build build/frontend --config Release --target SimRacingXR_Launcher
+# Dear ImGui is fetched at configure time; offline, pass
+#   -DFETCHCONTENT_SOURCE_DIR_IMGUI=<path to a Dear ImGui v1.91.8 checkout>.
+cmake_minimum_required(VERSION 3.20)
+project(SimRacingXRFrontend VERSION 0.1.0 LANGUAGES CXX)
+
+if(NOT CMAKE_CXX_STANDARD)
+    set(CMAKE_CXX_STANDARD 17)
+    set(CMAKE_CXX_STANDARD_REQUIRED ON)
+    set(CMAKE_CXX_EXTENSIONS OFF)
+endif()
+
+set(SRXR_BUILD_COMMIT "local" CACHE STRING "Commit shown by the launcher and written into its run logs")
+set(SRXR_BUILD_BRANCH "local" CACHE STRING "Branch shown by the launcher and written into its run logs")
+
+# The code the launcher uses, each in its own binary folder. Skipped when a parent
+# project (e.g. tests/unit) already added it.
+get_filename_component(SRXR_SRC_DIR "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+if(NOT TARGET srxr_openxr)
+    add_subdirectory("${SRXR_SRC_DIR}/openxr" "${CMAKE_CURRENT_BINARY_DIR}/openxr")
+endif()
+if(NOT TARGET srxr_diagnostics)
+    add_subdirectory("${SRXR_SRC_DIR}/diagnostics" "${CMAKE_CURRENT_BINARY_DIR}/diagnostics")
+endif()
+
+function(srxr_frontend_warnings target)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 /permissive- /utf-8)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+endfunction()
+
+# Portable: the launcher's decisions (paths, the bench's environment block, headlines,
+# run log checks). Builds anywhere, so unit tests link it on any platform.
+add_library(srxr_launcher_logic STATIC Launcher/LauncherLogic.cpp)
+target_include_directories(srxr_launcher_logic PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/Launcher")
+target_link_libraries(srxr_launcher_logic PUBLIC srxr_openxr srxr_diagnostics)
+target_compile_features(srxr_launcher_logic PUBLIC cxx_std_17)
+srxr_frontend_warnings(srxr_launcher_logic)
+
+if(NOT WIN32)
+    message(STATUS "SimRacingXR front end: SimRacingXR_Launcher is Windows only; only srxr_launcher_logic is built here.")
+    return()
+endif()
+
+# Dear ImGui v1.91.8 (MIT), Win32 and DirectX 11 backends. It has no CMake project,
+# so FetchContent only downloads it and the library is defined here.
+include(FetchContent)
+FetchContent_Declare(imgui
+    GIT_REPOSITORY https://github.com/ocornut/imgui.git
+    GIT_TAG        v1.91.8
+    GIT_SHALLOW    TRUE)
+FetchContent_MakeAvailable(imgui)
+
+add_library(srxr_imgui STATIC
+    "${imgui_SOURCE_DIR}/imgui.cpp"
+    "${imgui_SOURCE_DIR}/imgui_demo.cpp"
+    "${imgui_SOURCE_DIR}/imgui_draw.cpp"
+    "${imgui_SOURCE_DIR}/imgui_tables.cpp"
+    "${imgui_SOURCE_DIR}/imgui_widgets.cpp"
+    "${imgui_SOURCE_DIR}/misc/cpp/imgui_stdlib.cpp"
+    "${imgui_SOURCE_DIR}/backends/imgui_impl_win32.cpp"
+    "${imgui_SOURCE_DIR}/backends/imgui_impl_dx11.cpp")
+target_include_directories(srxr_imgui PUBLIC "${imgui_SOURCE_DIR}" "${imgui_SOURCE_DIR}/backends")
+target_compile_definitions(srxr_imgui PUBLIC UNICODE _UNICODE)
+target_link_libraries(srxr_imgui PUBLIC d3d11 dxgi d3dcompiler dwmapi imm32)
+# Third-party code: its own warnings are not ours to fix.
+if(MSVC)
+    target_compile_options(srxr_imgui PRIVATE /W0 /utf-8)
+endif()
+
+add_executable(SimRacingXR_Launcher WIN32
+    Launcher/main.cpp
+    Launcher/LauncherApp.cpp
+    Launcher/BenchProcess.cpp
+    Launcher/StatusWorker.cpp
+    Launcher/WinUtil.cpp)
+target_link_libraries(SimRacingXR_Launcher PRIVATE
+    srxr_launcher_logic srxr_openxr srxr_diagnostics srxr_diagnostics_win srxr_imgui shell32 user32 advapi32)
+target_compile_definitions(SimRacingXR_Launcher PRIVATE
+    UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN
+    SRXR_LAUNCHER_VERSION="${SimRacingXRFrontend_VERSION}"
+    SRXR_BUILD_COMMIT="${SRXR_BUILD_COMMIT}"
+    SRXR_BUILD_BRANCH="${SRXR_BUILD_BRANCH}")
+srxr_frontend_warnings(SimRacingXR_Launcher)
