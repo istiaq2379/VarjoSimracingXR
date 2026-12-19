@@ -152,7 +152,9 @@ Headline applicationHeadline(const diagnostics::SystemStatus& status);
 std::string lastLines(const std::string& text, std::size_t maxLines);
 
 // The last maxBytes of a file, starting after the first newline when the file is
-// longer (no cut line). nullopt when it can't be opened.
+// longer (no cut line). nullopt when it can't be opened. On Windows both readers open
+// the file with read, write and delete sharing, so a writer and a rename
+// (bench-console.log to bench-console.prev.log) are never blocked by them.
 std::optional<std::string> readFileTail(const std::filesystem::path& file, std::size_t maxBytes);
 
 // The whole file; nullopt when it can't be opened.

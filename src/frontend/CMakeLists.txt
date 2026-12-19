@@ -8,8 +8,19 @@
 #   cmake --build build/frontend --config Release --target SimRacingXR_Launcher
 # Dear ImGui is fetched at configure time; offline, pass
 #   -DFETCHCONTENT_SOURCE_DIR_IMGUI=<path to a Dear ImGui v1.91.8 checkout>.
-cmake_minimum_required(VERSION 3.20)
+cmake_minimum_required(VERSION 3.20)  # sets CMP0091 NEW, so CMAKE_MSVC_RUNTIME_LIBRARY applies
 project(SimRacingXRFrontend VERSION 0.1.0 LANGUAGES CXX)
+
+# Static C++ runtime (/MT, /MTd in Debug) for every target of a standalone build:
+# srxr_openxr, srxr_diagnostics, srxr_diagnostics_win, srxr_runlog, srxr_launcher_logic,
+# srxr_imgui and SimRacingXR_Launcher. A launcher built with VS 17.10 or later against
+# the DLL runtime crashes in std::mutex when the rig has an older msvcp140.dll. Set
+# before any add_subdirectory or FetchContent, since each target takes the value it
+# sees when it is created. Left alone when a parent project (tests/unit, whose
+# GoogleTest uses /MD) adds this folder, so its targets keep matching runtimes.
+if(MSVC AND CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
 
 if(NOT CMAKE_CXX_STANDARD)
     set(CMAKE_CXX_STANDARD 17)

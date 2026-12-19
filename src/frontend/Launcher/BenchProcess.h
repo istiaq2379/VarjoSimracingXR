@@ -7,7 +7,9 @@
 // inherited file handle (the only handle the bench inherits, apart from its console
 // input). The bench reads its keys (Esc quits, V, P, A, D) from a console, so the
 // launcher gives it one: a console window that shows where the output goes and
-// passes keys to the bench; it closes when the bench exits.
+// passes keys to the bench; it closes when the bench exits. When that console can't
+// be made, the bench starts with a console of its own and no redirection (its keys
+// still work; its output is not captured that time, and a warning says so).
 #pragma once
 
 #include "LauncherLogic.h"

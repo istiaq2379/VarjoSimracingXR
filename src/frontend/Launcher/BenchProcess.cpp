@@ -52,8 +52,7 @@ void appendLine(const std::filesystem::path& file, const std::string& line)
 HANDLE allocateKeyConsole(const std::filesystem::path& consoleLog, std::vector<std::string>& warnings)
 {
     if (!AllocConsole()) {
-        warnings.push_back("No console for the bench's keys: " + win::errorText(GetLastError()) +
-                           ". Windows gives the bench its own console instead; Esc may not reach it.");
+        warnings.push_back("Can't allocate a console for the bench's keys: " + win::errorText(GetLastError()));
         return nullptr;
     }
     SetConsoleTitleW(L"SimRacingXR bench - keys: Esc quits, V view offset, P passthrough, A anchor, D delete anchors");
@@ -131,7 +130,19 @@ bool BenchProcess::start(const BenchStartRequest& r, std::string& error, std::ve
     std::filesystem::create_directories(r.workDir, ec);
     std::filesystem::create_directories(r.consoleLog.parent_path(), ec);
     if (!r.consolePrevLog.empty()) {
-        MoveFileExW(r.consoleLog.c_str(), r.consolePrevLog.c_str(), MOVEFILE_REPLACE_EXISTING);  // no log yet is fine
+        // Keep the run before. No log yet is fine; anything else (the file held open
+        // without delete sharing, e.g. by an editor or a virus scanner) gets one retry.
+        bool moved = MoveFileExW(r.consoleLog.c_str(), r.consolePrevLog.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+        DWORD moveError = moved ? ERROR_SUCCESS : GetLastError();
+        if (!moved && moveError != ERROR_FILE_NOT_FOUND && moveError != ERROR_PATH_NOT_FOUND) {
+            Sleep(250);
+            moved = MoveFileExW(r.consoleLog.c_str(), r.consolePrevLog.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+            moveError = moved ? ERROR_SUCCESS : GetLastError();
+        }
+        if (!moved && moveError != ERROR_FILE_NOT_FOUND && moveError != ERROR_PATH_NOT_FOUND) {
+            warnings.push_back("Can't keep the previous bench console log as " + pathToUtf8(r.consolePrevLog) + ": " +
+                               win::errorText(moveError) + ". It is overwritten by this run.");
+        }
     }
 
     // The console log: truncated, inheritable, readable by the launcher while the bench writes.
@@ -159,47 +170,73 @@ bool BenchProcess::start(const BenchStartRequest& r, std::string& error, std::ve
         writeUtf8(log.h, "# warning: " + w + "\r\n");
     }
 
+    const std::size_t warningsBefore = warnings.size();
     ScopedHandle consoleIn(allocateKeyConsole(r.consoleLog, warnings));
     const bool haveConsole = consoleIn.h != nullptr;
-
-    // Inherit exactly these handles, nothing else the launcher has open.
-    HANDLE inheritList[2] = {log.h, consoleIn.h};
-    const DWORD inheritCount = haveConsole ? 2 : 1;
-    SIZE_T attributeBytes = 0;
-    InitializeProcThreadAttributeList(nullptr, 1, 0, &attributeBytes);
-    std::vector<unsigned char> attributeStorage(attributeBytes);
-    auto* attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attributeStorage.data());
-    if (!InitializeProcThreadAttributeList(attributes, 1, 0, &attributeBytes)) {
-        error = "Can't prepare the bench's handles: " + win::errorText(GetLastError());
-        if (haveConsole) {
-            consoleIn.reset();
-            FreeConsole();
-        }
-        return false;
+    if (!haveConsole) {
+        // The bench reads its keys only from the console on its stdin, so it must never
+        // start with redirected handles and no console input: Esc could not reach it and
+        // it could not quit cleanly. Start it with its own console and no redirection
+        // instead; its keys work, but its output stays in that window this time.
+        warnings.push_back("The bench gets its own console window for its keys, so its output is not captured in " +
+                           pathToUtf8(r.consoleLog) + " this time; the launcher shows only the header and the exit code.");
     }
-    UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inheritList, inheritCount * sizeof(HANDLE),
-                              nullptr, nullptr);
-
-    STARTUPINFOEXW si{};
-    si.StartupInfo.cb = sizeof(si);
-    si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
-    si.StartupInfo.hStdInput = consoleIn.h;  // null without a console: the bench just gets no keys
-    si.StartupInfo.hStdOutput = log.h;
-    si.StartupInfo.hStdError = log.h;
-    si.lpAttributeList = attributes;
+    for (std::size_t i = warningsBefore; i < warnings.size(); ++i) {
+        writeUtf8(log.h, "# warning: " + warnings[i] + "\r\n");
+    }
+    if (!haveConsole) {
+        writeUtf8(log.h, "# console output: not captured (shown in the bench's own console window)\r\n");
+    }
 
     std::wstring commandLine = win::widen(buildCommandLine(r.benchExe, r.arguments));
     PROCESS_INFORMATION pi{};
-    // Without CREATE_NEW_CONSOLE the bench shares the console just allocated; when there
-    // is none, Windows gives the console app a new one.
-    const BOOL created = CreateProcessW(r.benchExe.c_str(), commandLine.data(), nullptr, nullptr, TRUE,
-                                        EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT, environment.data(),
-                                        r.workDir.c_str(), &si.StartupInfo, &pi);
-    const DWORD createError = created ? 0 : GetLastError();
-    DeleteProcThreadAttributeList(attributes);
+    BOOL created = FALSE;
+    DWORD createError = 0;
     if (haveConsole) {
+        // Inherit exactly these two handles, nothing else the launcher has open.
+        HANDLE inheritList[2] = {log.h, consoleIn.h};
+        SIZE_T attributeBytes = 0;
+        InitializeProcThreadAttributeList(nullptr, 1, 0, &attributeBytes);
+        std::vector<unsigned char> attributeStorage(attributeBytes);
+        auto* attributes = reinterpret_cast<LPPROC_THREAD_ATTRIBUTE_LIST>(attributeStorage.data());
+        if (!InitializeProcThreadAttributeList(attributes, 1, 0, &attributeBytes)) {
+            error = "Can't prepare the bench's handles: " + win::errorText(GetLastError());
+            consoleIn.reset();
+            FreeConsole();
+            return false;
+        }
+        if (!UpdateProcThreadAttribute(attributes, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST, inheritList, sizeof(inheritList),
+                                       nullptr, nullptr)) {
+            error = "Can't prepare the bench's handles: " + win::errorText(GetLastError());
+            DeleteProcThreadAttributeList(attributes);
+            consoleIn.reset();
+            FreeConsole();
+            return false;
+        }
+
+        STARTUPINFOEXW si{};
+        si.StartupInfo.cb = sizeof(si);
+        si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+        si.StartupInfo.hStdInput = consoleIn.h;
+        si.StartupInfo.hStdOutput = log.h;
+        si.StartupInfo.hStdError = log.h;
+        si.lpAttributeList = attributes;
+        // No CREATE_NEW_CONSOLE: the bench shares the console just allocated.
+        created = CreateProcessW(r.benchExe.c_str(), commandLine.data(), nullptr, nullptr, TRUE,
+                                 EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT, environment.data(),
+                                 r.workDir.c_str(), &si.StartupInfo, &pi);
+        createError = created ? 0 : GetLastError();
+        DeleteProcThreadAttributeList(attributes);
         consoleIn.reset();
         FreeConsole();  // the bench keeps the console; the launcher never stays attached
+    } else {
+        // Its own console, standard handles from that console, nothing inherited.
+        STARTUPINFOW si{};
+        si.cb = sizeof(si);
+        created = CreateProcessW(r.benchExe.c_str(), commandLine.data(), nullptr, nullptr, FALSE,
+                                 CREATE_NEW_CONSOLE | CREATE_UNICODE_ENVIRONMENT, environment.data(), r.workDir.c_str(), &si,
+                                 &pi);
+        createError = created ? 0 : GetLastError();
     }
     if (!created) {
         writeUtf8(log.h, "# failed to start: " + win::errorText(createError) + "\r\n");

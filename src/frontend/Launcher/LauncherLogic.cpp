@@ -6,6 +6,16 @@
 #include <sstream>
 #include <system_error>
 
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
 namespace srxr::frontend {
 
 namespace {
@@ -348,8 +358,51 @@ std::string lastLines(const std::string& text, std::size_t maxLines)
     return out;
 }
 
-std::optional<std::string> readFileTail(const std::filesystem::path& file, std::size_t maxBytes)
+namespace {
+
+// Bytes [size - maxBytes, size) of a file (pass SIZE_MAX for the whole file), read
+// without blocking anyone else. On Windows the file is opened with read, write and
+// delete sharing, so the bench keeps writing and the launcher can rotate
+// bench-console.log while the status thread reads it (std::ifstream shares only read
+// and write there, which makes MoveFileExW fail). nullopt when it can't be opened.
+// cut is set when bytes before the returned range were skipped.
+std::optional<std::string> readSharedFile(const std::filesystem::path& file, std::size_t maxBytes, bool& cut)
 {
+    cut = false;
+#if defined(_WIN32)
+    HANDLE h = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                           OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (h == INVALID_HANDLE_VALUE) {
+        return std::nullopt;
+    }
+    LARGE_INTEGER size{};
+    if (!GetFileSizeEx(h, &size) || size.QuadPart < 0) {
+        CloseHandle(h);
+        return std::nullopt;
+    }
+    const std::uint64_t total = static_cast<std::uint64_t>(size.QuadPart);
+    cut = total > maxBytes;
+    const std::uint64_t start = cut ? total - maxBytes : 0;
+    LARGE_INTEGER offset{};
+    offset.QuadPart = static_cast<LONGLONG>(start);
+    if (!SetFilePointerEx(h, offset, nullptr, FILE_BEGIN)) {
+        CloseHandle(h);
+        return std::nullopt;
+    }
+    std::string text(static_cast<std::size_t>(total - start), '\0');
+    std::size_t got = 0;
+    while (got < text.size()) {
+        const DWORD want = static_cast<DWORD>(std::min<std::size_t>(text.size() - got, 1u << 20));
+        DWORD chunk = 0;
+        if (!ReadFile(h, text.data() + got, want, &chunk, nullptr) || chunk == 0) {
+            break;  // shrunk meanwhile (truncated by a new start): keep what was read
+        }
+        got += chunk;
+    }
+    CloseHandle(h);
+    text.resize(got);
+    return text;
+#else
     std::ifstream in(file, std::ios::in | std::ios::binary);
     if (!in.is_open()) {
         return std::nullopt;
@@ -359,28 +412,33 @@ std::optional<std::string> readFileTail(const std::filesystem::path& file, std::
     if (size < 0) {
         return std::nullopt;
     }
-    const bool cut = static_cast<std::uint64_t>(size) > maxBytes;
+    cut = static_cast<std::uint64_t>(size) > maxBytes;
     const std::streamoff start = cut ? size - static_cast<std::streamoff>(maxBytes) : 0;
     in.seekg(start, std::ios::beg);
     std::string text(static_cast<std::size_t>(size - start), '\0');
     in.read(text.data(), static_cast<std::streamsize>(text.size()));
     text.resize(static_cast<std::size_t>(in.gcount()));
-    if (cut) {
-        const std::size_t nl = text.find('\n');
-        text.erase(0, nl == std::string::npos ? text.size() : nl + 1);
+    return text;
+#endif
+}
+
+}  // namespace
+
+std::optional<std::string> readFileTail(const std::filesystem::path& file, std::size_t maxBytes)
+{
+    bool cut = false;
+    std::optional<std::string> text = readSharedFile(file, maxBytes, cut);
+    if (text && cut) {
+        const std::size_t nl = text->find('\n');
+        text->erase(0, nl == std::string::npos ? text->size() : nl + 1);
     }
     return text;
 }
 
 std::optional<std::string> readWholeFile(const std::filesystem::path& file)
 {
-    std::ifstream in(file, std::ios::in | std::ios::binary);
-    if (!in.is_open()) {
-        return std::nullopt;
-    }
-    std::ostringstream text;
-    text << in.rdbuf();
-    return text.str();
+    bool cut = false;
+    return readSharedFile(file, SIZE_MAX, cut);
 }
 
 // ---- Run log --------------------------------------------------------------------

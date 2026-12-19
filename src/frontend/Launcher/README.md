@@ -20,7 +20,7 @@ Per-user data goes under `%LOCALAPPDATA%\SimRacingXR` (the temp folder when LOCA
 | File | What |
 | --- | --- |
 | `bench\` | The bench's working directory (it writes `rig_calibration.txt` there) |
-| `logs\bench-console.log` | The bench's stdout and stderr, truncated at each start; the run before is kept as `bench-console.prev.log` |
+| `logs\bench-console.log` | The bench's stdout and stderr, truncated at each start; the run before is kept as `bench-console.prev.log` (if that move fails twice, 250 ms apart, a warning says the previous log is overwritten) |
 | `logs\SimRacingXR_Layer.log` | The layer's own log (written by the layer, read here) |
 | `logs\run-YYYYMMDD-HHMMSS.log` | Run logs written by the launcher (UTC time stamp) |
 
@@ -58,7 +58,7 @@ Errors show in red under the buttons.
 | Quit bench (send Esc) | Sends Esc to the bench's console, as if pressed there: the bench quits cleanly and the layer logs "OpenXR instance destroyed (ok)". |
 | **Force stop (no clean shutdown)** | `TerminateProcess` on the bench this launcher started, never any other process. The layer can't write its shutdown line, so the run log's clean shutdown fails. |
 
-**Quit the bench with Esc in its console window for a clean run.** The bench reads its keys (Esc quits; V, P, A, D) from a console, so the launcher gives it a console window that passes keys to it and says where its output goes. Closing that window ends the bench without a clean shutdown; the launcher itself is not attached to it.
+**Quit the bench with Esc in its console window for a clean run.** The bench reads its keys (Esc quits; V, P, A, D) from a console, so the launcher gives it a console window that passes keys to it and says where its output goes. Closing that window ends the bench without a clean shutdown; the launcher itself is not attached to it. If Windows can't give the launcher that console, the bench is started with a console window of its own and no redirection, so its keys still work; its output then stays in that window, and the launcher warns that `bench-console.log` holds only the header and the exit code that time. (It is never started with redirected output and no console input: it could not get Esc and could not quit cleanly.)
 
 The bench runs in `%LOCALAPPDATA%\SimRacingXR\bench`. Its stdout and stderr go to `bench-console.log` through one inherited file handle; the bench inherits nothing else from the launcher except its console input. The log starts with the same `# ...` header as `installer/dev/Start-BenchWithLayer.ps1` and ends with `# exit code N` when the bench exits.
 
@@ -99,3 +99,5 @@ cmake --build build/frontend --config Release --target SimRacingXR_Launcher srxr
 ```
 
 The exe is `build/frontend/Release/SimRacingXR_Launcher.exe`; `srxr_runlog.exe` is in `build/frontend/diagnostics/Release/`. On other platforms the project builds only `srxr_launcher_logic`.
+
+Built this way (src/frontend as the top-level project), every target uses the static C++ runtime (`/MT`, `/MTd` in Debug), so both exes run on a rig whatever `msvcp140.dll` it has: a VS 17.10 or later build against the DLL runtime crashes in `std::mutex` with an older one. When tests/unit adds this folder, the runtime is left to it (`/MD`, matching GoogleTest).
