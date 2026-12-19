@@ -1,0 +1,303 @@
+SimRacingXR CI run log: https://github.com/istiaq2379/VarjoSimracingXR/actions/runs/50466537084
+commit=a5b9dfc branch=varjo-xr4-integration-dev/windows-ci
+
+--- API layer check (Windows x64, MSVC) ---
+layer Release: SimRacingXR_Layer.dll (293376 bytes), manifest XR_APILAYER_SIMRACINGXR_framehook -> .\SimRacingXR_Layer.dll, enable_environment=ENABLE_XR_APILAYER_SIMRACINGXR_FRAMEHOOK, disable_environment=DISABLE_XR_APILAYER_SIMRACINGXR_FRAMEHOOK
+layer Release: exports xrNegotiateLoaderApiLayerInterface
+layer Release: loads KERNEL32.dll
+layer Debug: SimRacingXR_Layer.dll (2934784 bytes), manifest XR_APILAYER_SIMRACINGXR_framehook -> .\SimRacingXR_Layer.dll, enable_environment=ENABLE_XR_APILAYER_SIMRACINGXR_FRAMEHOOK, disable_environment=DISABLE_XR_APILAYER_SIMRACINGXR_FRAMEHOOK
+layer Debug: exports xrNegotiateLoaderApiLayerInterface
+layer Debug: loads KERNEL32.dll
+layer_check=PASS
+
+--- Unit tests, Debug (ctest) ---
+Test project D:/a/VarjoSimracingXR/VarjoSimracingXR/build/unit
+      Start  1: LayerDispatch.UT24_NegotiationWithMockLoaderSucceeds
+ 1/61 Test  #1: LayerDispatch.UT24_NegotiationWithMockLoaderSucceeds ...........................   Passed    0.02 sec
+      Start  2: LayerDispatch.UT24_CreateInstancePassesNextLinkOnAndCreateInfoUnchanged
+ 2/61 Test  #2: LayerDispatch.UT24_CreateInstancePassesNextLinkOnAndCreateInfoUnchanged ........   Passed    0.06 sec
+      Start  3: LayerDispatch.UT24_UnhookedCallReachesNextLayerUnchanged
+ 3/61 Test  #3: LayerDispatch.UT24_UnhookedCallReachesNextLayerUnchanged .......................   Passed    0.02 sec
+      Start  4: LayerDispatch.UT24_MissingExtensionIsNotEnabledAndIsLogged
+ 4/61 Test  #4: LayerDispatch.UT24_MissingExtensionIsNotEnabledAndIsLogged .....................***Skipped   0.02 sec
+      Start  5: LayerDispatch.UT24_AfterSetupFailureEveryCallPassesStraightThrough
+ 5/61 Test  #5: LayerDispatch.UT24_AfterSetupFailureEveryCallPassesStraightThrough .............   Passed    0.02 sec
+      Start  6: LayerDispatch.UT24_StepsAsideWhenNextLayerLacksDestroyInstance
+ 6/61 Test  #6: LayerDispatch.UT24_StepsAsideWhenNextLayerLacksDestroyInstance .................   Passed    0.02 sec
+      Start  7: LayerDispatch.UT24_StepsAsideWhenSetupThrows
+ 7/61 Test  #7: LayerDispatch.UT24_StepsAsideWhenSetupThrows ...................................   Passed    0.17 sec
+      Start  8: LayerDispatch.UT27_RefusesWrongLayerName
+ 8/61 Test  #8: LayerDispatch.UT27_RefusesWrongLayerName .......................................   Passed    0.01 sec
+      Start  9: LayerDispatch.UT27_RefusesWrongLoaderInfoStruct
+ 9/61 Test  #9: LayerDispatch.UT27_RefusesWrongLoaderInfoStruct ................................   Passed    0.01 sec
+      Start 10: LayerDispatch.UT27_RefusesWrongRequestStruct
+10/61 Test #10: LayerDispatch.UT27_RefusesWrongRequestStruct ...................................   Passed    0.01 sec
+      Start 11: LayerDispatch.UT27_RefusesInterfaceRangeWithoutVersion1
+11/61 Test #11: LayerDispatch.UT27_RefusesInterfaceRangeWithoutVersion1 ........................   Passed    0.01 sec
+      Start 12: LayerDispatch.UT27_ClampsLayerApiVersionToLoaderOnFullVersion
+12/61 Test #12: LayerDispatch.UT27_ClampsLayerApiVersionToLoaderOnFullVersion ..................   Passed    0.01 sec
+      Start 13: LayerDispatch.UT27_AcceptsNewerLargerCreateInfoAndChainsIt
+13/61 Test #13: LayerDispatch.UT27_AcceptsNewerLargerCreateInfoAndChainsIt .....................   Passed    0.01 sec
+      Start 14: LayerDispatch.UT27_NextLayerGetsWholeLargerCreateInfo
+14/61 Test #14: LayerDispatch.UT27_NextLayerGetsWholeLargerCreateInfo ..........................   Passed    0.02 sec
+      Start 15: LayerDispatch.UT27_NextLayerGetsWholeCreateInfoBeyondTheStackCopy
+15/61 Test #15: LayerDispatch.UT27_NextLayerGetsWholeCreateInfoBeyondTheStackCopy ..............   Passed    0.02 sec
+      Start 16: LayerDispatch.UT27_LookupBeforeAnyInstanceIsHandleInvalid
+16/61 Test #16: LayerDispatch.UT27_LookupBeforeAnyInstanceIsHandleInvalid ......................   Passed    0.02 sec
+      Start 17: LayerDispatch.UT27_NoExceptionLeavesTheLayer
+17/61 Test #17: LayerDispatch.UT27_NoExceptionLeavesTheLayer ...................................   Passed    0.02 sec
+      Start 18: LayerDispatch.UT27_CaughtExceptionsAreCountedAndFirstPerEntryPointLoggedOnce
+18/61 Test #18: LayerDispatch.UT27_CaughtExceptionsAreCountedAndFirstPerEntryPointLoggedOnce ...   Passed    0.22 sec
+      Start 19: LayerDispatch.UT27_RefusesBadLayerCreateInfo
+19/61 Test #19: LayerDispatch.UT27_RefusesBadLayerCreateInfo ...................................   Passed    0.02 sec
+      Start 20: LayerDispatch.UT27_SecondInstancePassesThroughUntouched
+20/61 Test #20: LayerDispatch.UT27_SecondInstancePassesThroughUntouched ........................   Passed    0.02 sec
+      Start 21: LayerDispatch.UT27_SetupFailureOnSecondInstanceLeavesFirstHooked
+21/61 Test #21: LayerDispatch.UT27_SetupFailureOnSecondInstanceLeavesFirstHooked ...............   Passed    0.02 sec
+      Start 22: LayerDispatch.UT27_EachInstanceKeepsItsOwnNextChain
+22/61 Test #22: LayerDispatch.UT27_EachInstanceKeepsItsOwnNextChain ............................   Passed    0.02 sec
+      Start 23: LayerDispatch.UT27_ReusedHandleGetsTheNewInstancesChain
+23/61 Test #23: LayerDispatch.UT27_ReusedHandleGetsTheNewInstancesChain ........................   Passed    0.02 sec
+      Start 24: LayerDispatch.UT27_DestroyPassesThroughThenNextInstanceIsHookedAgain
+24/61 Test #24: LayerDispatch.UT27_DestroyPassesThroughThenNextInstanceIsHookedAgain ...........   Passed    0.02 sec
+      Start 25: LayerDispatch.UT27_FailedCreatePassesErrorAndTracksNothing
+25/61 Test #25: LayerDispatch.UT27_FailedCreatePassesErrorAndTracksNothing .....................   Passed    0.02 sec
+      Start 26: FrameHook.UT15_HookedFramePassesThroughUnchanged
+26/61 Test #26: FrameHook.UT15_HookedFramePassesThroughUnchanged ...............................   Passed    0.02 sec
+      Start 27: FrameHook.UT15_SteppedAsideFrameGoesStraightToRuntime
+27/61 Test #27: FrameHook.UT15_SteppedAsideFrameGoesStraightToRuntime ..........................   Passed    0.02 sec
+      Start 28: FrameHook.UT15_RendererErrorFallsBackToPassThrough
+28/61 Test #28: FrameHook.UT15_RendererErrorFallsBackToPassThrough .............................***Skipped   0.02 sec
+      Start 29: FrameHook.UT28_LogsOneSummaryPerClosedWindowAndKeepsSetupLines
+29/61 Test #29: FrameHook.UT28_LogsOneSummaryPerClosedWindowAndKeepsSetupLines .................   Passed    0.50 sec
+      Start 30: FrameHook.UT28_LayerTimePerFrameIncludesTheWaitCall
+30/61 Test #30: FrameHook.UT28_LayerTimePerFrameIncludesTheWaitCall ............................   Passed    0.44 sec
+      Start 31: FrameHook.UT28_WaitAndEndFrameOnTwoThreadsAddUp
+31/61 Test #31: FrameHook.UT28_WaitAndEndFrameOnTwoThreadsAddUp ................................   Passed    0.03 sec
+      Start 32: FrameHook.UT28_HookedFramesDontAllocateAfterWarmUp
+32/61 Test #32: FrameHook.UT28_HookedFramesDontAllocateAfterWarmUp .............................   Passed    0.02 sec
+      Start 33: FrameTimer.UT25_WindowClosesWhenDisplaySpanReachesWindow
+33/61 Test #33: FrameTimer.UT25_WindowClosesWhenDisplaySpanReachesWindow .......................   Passed    0.01 sec
+      Start 34: FrameTimer.UT25_WindowClosesWhenFullWithoutDroppingSamples
+34/61 Test #34: FrameTimer.UT25_WindowClosesWhenFullWithoutDroppingSamples .....................   Passed    0.01 sec
+      Start 35: FrameTimer.UT25_SamplesBeyondABufferAreDroppedAndCounted
+35/61 Test #35: FrameTimer.UT25_SamplesBeyondABufferAreDroppedAndCounted .......................   Passed    0.01 sec
+      Start 36: FrameTimer.UT25_StatsAreMeanNearestRankP99AndMax
+36/61 Test #36: FrameTimer.UT25_StatsAreMeanNearestRankP99AndMax ...............................   Passed    0.01 sec
+      Start 37: FrameTimer.UT25_PerFrameOwnTimeIsEndPlusItsWaitWithNearestRankP99
+37/61 Test #37: FrameTimer.UT25_PerFrameOwnTimeIsEndPlusItsWaitWithNearestRankP99 ..............   Passed    0.01 sec
+      Start 38: FrameTimer.UT25_ClosingFramesOwnTimeCountsInTheNextWindow
+38/61 Test #38: FrameTimer.UT25_ClosingFramesOwnTimeCountsInTheNextWindow ......................   Passed    0.01 sec
+      Start 39: FrameTimer.UT25_UnpairedWaitIsReplacedByTheNextWait
+39/61 Test #39: FrameTimer.UT25_UnpairedWaitIsReplacedByTheNextWait ............................   Passed    0.01 sec
+      Start 40: FrameTimer.UT25_EndWithoutWaitCountsOnlyItsOwnTime
+40/61 Test #40: FrameTimer.UT25_EndWithoutWaitCountsOnlyItsOwnTime .............................   Passed    0.01 sec
+      Start 41: FrameTimer.UT25_FullPerFrameBufferClosesTheWindow
+41/61 Test #41: FrameTimer.UT25_FullPerFrameBufferClosesTheWindow ..............................   Passed    0.01 sec
+      Start 42: FrameTimer.UT25_StatsWithNoSamplesAreZero
+42/61 Test #42: FrameTimer.UT25_StatsWithNoSamplesAreZero ......................................   Passed    0.01 sec
+      Start 43: FrameTimer.UT25_NegativeDurationsCountAsZero
+43/61 Test #43: FrameTimer.UT25_NegativeDurationsCountAsZero ...................................   Passed    0.01 sec
+      Start 44: FrameTimer.UT25_CountsMissedFramesBetweenDisplayTimes
+44/61 Test #44: FrameTimer.UT25_CountsMissedFramesBetweenDisplayTimes ..........................   Passed    0.01 sec
+      Start 45: FrameTimer.UT25_MissedFramesCarryAcrossWindows
+45/61 Test #45: FrameTimer.UT25_MissedFramesCarryAcrossWindows .................................   Passed    0.01 sec
+      Start 46: FrameTimer.UT25_ResetClearsWindowAndMissedHistory
+46/61 Test #46: FrameTimer.UT25_ResetClearsWindowAndMissedHistory ..............................   Passed    0.01 sec
+      Start 47: FrameTimer.UT25_AddCallsDontAllocate
+47/61 Test #47: FrameTimer.UT25_AddCallsDontAllocate ...........................................   Passed    0.01 sec
+      Start 48: LayerLog.UT26_WritesFormattedLinesInOrder
+48/61 Test #48: LayerLog.UT26_WritesFormattedLinesInOrder ......................................   Passed    0.02 sec
+      Start 49: LayerLog.UT26_StopWritesEveryQueuedLine
+49/61 Test #49: LayerLog.UT26_StopWritesEveryQueuedLine ........................................   Passed    0.22 sec
+      Start 50: LayerLog.UT26_WriteOutsideFrameNeverDropsWhileTheQueueHasRoom
+50/61 Test #50: LayerLog.UT26_WriteOutsideFrameNeverDropsWhileTheQueueHasRoom ..................   Passed    7.03 sec
+      Start 51: LayerLog.UT26_WriteOutsideFrameDropsAndCountsWhenStoppedOrFull
+51/61 Test #51: LayerLog.UT26_WriteOutsideFrameDropsAndCountsWhenStoppedOrFull .................   Passed    0.26 sec
+      Start 52: LayerLog.UT26_LineArrivingDuringStopIsWrittenOrCounted
+52/61 Test #52: LayerLog.UT26_LineArrivingDuringStopIsWrittenOrCounted .........................   Passed   52.45 sec
+      Start 53: LayerLog.UT26_DropsAndCountsLinesWhenStopped
+53/61 Test #53: LayerLog.UT26_DropsAndCountsLinesWhenStopped ...................................   Passed    0.01 sec
+      Start 54: LayerLog.UT26_DropsAndCountsLinesWhenQueueFull
+54/61 Test #54: LayerLog.UT26_DropsAndCountsLinesWhenQueueFull .................................   Passed    0.23 sec
+      Start 55: LayerLog.UT26_StopIsSafeTwiceAndWhenNeverStarted
+55/61 Test #55: LayerLog.UT26_StopIsSafeTwiceAndWhenNeverStarted ...............................   Passed    0.01 sec
+      Start 56: LayerLog.UT26_StartFailsAndStaysStoppedWhenFileCantBeOpened
+56/61 Test #56: LayerLog.UT26_StartFailsAndStaysStoppedWhenFileCantBeOpened ....................   Passed    0.01 sec
+      Start 57: LayerLog.UT26_StartCreatesFolderAndTruncatesFile
+57/61 Test #57: LayerLog.UT26_StartCreatesFolderAndTruncatesFile ...............................   Passed    0.02 sec
+      Start 58: LayerLog.UT26_RestartsAfterStop
+58/61 Test #58: LayerLog.UT26_RestartsAfterStop ................................................   Passed    0.02 sec
+      Start 59: LayerLog.UT26_LongLineIsCutNotSplit
+59/61 Test #59: LayerLog.UT26_LongLineIsCutNotSplit ............................................   Passed    0.01 sec
+      Start 60: LayerLog.UT26_ZeroQueueLinesIsTreatedAsOne
+60/61 Test #60: LayerLog.UT26_ZeroQueueLinesIsTreatedAsOne .....................................   Passed    0.01 sec
+      Start 61: LayerLog.UT26_WriteDoesntAllocate
+61/61 Test #61: LayerLog.UT26_WriteDoesntAllocate ..............................................   Passed    0.02 sec
+
+100% tests passed out of 61
+
+Total Test time (real) =  64.30 sec
+
+The following tests did not run:
+	  4 - LayerDispatch.UT24_MissingExtensionIsNotEnabledAndIsLogged (Skipped)
+	 28 - FrameHook.UT15_RendererErrorFallsBackToPassThrough (Skipped)
+
+--- Unit tests, Release (ctest) ---
+Test project D:/a/VarjoSimracingXR/VarjoSimracingXR/build/unit
+      Start  1: LayerDispatch.UT24_NegotiationWithMockLoaderSucceeds
+ 1/61 Test  #1: LayerDispatch.UT24_NegotiationWithMockLoaderSucceeds ...........................   Passed    0.01 sec
+      Start  2: LayerDispatch.UT24_CreateInstancePassesNextLinkOnAndCreateInfoUnchanged
+ 2/61 Test  #2: LayerDispatch.UT24_CreateInstancePassesNextLinkOnAndCreateInfoUnchanged ........   Passed    0.01 sec
+      Start  3: LayerDispatch.UT24_UnhookedCallReachesNextLayerUnchanged
+ 3/61 Test  #3: LayerDispatch.UT24_UnhookedCallReachesNextLayerUnchanged .......................   Passed    0.01 sec
+      Start  4: LayerDispatch.UT24_MissingExtensionIsNotEnabledAndIsLogged
+ 4/61 Test  #4: LayerDispatch.UT24_MissingExtensionIsNotEnabledAndIsLogged .....................***Skipped   0.01 sec
+      Start  5: LayerDispatch.UT24_AfterSetupFailureEveryCallPassesStraightThrough
+ 5/61 Test  #5: LayerDispatch.UT24_AfterSetupFailureEveryCallPassesStraightThrough .............   Passed    0.01 sec
+      Start  6: LayerDispatch.UT24_StepsAsideWhenNextLayerLacksDestroyInstance
+ 6/61 Test  #6: LayerDispatch.UT24_StepsAsideWhenNextLayerLacksDestroyInstance .................   Passed    0.01 sec
+      Start  7: LayerDispatch.UT24_StepsAsideWhenSetupThrows
+ 7/61 Test  #7: LayerDispatch.UT24_StepsAsideWhenSetupThrows ...................................   Passed    0.01 sec
+      Start  8: LayerDispatch.UT27_RefusesWrongLayerName
+ 8/61 Test  #8: LayerDispatch.UT27_RefusesWrongLayerName .......................................   Passed    0.01 sec
+      Start  9: LayerDispatch.UT27_RefusesWrongLoaderInfoStruct
+ 9/61 Test  #9: LayerDispatch.UT27_RefusesWrongLoaderInfoStruct ................................   Passed    0.01 sec
+      Start 10: LayerDispatch.UT27_RefusesWrongRequestStruct
+10/61 Test #10: LayerDispatch.UT27_RefusesWrongRequestStruct ...................................   Passed    0.01 sec
+      Start 11: LayerDispatch.UT27_RefusesInterfaceRangeWithoutVersion1
+11/61 Test #11: LayerDispatch.UT27_RefusesInterfaceRangeWithoutVersion1 ........................   Passed    0.01 sec
+      Start 12: LayerDispatch.UT27_ClampsLayerApiVersionToLoaderOnFullVersion
+12/61 Test #12: LayerDispatch.UT27_ClampsLayerApiVersionToLoaderOnFullVersion ..................   Passed    0.01 sec
+      Start 13: LayerDispatch.UT27_AcceptsNewerLargerCreateInfoAndChainsIt
+13/61 Test #13: LayerDispatch.UT27_AcceptsNewerLargerCreateInfoAndChainsIt .....................   Passed    0.01 sec
+      Start 14: LayerDispatch.UT27_NextLayerGetsWholeLargerCreateInfo
+14/61 Test #14: LayerDispatch.UT27_NextLayerGetsWholeLargerCreateInfo ..........................   Passed    0.01 sec
+      Start 15: LayerDispatch.UT27_NextLayerGetsWholeCreateInfoBeyondTheStackCopy
+15/61 Test #15: LayerDispatch.UT27_NextLayerGetsWholeCreateInfoBeyondTheStackCopy ..............   Passed    0.01 sec
+      Start 16: LayerDispatch.UT27_LookupBeforeAnyInstanceIsHandleInvalid
+16/61 Test #16: LayerDispatch.UT27_LookupBeforeAnyInstanceIsHandleInvalid ......................   Passed    0.01 sec
+      Start 17: LayerDispatch.UT27_NoExceptionLeavesTheLayer
+17/61 Test #17: LayerDispatch.UT27_NoExceptionLeavesTheLayer ...................................   Passed    0.01 sec
+      Start 18: LayerDispatch.UT27_CaughtExceptionsAreCountedAndFirstPerEntryPointLoggedOnce
+18/61 Test #18: LayerDispatch.UT27_CaughtExceptionsAreCountedAndFirstPerEntryPointLoggedOnce ...   Passed    0.23 sec
+      Start 19: LayerDispatch.UT27_RefusesBadLayerCreateInfo
+19/61 Test #19: LayerDispatch.UT27_RefusesBadLayerCreateInfo ...................................   Passed    0.01 sec
+      Start 20: LayerDispatch.UT27_SecondInstancePassesThroughUntouched
+20/61 Test #20: LayerDispatch.UT27_SecondInstancePassesThroughUntouched ........................   Passed    0.01 sec
+      Start 21: LayerDispatch.UT27_SetupFailureOnSecondInstanceLeavesFirstHooked
+21/61 Test #21: LayerDispatch.UT27_SetupFailureOnSecondInstanceLeavesFirstHooked ...............   Passed    0.01 sec
+      Start 22: LayerDispatch.UT27_EachInstanceKeepsItsOwnNextChain
+22/61 Test #22: LayerDispatch.UT27_EachInstanceKeepsItsOwnNextChain ............................   Passed    0.01 sec
+      Start 23: LayerDispatch.UT27_ReusedHandleGetsTheNewInstancesChain
+23/61 Test #23: LayerDispatch.UT27_ReusedHandleGetsTheNewInstancesChain ........................   Passed    0.01 sec
+      Start 24: LayerDispatch.UT27_DestroyPassesThroughThenNextInstanceIsHookedAgain
+24/61 Test #24: LayerDispatch.UT27_DestroyPassesThroughThenNextInstanceIsHookedAgain ...........   Passed    0.01 sec
+      Start 25: LayerDispatch.UT27_FailedCreatePassesErrorAndTracksNothing
+25/61 Test #25: LayerDispatch.UT27_FailedCreatePassesErrorAndTracksNothing .....................   Passed    0.01 sec
+      Start 26: FrameHook.UT15_HookedFramePassesThroughUnchanged
+26/61 Test #26: FrameHook.UT15_HookedFramePassesThroughUnchanged ...............................   Passed    0.01 sec
+      Start 27: FrameHook.UT15_SteppedAsideFrameGoesStraightToRuntime
+27/61 Test #27: FrameHook.UT15_SteppedAsideFrameGoesStraightToRuntime ..........................   Passed    0.01 sec
+      Start 28: FrameHook.UT15_RendererErrorFallsBackToPassThrough
+28/61 Test #28: FrameHook.UT15_RendererErrorFallsBackToPassThrough .............................***Skipped   0.01 sec
+      Start 29: FrameHook.UT28_LogsOneSummaryPerClosedWindowAndKeepsSetupLines
+29/61 Test #29: FrameHook.UT28_LogsOneSummaryPerClosedWindowAndKeepsSetupLines .................   Passed    0.46 sec
+      Start 30: FrameHook.UT28_LayerTimePerFrameIncludesTheWaitCall
+30/61 Test #30: FrameHook.UT28_LayerTimePerFrameIncludesTheWaitCall ............................   Passed    0.44 sec
+      Start 31: FrameHook.UT28_WaitAndEndFrameOnTwoThreadsAddUp
+31/61 Test #31: FrameHook.UT28_WaitAndEndFrameOnTwoThreadsAddUp ................................   Passed    0.02 sec
+      Start 32: FrameHook.UT28_HookedFramesDontAllocateAfterWarmUp
+32/61 Test #32: FrameHook.UT28_HookedFramesDontAllocateAfterWarmUp .............................   Passed    0.01 sec
+      Start 33: FrameTimer.UT25_WindowClosesWhenDisplaySpanReachesWindow
+33/61 Test #33: FrameTimer.UT25_WindowClosesWhenDisplaySpanReachesWindow .......................   Passed    0.01 sec
+      Start 34: FrameTimer.UT25_WindowClosesWhenFullWithoutDroppingSamples
+34/61 Test #34: FrameTimer.UT25_WindowClosesWhenFullWithoutDroppingSamples .....................   Passed    0.01 sec
+      Start 35: FrameTimer.UT25_SamplesBeyondABufferAreDroppedAndCounted
+35/61 Test #35: FrameTimer.UT25_SamplesBeyondABufferAreDroppedAndCounted .......................   Passed    0.01 sec
+      Start 36: FrameTimer.UT25_StatsAreMeanNearestRankP99AndMax
+36/61 Test #36: FrameTimer.UT25_StatsAreMeanNearestRankP99AndMax ...............................   Passed    0.01 sec
+      Start 37: FrameTimer.UT25_PerFrameOwnTimeIsEndPlusItsWaitWithNearestRankP99
+37/61 Test #37: FrameTimer.UT25_PerFrameOwnTimeIsEndPlusItsWaitWithNearestRankP99 ..............   Passed    0.01 sec
+      Start 38: FrameTimer.UT25_ClosingFramesOwnTimeCountsInTheNextWindow
+38/61 Test #38: FrameTimer.UT25_ClosingFramesOwnTimeCountsInTheNextWindow ......................   Passed    0.01 sec
+      Start 39: FrameTimer.UT25_UnpairedWaitIsReplacedByTheNextWait
+39/61 Test #39: FrameTimer.UT25_UnpairedWaitIsReplacedByTheNextWait ............................   Passed    0.01 sec
+      Start 40: FrameTimer.UT25_EndWithoutWaitCountsOnlyItsOwnTime
+40/61 Test #40: FrameTimer.UT25_EndWithoutWaitCountsOnlyItsOwnTime .............................   Passed    0.01 sec
+      Start 41: FrameTimer.UT25_FullPerFrameBufferClosesTheWindow
+41/61 Test #41: FrameTimer.UT25_FullPerFrameBufferClosesTheWindow ..............................   Passed    0.01 sec
+      Start 42: FrameTimer.UT25_StatsWithNoSamplesAreZero
+42/61 Test #42: FrameTimer.UT25_StatsWithNoSamplesAreZero ......................................   Passed    0.01 sec
+      Start 43: FrameTimer.UT25_NegativeDurationsCountAsZero
+43/61 Test #43: FrameTimer.UT25_NegativeDurationsCountAsZero ...................................   Passed    0.01 sec
+      Start 44: FrameTimer.UT25_CountsMissedFramesBetweenDisplayTimes
+44/61 Test #44: FrameTimer.UT25_CountsMissedFramesBetweenDisplayTimes ..........................   Passed    0.01 sec
+      Start 45: FrameTimer.UT25_MissedFramesCarryAcrossWindows
+45/61 Test #45: FrameTimer.UT25_MissedFramesCarryAcrossWindows .................................   Passed    0.01 sec
+      Start 46: FrameTimer.UT25_ResetClearsWindowAndMissedHistory
+46/61 Test #46: FrameTimer.UT25_ResetClearsWindowAndMissedHistory ..............................   Passed    0.01 sec
+      Start 47: FrameTimer.UT25_AddCallsDontAllocate
+47/61 Test #47: FrameTimer.UT25_AddCallsDontAllocate ...........................................   Passed    0.01 sec
+      Start 48: LayerLog.UT26_WritesFormattedLinesInOrder
+48/61 Test #48: LayerLog.UT26_WritesFormattedLinesInOrder ......................................   Passed    0.01 sec
+      Start 49: LayerLog.UT26_StopWritesEveryQueuedLine
+49/61 Test #49: LayerLog.UT26_StopWritesEveryQueuedLine ........................................   Passed    0.07 sec
+      Start 50: LayerLog.UT26_WriteOutsideFrameNeverDropsWhileTheQueueHasRoom
+50/61 Test #50: LayerLog.UT26_WriteOutsideFrameNeverDropsWhileTheQueueHasRoom ..................   Passed    0.17 sec
+      Start 51: LayerLog.UT26_WriteOutsideFrameDropsAndCountsWhenStoppedOrFull
+51/61 Test #51: LayerLog.UT26_WriteOutsideFrameDropsAndCountsWhenStoppedOrFull .................   Passed    0.05 sec
+      Start 52: LayerLog.UT26_LineArrivingDuringStopIsWrittenOrCounted
+52/61 Test #52: LayerLog.UT26_LineArrivingDuringStopIsWrittenOrCounted .........................   Passed   25.29 sec
+      Start 53: LayerLog.UT26_DropsAndCountsLinesWhenStopped
+53/61 Test #53: LayerLog.UT26_DropsAndCountsLinesWhenStopped ...................................   Passed    0.01 sec
+      Start 54: LayerLog.UT26_DropsAndCountsLinesWhenQueueFull
+54/61 Test #54: LayerLog.UT26_DropsAndCountsLinesWhenQueueFull .................................   Passed    0.03 sec
+      Start 55: LayerLog.UT26_StopIsSafeTwiceAndWhenNeverStarted
+55/61 Test #55: LayerLog.UT26_StopIsSafeTwiceAndWhenNeverStarted ...............................   Passed    0.01 sec
+      Start 56: LayerLog.UT26_StartFailsAndStaysStoppedWhenFileCantBeOpened
+56/61 Test #56: LayerLog.UT26_StartFailsAndStaysStoppedWhenFileCantBeOpened ....................   Passed    0.01 sec
+      Start 57: LayerLog.UT26_StartCreatesFolderAndTruncatesFile
+57/61 Test #57: LayerLog.UT26_StartCreatesFolderAndTruncatesFile ...............................   Passed    0.01 sec
+      Start 58: LayerLog.UT26_RestartsAfterStop
+58/61 Test #58: LayerLog.UT26_RestartsAfterStop ................................................   Passed    0.01 sec
+      Start 59: LayerLog.UT26_LongLineIsCutNotSplit
+59/61 Test #59: LayerLog.UT26_LongLineIsCutNotSplit ............................................   Passed    0.02 sec
+      Start 60: LayerLog.UT26_ZeroQueueLinesIsTreatedAsOne
+60/61 Test #60: LayerLog.UT26_ZeroQueueLinesIsTreatedAsOne .....................................   Passed    0.01 sec
+      Start 61: LayerLog.UT26_WriteDoesntAllocate
+61/61 Test #61: LayerLog.UT26_WriteDoesntAllocate ..............................................   Passed    0.01 sec
+
+100% tests passed out of 61
+
+Total Test time (real) =  27.42 sec
+
+The following tests did not run:
+	  4 - LayerDispatch.UT24_MissingExtensionIsNotEnabledAndIsLogged (Skipped)
+	 28 - FrameHook.UT15_RendererErrorFallsBackToPassThrough (Skipped)
+
+--- Unit tests per ID ---
+UT-15: Debug passed=2 failed=0 skipped=1; Release passed=2 failed=0 skipped=1
+UT-24: Debug passed=6 failed=0 skipped=1; Release passed=6 failed=0 skipped=1
+UT-25: Debug passed=15 failed=0 skipped=0; Release passed=15 failed=0 skipped=0
+UT-26: Debug passed=14 failed=0 skipped=0; Release passed=14 failed=0 skipped=0
+UT-27: Debug passed=18 failed=0 skipped=0; Release passed=18 failed=0 skipped=0
+UT-28: Debug passed=4 failed=0 skipped=0; Release passed=4 failed=0 skipped=0
+
+=== SimRacingXR run health ===
+commit=a5b9dfc branch=varjo-xr4-integration-dev/windows-ci date=2026-12-19T08:44:46Z
+target=ci-windows-x64 varjo_base=n/a duration_s=n/a warmup_s=n/a
+layer_loaded=n/a state=n/a
+errors=n/a passthrough_fallbacks=n/a crash=n/a clean_shutdown=n/a
+hook_cpu_ms_p99=n/a budget=0.30 n/a
+mask_gpu_ms_p99=n/a budget=0.50 n/a
+missed_frames=n/a baseline=n/a n/a
+cpu_private_growth_mb_per_h=n/a budget=2 n/a
+gpu_dedicated_growth_mb=n/a budget=0 n/a
+csv_rows=n/a expected=n/a gaps=n/a n/a
+openxr_validation_errors=n/a
+bench_build=Release,Debug PASS
+layer_build=Release,Debug PASS
+unit_tests_debug=passed=59 failed=0 skipped=2 PASS
+unit_tests_release=passed=59 failed=0 skipped=2 PASS
+result=PASS
