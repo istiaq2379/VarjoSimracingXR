@@ -168,7 +168,7 @@ void D3D11Renderer::copyForWindow(XrSwapchain handle, int index)
     D3D11_TEXTURE2D_DESC desc;
     textureToCopy->GetDesc(&desc);
 
-    D3D11_BOX srcBox{0, 0, 0, static_cast<UINT>(min(backBufferDesc.Width, desc.Width)), static_cast<UINT>(min(backBufferDesc.Height, desc.Height)), 1};
+    D3D11_BOX srcBox{0, 0, 0, static_cast<UINT>((std::min)(backBufferDesc.Width, desc.Width)), static_cast<UINT>((std::min)(backBufferDesc.Height, desc.Height)), 1};
     m_dc->CopySubresourceRegion(backTexture.Get(), 0, 0, 0, 0, textureToCopy, 0, &srcBox);
 #endif
 }

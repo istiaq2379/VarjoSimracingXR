@@ -1,5 +1,9 @@
 #pragma once
 
+// Without NOMINMAX, <windows.h> defines min and max macros that break std::min and std::max.
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 
 #include <DirectXMath.h>
