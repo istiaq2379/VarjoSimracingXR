@@ -18,6 +18,20 @@ fi
 OLLAMA_URL="${OLLAMA_URL:-http://localhost:11434}"   # Ollama on this machine; set OLLAMA_URL for another PC
 MODEL="${QWEN_MODEL:-qwen-cc}"
 LOG_DIR=".qwen"
+
+# Fallback check: if Ollama doesn't answer or doesn't have the model, stop with exit code 3
+# and tell the calling agent to type this step itself with Claude.
+TAGS="$(curl -sS -m 5 "$OLLAMA_URL/api/tags" 2>&1)" || {
+  echo "qwen-do: FALLBACK - Ollama not reachable at $OLLAMA_URL ($TAGS)."
+  echo "qwen-do: Write this step yourself with Claude. (Inside a sandbox, localhost may be blocked: run qwen-do outside it.)"
+  exit 3
+}
+if ! grep -Eq "\"name\":\"$MODEL(:[^\"]*)?\"" <<<"$TAGS"; then
+  echo "qwen-do: FALLBACK - Ollama at $OLLAMA_URL has no model '$MODEL' (pull or create it first)."
+  echo "qwen-do: Write this step yourself with Claude."
+  exit 3
+fi
+
 mkdir -p "$LOG_DIR"
 LOG="$LOG_DIR/last-run.log"
 

@@ -11,6 +11,21 @@ param(
 
 $OllamaUrl = if ($env:OLLAMA_URL) { $env:OLLAMA_URL } else { "http://localhost:11434" }  # or http://<PC-IP>:11434
 $Model     = if ($env:QWEN_MODEL) { $env:QWEN_MODEL } else { "qwen-cc" }
+# Fallback check: if Ollama doesn't answer or doesn't have the model, stop with exit code 3
+# and tell the calling agent to type this step itself with Claude.
+try {
+  $tags = Invoke-RestMethod -Uri "$OllamaUrl/api/tags" -TimeoutSec 5
+} catch {
+  "qwen-do: FALLBACK - Ollama not reachable at $OllamaUrl ($($_.Exception.Message))."
+  "qwen-do: Write this step yourself with Claude."
+  exit 3
+}
+if (-not ($tags.models | Where-Object { $_.name -eq $Model -or $_.name -like "${Model}:*" })) {
+  "qwen-do: FALLBACK - Ollama at $OllamaUrl has no model '$Model' (pull or create it first)."
+  "qwen-do: Write this step yourself with Claude."
+  exit 3
+}
+
 New-Item -ItemType Directory -Force -Path ".qwen" | Out-Null
 $Log = ".qwen/last-run.log"
 
