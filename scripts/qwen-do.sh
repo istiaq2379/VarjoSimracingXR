@@ -15,7 +15,7 @@ if [[ -z "$ROLE" || -z "$TASK" || " $ROLES " != *" $ROLE "* ]]; then
   exit 2
 fi
 
-OLLAMA_URL="${OLLAMA_URL:-http://localhost:11434}"   # Ollama on this machine; set OLLAMA_URL for another PC
+OLLAMA_URL="${OLLAMA_URL:-http://192.168.178.35:11434}"   # Ollama on the Windows PC (5090)
 MODEL="${QWEN_MODEL:-qwen-cc}"
 LOG_DIR=".qwen"
 
@@ -23,7 +23,7 @@ LOG_DIR=".qwen"
 # and tell the calling agent to type this step itself with Claude.
 TAGS="$(curl -sS -m 5 "$OLLAMA_URL/api/tags" 2>&1)" || {
   echo "qwen-do: FALLBACK - Ollama not reachable at $OLLAMA_URL ($TAGS)."
-  echo "qwen-do: Write this step yourself with Claude. (Inside a sandbox, localhost may be blocked: run qwen-do outside it.)"
+  echo "qwen-do: Write this step yourself with Claude. (Check the PC is on and Ollama listens on the LAN; inside a sandbox the network may be blocked: run qwen-do outside it.)"
   exit 3
 }
 if ! grep -Eq "\"name\":\"$MODEL(:[^\"]*)?\"" <<<"$TAGS"; then
@@ -60,6 +60,7 @@ env -u CLAUDECODE \
   ANTHROPIC_DEFAULT_SONNET_MODEL="$MODEL" \
   ANTHROPIC_DEFAULT_HAIKU_MODEL="$MODEL" \
   CLAUDE_CODE_SUBAGENT_MODEL="$MODEL" \
+  CLAUDE_CODE_MAX_CONTEXT_TOKENS="65536" \
   claude -p "$PROMPT" \
     --model "$MODEL" \
     --permission-mode acceptEdits \
