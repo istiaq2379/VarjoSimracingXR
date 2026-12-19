@@ -136,9 +136,10 @@ jobs:
       # copies it there).
       - name: Collect the Release exes
         run: |
-          New-Item -ItemType Directory -Force launcher-out/config | Out-Null
+          New-Item -ItemType Directory -Force launcher-out/config, launcher-out/schemas | Out-Null
           Copy-Item -ErrorAction Stop build/frontend/Release/SimRacingXR_Launcher.exe, build/frontend/Release/srxr.exe, build/frontend/diagnostics/Release/srxr_runlog.exe launcher-out/
           Copy-Item -ErrorAction Stop build/frontend/Release/config/launcher.json launcher-out/config/
+          Copy-Item -ErrorAction Stop build/frontend/Release/schemas/launcher.schema.json launcher-out/schemas/
 
       - name: Upload the Release launcher
         uses: actions/upload-artifact@v7
@@ -245,9 +246,10 @@ jobs:
           REPO_URL: ${{ github.server_url }}/${{ github.repository }}
         run: |
           set -euo pipefail
-          mkdir -p rig/bench rig/layer rig/scripts rig/config
+          mkdir -p rig/bench rig/layer rig/scripts rig/config rig/schemas
           cp in/launcher/SimRacingXR_Launcher.exe in/launcher/srxr.exe in/launcher/srxr_runlog.exe rig/
           cp in/launcher/config/launcher.json rig/config/
+          cp in/launcher/schemas/launcher.schema.json rig/schemas/
           cp in/bench/SimRacingXR.exe rig/bench/
           cp in/layer/SimRacingXR_Layer.dll in/layer/SimRacingXR_Layer.json rig/layer/
           # A Release build writes no .pdb unless the layer is built with debug info; ship it when there is one.

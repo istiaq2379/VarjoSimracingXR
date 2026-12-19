@@ -2,7 +2,7 @@ SimRacingXR rig bundle, commit @COMMIT@, branch @BRANCH@ (milestones M1 and M2, 
 
 SimRacingXR_Launcher.exe  status lights, layer registration, bench start, run log
 srxr.exe                  command-line launcher: srxr list, srxr launch iracing (M2)
-config\launcher.json      srxr's game list (copy to %LOCALAPPDATA%\SimRacingXR\config to change a path)
+config\launcher.json      srxr's game list (schema in schemas\launcher.schema.json) (copy to %LOCALAPPDATA%\SimRacingXR\config to change a path)
 srxr_runlog.exe           writes a run log from the console, if the launcher fails
 bench\SimRacingXR.exe     the bench app (draws the rig, mask mode with m, quit with Esc)
 layer\                    the API layer: SimRacingXR_Layer.dll, its manifest .json, its .pdb
@@ -28,9 +28,11 @@ IT-02 in brief (M2, after IT-01 passes; close iRacing fully, including its tray 
    .\srxr.exe launch iracing --dry-run        (check the exe it found and that nothing is REFUSED)
    .\srxr.exe launch iracing --loader-debug info
 2. In the iRacing UI pick OpenXR, join a test drive, drive 2 minutes: the image must look unchanged.
+   While it runs, in Process Explorer: the parent of iRacingSim64DX11.exe is the iRacingUI.exe srxr started,
+   and its Environment tab shows the layer's enable variable = 1. If not, note who started the sim instead.
 3. Quit iRacing, then check %LOCALAPPDATA%\SimRacingXR\logs: SimRacingXR_Layer.log shows the layer loaded in
    iRacingSim64DX11.exe with frame timing lines; srxr-launch.log shows how it was started.
 4. Run log of the layer run (before the comparison run, which writes no layer log lines):
-   .\srxr_runlog.exe --out it02-run.log --target iRacing --branch frontend-dev/m2-iracing-launch --commit @COMMIT@
+   .\srxr_runlog.exe --out it02-run.log --target iRacing --branch @BRANCH@ --commit @COMMIT@
 5. Same run with .\srxr.exe launch iracing --no-layer for comparison: the layer log gets no new lines.
 Details: @REPO_URL@/blob/@COMMIT_FULL@/src/frontend/Cli/README.md
