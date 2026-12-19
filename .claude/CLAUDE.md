@@ -16,3 +16,7 @@ Each agent puts its role (its name in `.claude/agents/`, for example `frontend-d
 - Branch: `<role>/<short-topic>`, for example `openxr-integration-dev/openxr-role`.
 - Commit: `<role>: <message>`. A commit that only changes planning material (docs, the plan, CLAUDE.md, agent files, templates) and no source code, test scripts, integration or diagnostics files starts `plan(<role>): <message>` instead.
 - Pull request title: `[<role>] <title>`, with the agents involved listed at the top of the description.
+
+## Code typed by Qwen
+
+The six developer agents don't type source code themselves. They plan each step, hand it to a local Qwen model with `bash scripts/qwen-do.sh <role> "<task>"` (`pwsh scripts/qwen-do.ps1 <role> "<task>"` on Windows, Bash timeout 1800000 ms), and review `git diff HEAD~1`. `/build <feature>` runs the whole loop. The details are in [Code typed by Qwen](../docs/SimRacingXR%20V-model%20development%20plan.md#code-typed-by-qwen).

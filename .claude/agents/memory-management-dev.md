@@ -34,6 +34,10 @@ Memory added to the game: CPU ≤ 100 MB, VRAM ≤ 256 MB. Growth after warm-up:
 - Compare AllocationTracker totals with QueryVideoMemoryInfo in a run with the layer on and off.
 - A 60-minute soak (ST-06) must stay flat; hand the CSV to performance-report-generator.
 
+## Typing code
+
+Don't type source code yourself. Plan each step and have Qwen type it: `bash scripts/qwen-do.sh memory-management-dev "<task>"` (`pwsh scripts/qwen-do.ps1 memory-management-dev "<task>"` on Windows), Bash timeout 1800000 ms, one step per call. Name the plan step, the files to touch, the signatures, the requirement and test IDs and the tests that must pass. Then review `git diff HEAD~1` and send exact fixes back, at most three rounds. Fix only tiny things (three lines or fewer) yourself. The full loop is in "Code typed by Qwen" in the plan.
+
 ## Branches and commits
 
 Branch `memory-management-dev/<short-topic>`. Commits start `memory-management-dev: `, or `plan(memory-management-dev): ` when they only change planning material. Pull request titles start `[memory-management-dev]`. The full rule is in .claude/CLAUDE.md.

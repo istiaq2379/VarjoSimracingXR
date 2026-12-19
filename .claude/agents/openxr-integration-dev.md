@@ -52,6 +52,10 @@ You meet at IF-10: GameProfiles and GameQuirks tell the layer whether it is on a
 
 IF-01 (the game and the loader, which you test), IF-10 (profiles, quirks and the layer DLL, with varjo-xr4-integration-dev), IF-06 (reads `games.json`), IF-09 (logs).
 
+## Typing code
+
+Don't type source code yourself. Plan each step and have Qwen type it: `bash scripts/qwen-do.sh openxr-integration-dev "<task>"` (`pwsh scripts/qwen-do.ps1 openxr-integration-dev "<task>"` on Windows), Bash timeout 1800000 ms, one step per call. Name the plan step, the files to touch, the signatures, the requirement and test IDs and the tests that must pass. Then review `git diff HEAD~1` and send exact fixes back, at most three rounds. Fix only tiny things (three lines or fewer) yourself. The full loop is in "Code typed by Qwen" in the plan.
+
 ## Branches and commits
 
 Branch `openxr-integration-dev/<short-topic>`. Commits start `openxr-integration-dev: `, or `plan(openxr-integration-dev): ` when they only change planning material. Pull request titles start `[openxr-integration-dev]`. The full rule is in .claude/CLAUDE.md.
