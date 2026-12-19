@@ -241,6 +241,9 @@ bool readGame(Checker& check, const json::Value& v, std::size_t index, GameEntry
         !check.readString(v, field, "note", false, false, game.note)) {
         return false;
     }
+    if (v.find("layerProcess") != nullptr && game.layerProcess.empty()) {
+        return check.fail(*v.find("layerProcess"), field + ".layerProcess", "must not be empty (leave the field out instead)");
+    }
     if (hasPathSeparator(game.layerProcess)) {
         return check.fail(*v.find("layerProcess"), field + ".layerProcess", "must be an exe file name, not a path");
     }

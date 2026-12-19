@@ -5,7 +5,8 @@
 // a tree of values that remember their line and column, so a checker can name the
 // field and where it is. Accepts what the plan's Configuration section allows on top
 // of strict JSON: a UTF-8 byte order mark, and // and /* */ comments. Refuses
-// duplicate member names, text after the document, nesting deeper than 64 and files
+// duplicate member names, text after the document, more than 64 objects and arrays
+// inside each other, and files
 // over 1 MiB. Today used by srxr (launcher.json); ConfigLoader is meant to take it
 // over when it lands in src/config.
 #pragma once

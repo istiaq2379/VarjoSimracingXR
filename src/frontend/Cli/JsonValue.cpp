@@ -9,7 +9,7 @@ namespace srxr::frontend::json {
 
 namespace {
 
-constexpr int kMaxDepth = 64;
+constexpr int kMaxDepth = 64;  // objects and arrays inside each other
 
 class Reader {
 public:
@@ -73,14 +73,16 @@ public:
         return skipBlank() && pos_ >= s_.size();
     }
 
+    // depth: how many objects and arrays enclose this value. An object or array is
+    // refused when it would be the 65th level, whether it is empty or not.
     bool readValue(Value& out, int depth)
     {
-        if (depth > kMaxDepth) {
-            return fail("nested too deeply");
-        }
         const char c = peek();
         if (failed()) {
             return false;
+        }
+        if ((c == '{' || c == '[') && depth >= kMaxDepth) {
+            return fail("nested deeper than 64 objects and arrays");
         }
         position(pos_, out.line, out.column);
         if (c == '{') {

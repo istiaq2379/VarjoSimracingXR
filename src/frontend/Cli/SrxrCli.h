@@ -159,7 +159,7 @@ struct LaunchPlan {
     std::filesystem::path workDir;      // the exe's folder
     std::string commandLine;            // quoted exe, the game's arguments, then the game arguments
     std::vector<std::string> environment;  // the game's whole block, sorted, from buildChildEnvironment
-    std::vector<std::string> environmentChanges;  // "NAME=value" or "NAME removed", layer and loader variables only
+    std::vector<std::string> environmentChanges;  // "NAME=value" or "NAME not set" (in the game's block), layer and loader variables only
     std::vector<std::string> header;    // "# ..." lines for the console and the log
     std::vector<std::string> notes;     // exe candidates tried
     std::vector<std::string> warnings;

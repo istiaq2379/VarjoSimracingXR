@@ -68,7 +68,7 @@ REFUSED: ...
 started iRacingUI.exe, process id 1234, with layer; srxr does not wait for it.
 ```
 
-Only the layer and loader variables are shown, never the rest of the environment. After a start (or a failed start) the same lines go to `%LOCALAPPDATA%\SimRacingXR\logs\srxr-launch.log`, replaced at each start; a dry run writes no log.
+The `# environment` line shows only the layer's enable and disable variables and `XR_LOADER_DEBUG`, each as `NAME=value` or `NAME not set` (as they end up in the game's environment), never the rest of the environment. After a start (or a failed start) the same lines go to `%LOCALAPPDATA%\SimRacingXR\logs\srxr-launch.log`, replaced at each start; a dry run writes no log.
 
 ## The game list: launcher.json
 
@@ -89,7 +89,7 @@ The schema is `schemas/launcher.schema.json` (JSON Schema 2020-12). srxr checks 
 | `.name` | yes | Shown in messages and the log. |
 | `.exeCandidates[]` | yes | Full paths of the exe srxr starts, tried in order; the first that exists wins. `%NAME%` is replaced from srxr's environment (names case-insensitive, as Windows), e.g. `%ProgramFiles(x86)%`; a path with a variable that isn't set is skipped and shown as such. |
 | `.arguments[]` | no | Always passed, before the arguments after `--`. |
-| `.layerProcess` | no | The process that opens OpenXR, when srxr starts another one. Shown and logged only. |
+| `.layerProcess` | no | The process that opens OpenXR, when srxr starts another one: an exe file name, not empty. Shown and logged only. |
 | `.mustNotBeRunning[]` | no | Exe file names (no folder) that must not run when srxr starts the game. Compared case-insensitively. |
 | `.note` | no | Shown by `srxr list`. |
 
