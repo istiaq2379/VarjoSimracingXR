@@ -6,9 +6,6 @@ void HCheck(const char* what, HRESULT hr, const char* fileName, int line);
 
 Microsoft::WRL::ComPtr<IDXGIAdapter> getAdapter(const Microsoft::WRL::ComPtr<IDXGIFactory>& factory, LUID luid);
 
-Microsoft::WRL::ComPtr<ID3DBlob> compileVertexShader();
-Microsoft::WRL::ComPtr<ID3DBlob> compilePixelShader();
-
 struct Matrix4x4f {
     float m[16];
 };

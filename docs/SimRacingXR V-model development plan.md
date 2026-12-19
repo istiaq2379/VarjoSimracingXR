@@ -172,10 +172,10 @@ Tick items as the work goes: `[ ]` not started, `[~]` in progress, `[x]` done an
 **Step 1: Testable baseline**
 
 - [ ] Record the baseline commit and the Varjo Base version used for testing
-- [ ] Windows 64-bit CMake build with CTest and GoogleTest, runnable in CI
-- [ ] Keep the current bench app working as BenchHost
+- [x] Windows 64-bit CMake build with CTest and GoogleTest, runnable in CI
+- [~] Keep the current bench app working as BenchHost (builds in CI; IT-01 on the rig still to run)
 - [x] Repository rules and reviewer checklist (.claude/CLAUDE.md and .claude/agents/)
-- [ ] Shared build workflow
+- [x] Shared build workflow (`.github/workflows/build.yml`)
 - [ ] WARP D3D11 device for render tests
 
 **Step 2: Bench and shared interfaces**
@@ -392,11 +392,11 @@ tests/unit/  tests/integration/  tests/system/  tests/results/
 tools/perf/  tools/openxr/  reports/perf/
 ```
 
-Today's code (the helloxr sample with RigConfig, D3D11RigScene, RigCalibration and HandGestures) moves into this layout as each part is worked on.
+Today's code (the helloxr sample with RigConfig, D3D11RigScene, RigCalibration and HandGestures) moves into this layout as each part is worked on. Until a part moves, the legacy bench in `varjo-openxr/` belongs to varjo-xr4-integration-dev; a part that moves goes to the owner of its new folder. Repo-level files (`README.md`, `.gitattributes`, `.github/`, `docs/`, `.claude/CLAUDE.md`) belong to no agent: an agent changes one in its own commit when its work needs it (a status in the plan, a build step in CI), and the person driving the agents approves the change in review. The Windows build workflow (`.github/workflows/build.yml` and `.github/scripts/`) is kept in step with the CMake projects by varjo-xr4-integration-dev, which owns the code it builds, and the unit test steps by unit-tester.
 
 ## Unit tests
 
-Twenty-four unit tests cover the modules and run in CI on every commit, with no headset. None has run yet: 0 of 24 passed. Record the commit and set Status after each run.
+Twenty-four unit tests cover the modules and run in CI on every commit, with no headset. The first run, in Windows CI on a5b9dfc, covered UT-15 and UT-24: both are Blocked, since what exists passed but one part of each waits on code that isn't written yet (tests/results/unit.csv has the detail). 0 of 24 passed. Record the commit and set Status after each run.
 
 | ID | Module | Check | Pass when | Status |
 | --- | --- | --- | --- | --- |
@@ -414,7 +414,7 @@ Twenty-four unit tests cover the modules and run in CI on every commit, with no 
 | UT-12 | Anchoring | Press the centre key, save, reload | Same rig pose within 0.1 mm | Not run |
 | UT-13 | HandMask | 26 valid joints, then all joints invalid | Capsules, then the fallback volume | Not run |
 | UT-14 | MaskRenderer (WARP) | Draw a box mask into a test image | Alpha 0 inside, unchanged outside | Not run |
-| UT-15 | FrameHook | Disable the layer, then inject a renderer error | Frame passed through unchanged both times | Not run |
+| UT-15 | FrameHook | Disable the layer, then inject a renderer error | Frame passed through unchanged both times | Blocked (a5b9dfc) |
 | UT-16 | Sampler, Logger | Write 10 samples and 10 log lines, then end the session | Fixed CSV header and columns; all lines in the log; a health summary whose values match the samples | Not run |
 | UT-17 | GameProfiles, GameQuirks | iRacingSim64DX11.exe listed in games.json with its quirks, unknown.exe not | Only listed games enabled; the listed game's quirks come back as written | Not run |
 | UT-18 | ConfigLoader | Load a file that breaks its schema | Refused; the error names the field | Not run |
@@ -423,7 +423,7 @@ Twenty-four unit tests cover the modules and run in CI on every commit, with no 
 | UT-21 | PoseFilter | Still pose with jitter, then a fast move | Jitter cut at rest; lag under 1 frame at speed | Not run |
 | UT-22 | ConfigEditor | Build forms from every schema | Every schema field gets a control | Not run |
 | UT-23 | BenchHost | Create the bench reference spaces with foveated rendering off, then on, then with each creation failing | VIEW space valid both times; combined-eye gaze space only when on; a failure returns its error with every handle null and nothing leaked | Not run |
-| UT-24 | LayerDispatch | Negotiate with a mock loader, call a function the layer doesn't hook, ask for an extension the mock runtime lacks, then make the layer's own setup fail | Negotiation succeeds; the call reaches the next layer unchanged; the missing extension isn't enabled and is logged; after the failure every call passes straight through | Not run |
+| UT-24 | LayerDispatch | Negotiate with a mock loader, call a function the layer doesn't hook, ask for an extension the mock runtime lacks, then make the layer's own setup fail | Negotiation succeeds; the call reaches the next layer unchanged; the missing extension isn't enabled and is logged; after the failure every call passes straight through | Blocked (a5b9dfc) |
 
 ## Integration tests
 
@@ -585,13 +585,13 @@ Until the Logger exists (step 9), the run log is the app's console output from t
 - Varjo XR-4 on the Legacy license; the Varjo Base version is recorded with every run, since features added after 4.10 aren’t covered.
 - Logitech G Pro wheel, Reaperware button box, Simagic P-HPR, SimHub, Crew Chief.
 - Games: iRacing, Le Mans Ultimate, Assetto Corsa EVO, Assetto Corsa through Content Manager and OpenComposite, RaceRoom.
+- CI: GitHub Actions on the `windows-latest` runner (Visual Studio, x64). Every push builds the bench and the layer and runs the unit tests in Debug and Release (`.github/workflows/build.yml`); integration and system tests run on gunner2379.
 
 ### Open questions
 
 - Do the proposed targets hold: 10 mm rim error, 2° angle, 5 mm shift, 100 MB CPU, 256 MB VRAM?
 - Which Varjo Base version gets pinned for testing?
 - Does hand tracking work outside OpenXR, for Plan B?
-- Where does CI run: GitHub Actions or a local runner on gunner2379?
 - Does iRacing submit a depth buffer, so Varjo’s depth test could stand in for hand capsules?
 - Does the passthrough mesh layer work when added by an API layer inside the game’s session?
 - Does GpuResourcePool, between the Varjo integration and memory management, need its own IF-xx and integration test? The interface table has none yet.

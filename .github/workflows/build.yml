@@ -1,0 +1,189 @@
+# Windows x64 build and unit tests: build step 1 of the V-model plan, and "Unit
+# tests: every commit, on a Windows CI runner" (plan: When each level runs).
+#
+# Three jobs build the three CMake projects the way their READMEs say:
+#   bench  varjo-openxr/   the bench app (BenchHost-to-be), Release and Debug
+#   layer  src/varjo/      the API layer DLL and its manifest, Release and Debug,
+#                          then checks the export, the manifest and the static C++ runtime
+#   unit   tests/unit/     GoogleTest through CTest, Debug and Release
+# The run-log job then writes a run log ending with the run health summary
+# (plan: Proof of a working change), with n/a for what CI can't measure, and the
+# runner image, MSVC and CMake versions the unit job used.
+#
+# A branch in this repository is built on every push, and its pull request shows
+# that push run as its check; the pull_request event builds only fork pull
+# requests (their merge commit). Nothing here builds a pull request merged with a
+# newer main: update the branch from main to get that run.
+name: Build
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push cancels a branch's older run, but every commit on main gets a full run.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  bench:
+    name: Bench app (Windows x64, MSVC)
+    # Every push runs this. A pull request runs it only from a fork: a branch in
+    # this repository already ran it on push, and the pull request shows that run.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure
+        run: cmake -S varjo-openxr -B build/bench -A x64
+
+      - name: Build Release
+        run: cmake --build build/bench --config Release --parallel
+
+      - name: Build Debug
+        run: cmake --build build/bench --config Debug --parallel
+
+      - name: Upload the Release bench app
+        uses: actions/upload-artifact@v7
+        with:
+          name: bench-release
+          path: build/bench/Release/SimRacingXR.exe
+          if-no-files-found: error
+
+  layer:
+    name: API layer (Windows x64, MSVC)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure
+        run: cmake -S src/varjo -B build/varjo -A x64
+
+      - name: Build Release
+        run: cmake --build build/varjo --config Release --parallel
+
+      - name: Build Debug
+        run: cmake --build build/varjo --config Debug --parallel
+
+      - name: Check the DLL and its manifest
+        run: ./.github/scripts/check-layer.ps1 -BuildDir build/varjo -Configs Release,Debug -Report layer-check.txt
+
+      - name: Upload the check
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: layer-check
+          path: layer-check.txt
+          if-no-files-found: ignore
+
+      - name: Upload the Release layer
+        uses: actions/upload-artifact@v7
+        with:
+          name: layer-release
+          path: |
+            build/varjo/Release/SimRacingXR_Layer.dll
+            build/varjo/Release/SimRacingXR_Layer.json
+            build/varjo/Release/SimRacingXR_Layer.pdb
+          if-no-files-found: error
+
+  unit:
+    name: Unit tests (Windows x64, MSVC)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Configure (fetches GoogleTest)
+        run: cmake -S tests/unit -B build/unit -A x64
+
+      # windows-latest moves to new images and Visual Studio versions without notice.
+      - name: Record the toolchain
+        run: |
+          New-Item -ItemType Directory -Force unit-results | Out-Null
+          $msvc = Select-String -Path build/unit/CMakeFiles/*/CMakeCXXCompiler.cmake -Pattern 'set\(CMAKE_CXX_COMPILER_VERSION "([^"]+)"\)' |
+              Select-Object -First 1 | ForEach-Object { $_.Matches[0].Groups[1].Value }
+          $cmake = ((cmake --version) | Select-Object -First 1) -replace '^cmake version ', ''
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property catalog_productDisplayVersion
+          $line = "image=$($env:ImageOS)/$($env:ImageVersion) vs=$vs msvc=$msvc cmake=$cmake"
+          Write-Host $line
+          Set-Content -Encoding utf8 unit-results/toolchain.txt $line
+
+      - name: Build Debug
+        run: cmake --build build/unit --config Debug --parallel
+
+      - name: Build Release
+        run: cmake --build build/unit --config Release --parallel
+
+      # Both configurations run even when one fails, so one run shows every failure.
+      - name: Run unit tests, Debug
+        id: test_debug
+        run: |
+          New-Item -ItemType Directory -Force unit-results | Out-Null
+          ctest --test-dir build/unit -C Debug --output-on-failure --no-tests=error --timeout 300 --output-junit "$PWD/unit-results/junit-Debug.xml" | Tee-Object unit-results/ctest-Debug.txt
+          exit $LASTEXITCODE
+
+      - name: Run unit tests, Release
+        id: test_release
+        if: ${{ !cancelled() && steps.test_debug.outcome != 'skipped' }}
+        run: |
+          New-Item -ItemType Directory -Force unit-results | Out-Null
+          ctest --test-dir build/unit -C Release --output-on-failure --no-tests=error --timeout 300 --output-junit "$PWD/unit-results/junit-Release.xml" | Tee-Object unit-results/ctest-Release.txt
+          exit $LASTEXITCODE
+
+      - name: Upload the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: unit-results
+          path: unit-results/
+          if-no-files-found: ignore
+
+  run-log:
+    name: Run log and health summary
+    needs: [bench, layer, unit]
+    if: ${{ !cancelled() && needs.unit.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+
+      # Every artifact, each in its own folder; a job that failed early may have none.
+      - name: Download the job results
+        uses: actions/download-artifact@v8
+        with:
+          path: results
+
+      - name: Write the run log
+        env:
+          BENCH_RESULT: ${{ needs.bench.result }}
+          LAYER_RESULT: ${{ needs.layer.result }}
+          UNIT_RESULT: ${{ needs.unit.result }}
+          # The commit that was built: the pushed commit, or a fork pull request's merge commit.
+          RUN_COMMIT: ${{ github.sha }}
+          RUN_BRANCH: ${{ github.head_ref || github.ref_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python3 .github/scripts/run_health.py results run.log >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the run log
+        uses: actions/upload-artifact@v7
+        with:
+          name: run-log
+          path: run.log
+          if-no-files-found: error

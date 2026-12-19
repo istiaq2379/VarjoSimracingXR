@@ -1,0 +1,87 @@
+# Varjo integration subsystem (varjo-xr4-integration-dev).
+# Today: FrameHook, the OpenXR API layer skeleton (IF-01, build step 3).
+#
+# Builds on its own (cmake -S src/varjo -B build/varjo) or through add_subdirectory
+# from another project such as tests/unit.
+cmake_minimum_required(VERSION 3.20)
+project(SimRacingXRVarjo VERSION 0.1.0 LANGUAGES CXX)
+
+if(NOT CMAKE_CXX_STANDARD)
+    set(CMAKE_CXX_STANDARD 17)
+    set(CMAKE_CXX_STANDARD_REQUIRED ON)
+    set(CMAKE_CXX_EXTENSIONS OFF)
+endif()
+
+option(SRXR_BUILD_LAYER_DLL "Build the API layer DLL and its manifest" ON)
+
+# OpenXR SDK headers (1.1.54), vendored with the bench until the third-party code gets its own folder.
+get_filename_component(_srxr_repo_root "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
+set(SRXR_OPENXR_INCLUDE "${_srxr_repo_root}/varjo-openxr/vendor/OpenXR/include" CACHE PATH "OpenXR SDK include folder")
+
+# The layer's identity (IF-01, IF-10). The manifest, openxr-integration-dev's
+# registration and the code all take these names from here.
+set(SRXR_LAYER_NAME "XR_APILAYER_SIMRACINGXR_framehook")
+set(SRXR_LAYER_DISABLE_ENV "DISABLE_XR_APILAYER_SIMRACINGXR_FRAMEHOOK")
+set(SRXR_LAYER_ENABLE_ENV "ENABLE_XR_APILAYER_SIMRACINGXR_FRAMEHOOK")
+set(SRXR_LAYER_TARGET "SimRacingXR_Layer")
+
+# Build step 3 development registration: the implicit layer loads only in a process
+# whose environment sets SRXR_LAYER_ENABLE_ENV (iRacing for the spike), until
+# GameProfiles decides per game (IF-10). Turn off for a release manifest.
+option(SRXR_LAYER_REQUIRE_ENABLE_ENV "Load the layer only where ${SRXR_LAYER_ENABLE_ENV} is set" ON)
+if(SRXR_LAYER_REQUIRE_ENABLE_ENV)
+    set(SRXR_LAYER_ENABLE_ENV_ENTRY "\"enable_environment\": \"${SRXR_LAYER_ENABLE_ENV}\",")
+else()
+    set(SRXR_LAYER_ENABLE_ENV_ENTRY "")
+endif()
+
+# FrameHook core, as a static library so unit tests link the same code as the DLL.
+add_library(srxr_framehook STATIC
+    FrameHook/FrameHookLayer.cpp
+    FrameHook/FrameHookSettings.cpp
+    FrameHook/FrameTimer.cpp
+    FrameHook/LayerLog.cpp)
+target_include_directories(srxr_framehook PUBLIC
+    "${CMAKE_CURRENT_SOURCE_DIR}/FrameHook"
+    "${SRXR_OPENXR_INCLUDE}")
+target_compile_definitions(srxr_framehook PUBLIC
+    XR_NO_PROTOTYPES  # a layer never calls the loader directly
+    SRXR_LAYER_NAME="${SRXR_LAYER_NAME}")
+set_target_properties(srxr_framehook PROPERTIES POSITION_INDEPENDENT_CODE ON)
+find_package(Threads REQUIRED)
+target_link_libraries(srxr_framehook PUBLIC Threads::Threads)
+if(MSVC)
+    target_compile_options(srxr_framehook PRIVATE /W4 /permissive-)
+else()
+    target_compile_options(srxr_framehook PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+if(SRXR_BUILD_LAYER_DLL)
+    add_library(${SRXR_LAYER_TARGET} SHARED FrameHook/LayerEntry.cpp)
+    # Static C++ runtime: inside a game the layer must not use whichever msvcp140.dll
+    # the game loads. An older one than the build's crashes on the first std::mutex lock.
+    # Only for the DLL build; tests/unit turns the DLL off and keeps GoogleTest's /MD.
+    if(MSVC)
+        set_property(TARGET srxr_framehook ${SRXR_LAYER_TARGET} PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    endif()
+    target_link_libraries(${SRXR_LAYER_TARGET} PRIVATE srxr_framehook)
+    # No "lib" prefix on any platform, so the manifest names the same file everywhere.
+    set_target_properties(${SRXR_LAYER_TARGET} PROPERTIES
+        PREFIX ""
+        CXX_VISIBILITY_PRESET hidden
+        VISIBILITY_INLINES_HIDDEN ON)
+
+    # The manifest sits next to the DLL and names it by a path relative to itself.
+    # Its api_version "1.0" is the oldest OpenXR the layer runs on (it hooks only core
+    # 1.0 functions); negotiation then reports the newest version both the loader and
+    # these headers know, as the loader specification allows.
+    if(WIN32)
+        set(SRXR_LAYER_LIBRARY_PATH ".\\\\${SRXR_LAYER_TARGET}${CMAKE_SHARED_LIBRARY_SUFFIX}")
+    else()
+        set(SRXR_LAYER_LIBRARY_PATH "./${SRXR_LAYER_TARGET}${CMAKE_SHARED_LIBRARY_SUFFIX}")
+    endif()
+    configure_file(FrameHook/SimRacingXR_Layer.json.in "${CMAKE_CURRENT_BINARY_DIR}/SimRacingXR_Layer.json.configured" @ONLY)
+    file(GENERATE
+        OUTPUT "$<TARGET_FILE_DIR:${SRXR_LAYER_TARGET}>/${SRXR_LAYER_TARGET}.json"
+        INPUT "${CMAKE_CURRENT_BINARY_DIR}/SimRacingXR_Layer.json.configured")
+endif()

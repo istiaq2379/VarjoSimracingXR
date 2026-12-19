@@ -50,9 +50,6 @@ public:
     virtual void render(const std::vector<Cube>& cubes, XrSwapchain color, XrSwapchain depth, uint32_t colorIndex, uint32_t depthIndex,
         const XrCompositionLayerProjectionView& view) = 0;
     virtual void* getGraphicsBindings() = 0;
-    virtual void beginFrame(){};
-    virtual void endFrame(){};
-
 
     virtual void copyForWindow(XrSwapchain handle, int index) = 0;
     virtual bool showWindow() = 0;
