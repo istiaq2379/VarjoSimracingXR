@@ -373,7 +373,7 @@ The system requirements already set most of the rules: nothing tunable in the so
 - No allocation on the per-frame path after warm-up, on the CPU or the GPU.
 - Commit messages and change summaries name the requirement and test IDs they serve, for example `SR-03, UT-06`. Branch, commit and pull request names carry the agent's role (see .claude/CLAUDE.md).
 - Check a library's license before adding it, and add it to the reuse table.
-- A PR that changes behaviour carries proof that it works: screenshots and a committed run log. The `proof` check on GitHub comments on the pull request when either is missing.
+- A PR that changes behaviour carries proof that it works: screenshots and a committed run log. The `proof` check on GitHub comments on the pull request when either is missing. A documentation-only PR (`.md` and `.txt` files) needs neither.
 
 ### Target folder layout
 
@@ -541,7 +541,7 @@ Every stakeholder requirement traces through a system requirement to the tests t
 
 ### Proof of a working change
 
-Every pull request that changes behaviour (code, config, schemas, installer) carries proof that it works. A pull request that changes only documentation, `.claude/`, `.github/` or recorded results is exempt.
+Every pull request that changes behaviour (code, config, schemas, installer) carries proof that it works. A documentation change never needs proof: a pull request that changes only documentation (any `.md` or `.txt` file, wherever it lives), `.claude/`, `.github/` or recorded results needs no screenshots and no run log.
 
 1. **Screenshots** in the pull request's Proof section: the change working, in the headset view, the game or the bench, as fits the change. A short clip counts.
 2. **A run log**, committed in the pull request at `tests/results/runs/<branch>.log`, with every `/` in the branch name replaced by `-`. It is the log of a run of the pull request's code, and it ends with the run health summary below. A rerun replaces the file. The owning developer commits the log for its own pull request, so `tests/results/runs/` is the one folder every developer may write to.

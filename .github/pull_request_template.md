@@ -11,7 +11,7 @@
 ## Proof
 
 <!-- Required for any change in behaviour: the `proof` check comments on the pull request when it's missing.
-     A pull request that only changes docs, .claude/, .github/ or recorded results can delete this section.
+     A pull request that only changes documentation (.md or .txt files), .claude/, .github/ or recorded results can delete this section.
      See "Proof of a working change" in docs/SimRacingXR V-model development plan.md. -->
 
 **Screenshots:** <!-- paste or drag in screenshots or a short clip of the change working -->

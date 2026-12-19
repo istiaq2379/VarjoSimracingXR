@@ -30,7 +30,7 @@ jobs:
 
             // Changes to these paths alone need no proof.
             const exempt = (f) =>
-              /\.md$/i.test(f) ||
+              /\.(md|txt)$/i.test(f) ||
               /^(docs|\.claude|\.github|tests\/results)\//.test(f) ||
               ['.gitignore', '.gitattributes'].includes(f);
 
