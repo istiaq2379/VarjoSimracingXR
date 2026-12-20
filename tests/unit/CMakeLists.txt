@@ -36,8 +36,11 @@ function(srxr_unit_test_warnings target)
     endif()
 endfunction()
 
-# One folder per subsystem. frontend last: src/frontend reuses the srxr_openxr and
-# srxr_diagnostics targets that openxr and diagnostics add.
+# One folder per subsystem. config first: src/varjo and src/frontend add src/config only
+# when the srxr_config target doesn't exist yet, so tests/unit/config adds it once for all.
+# frontend last: src/frontend reuses the srxr_openxr and srxr_diagnostics targets that
+# openxr and diagnostics add.
+add_subdirectory(config)
 add_subdirectory(varjo)
 add_subdirectory(openxr)
 add_subdirectory(diagnostics)

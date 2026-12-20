@@ -41,6 +41,7 @@ public:
     {
         FakeRenderer& r = g_renderer;
         ++r.updateMeshCalls;
+        r.drawCallsAtLastUpdate = r.drawCalls;
         r.lastUpdate = mesh;
         for (uint32_t i = 0; mesh.positions != nullptr && i < 3 * mesh.vertexCount && i < 3 * kMaxRecordedMeshVertices; ++i) {
             r.lastUpdatePositions[i] = mesh.positions[i];

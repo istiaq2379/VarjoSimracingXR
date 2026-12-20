@@ -649,6 +649,26 @@ TEST(SrxrGameList, UT34_SeveralGamesKeepFileOrderAndSchemaFieldIsAccepted)
     EXPECT_EQ(r.list.games[1].exeCandidates.size(), 2u);
 }
 
+TEST(SrxrGameList, UT34_LauncherPanelSectionsAreAllowedAndNotChecked)
+{
+    // SrxrCli.h (5cc3781): "testMaskPanel" and "rigMaskPanel" are allowed and not checked by srxr.
+    const fs::path file = fs::path(SRXR_UT34_REPO_ROOT) / "config" / "launcher.json";
+    std::ifstream in(file, std::ios::binary);
+    ASSERT_TRUE(in);
+    std::stringstream ss;
+    ss << in.rdbuf();
+    EXPECT_TRUE(contains(ss.str(), "\"rigMaskPanel\"")) << "the shipped launcher.json has the section";
+    const std::string withBoth = "{ \"version\": 1, \"games\": [ { " + kMinimalGame + " } ],"
+                                 " \"testMaskPanel\": { \"anything\": 1 }, \"rigMaskPanel\": { \"writeIntervalMs\": 1, \"x\": [true] } }";
+    const auto r = cli::parseGameList(withBoth);
+    EXPECT_TRUE(r.ok) << r.error;
+    const std::string onlyRig = "{ \"version\": 1, \"games\": [ { " + kMinimalGame + " } ], \"rigMaskPanel\": {} }";
+    EXPECT_TRUE(cli::parseGameList(onlyRig).ok);
+    // Another unknown top-level field is still refused.
+    const std::string other = "{ \"version\": 1, \"games\": [ { " + kMinimalGame + " } ], \"rigMaskPanelX\": {} }";
+    EXPECT_FALSE(cli::parseGameList(other).ok);
+}
+
 TEST(SrxrGameList, UT34_CommentsAndByteOrderMarkAreAccepted)
 {
     const std::string text = "\xEF\xBB\xBF// my copy\n{ /* version */ \"version\": 1, // one game\n"
