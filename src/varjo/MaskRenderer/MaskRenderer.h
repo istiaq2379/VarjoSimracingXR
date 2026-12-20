@@ -67,16 +67,36 @@ struct MaskSessionDesc {
     // at session start. 0: exactly the initial mesh's counts (a later mesh can't be larger).
     uint32_t vertexCapacity = 0;
     uint32_t indexCapacity = 0;
+    // Indices [0, coreIndexCount) are core shells, drawn with both faces (an eye inside a
+    // mask still has it cut); the rest are soft rings, drawn with back faces culled, so
+    // a ring covers exactly its silhouette from outside and an eye inside a ring isn't
+    // tinted all over. 0: every index is a core shell (no rings; M3's call).
+    uint32_t coreIndexCount = 0;
 };
 
-// A replacement mesh for updateMesh, laid out as in MaskSessionDesc. alphas may not be
-// nullptr when vertexCount > 0. 0 vertices and 0 indices: no mask to draw.
+// A replacement mesh for updateMesh and beginMeshUpload, laid out as in MaskSessionDesc.
+// alphas may not be nullptr when vertexCount > 0. 0 vertices and 0 indices: no mask to draw.
 struct MaskMeshData {
     const float* positions = nullptr;
     uint32_t vertexCount = 0;
     const uint32_t* indices = nullptr;
     uint32_t indexCount = 0;
     const float* alphas = nullptr;
+    uint32_t coreIndexCount = 0;  // as MaskSessionDesc::coreIndexCount
+};
+
+// Checks a mesh fully: vertices and indices both zero or both not, the index count a
+// multiple of 3, every array present, every index below vertexCount, every alpha in
+// 0..1 (NaN fails), coreIndexCount a multiple of 3 and at most indexCount. False with
+// the cause. Loops over the whole mesh: run it where the mesh is built (MaskMeshStore::
+// publish, on the writer thread) or at session start, not per frame.
+inline bool checkMaskMesh(const MaskMeshData& mesh, MaskRendererError& error);
+
+// How far a chunked upload (beginMeshUpload) got.
+enum class MaskUploadStep {
+    InProgress,  // bytes are left; call stepMeshUpload again on a later frame
+    Ready,       // all in: finishMeshUpload switches the draws to the new mesh
+    Failed,      // error says why; the mesh in use stays
 };
 
 // One swapchain the game created, as the game asked for it (XrSwapchainCreateInfo).
@@ -102,11 +122,14 @@ struct MaskEyeDraw {
 };
 
 // GPU time of the mask draws since the last takeTiming (both eyes of one frame are
-// one sample when they are drawn in one call).
+// one sample when they are drawn in one call), and of the mesh upload steps apart.
 struct MaskTiming {
     uint32_t gpuSamples = 0;
     double gpuMeanMs = 0.0;
     double gpuMaxMs = 0.0;
+    uint32_t uploadGpuSamples = 0;
+    double uploadGpuMeanMs = 0.0;
+    double uploadGpuMaxMs = 0.0;
 };
 
 class MaskRenderer
@@ -135,6 +158,33 @@ public:
     // a missing array, an alpha outside 0..1); the previous mesh then stays in use.
     virtual bool updateMesh(const MaskMeshData& mesh, MaskRendererError& error) = 0;
 
+    // The same in steps, so a large mesh never costs one frame more than a byte budget
+    // (SR-07). FrameHook calls these on the render thread at the first draw of a frame,
+    // while it holds the MaskMeshStore lock, so the arrays stay valid and unchanged for
+    // as long as it keeps stepping the same mesh; a newer mesh starts again with
+    // beginMeshUpload (any upload in progress is dropped).
+    //   beginMeshUpload: remembers the arrays and checks the counts against the
+    //     capacities only; the contents must already have passed checkMaskMesh (the store
+    //     checks them when the mesh is published). False with the cause: nothing changes.
+    //   stepMeshUpload: copies up to byteBudget more bytes (0: all that is left) into
+    //     storage the draws don't use, with its own GPU timing (MaskTiming upload*).
+    //   finishMeshUpload: after Ready, the following draws use the new mesh.
+    // None allocates or waits. The defaults here do it in one go through updateMesh at
+    // finish (a renderer without double buffering; the unit tests' fake).
+    virtual bool beginMeshUpload(const MaskMeshData& mesh, MaskRendererError& error)
+    {
+        (void)error;
+        m_pendingMesh = mesh;
+        return true;
+    }
+    virtual MaskUploadStep stepMeshUpload(uint32_t byteBudget, MaskRendererError& error)
+    {
+        (void)byteBudget;
+        (void)error;
+        return MaskUploadStep::Ready;
+    }
+    virtual bool finishMeshUpload(MaskRendererError& error) { return updateMesh(m_pendingMesh, error); }
+
     // The swapchain is about to be destroyed: drop what addSwapchain made. Unknown keys are ignored.
     virtual void removeSwapchain(uint64_t key) = 0;
 
@@ -150,6 +200,9 @@ public:
 
     // Session end: release every GPU resource and the device reference. Safe to call twice.
     virtual void endSession() = 0;
+
+private:
+    MaskMeshData m_pendingMesh;  // the default beginMeshUpload's arrays
 };
 
 // Makes the renderer for the platform's graphics API (D3D11 on Windows), or nullptr
@@ -163,5 +216,29 @@ inline void MaskRendererError::set(const char* format, ...)
     va_start(args, format);
     std::vsnprintf(text, sizeof(text), format, args);
     va_end(args);
+}
+
+inline bool checkMaskMesh(const MaskMeshData& mesh, MaskRendererError& error)
+{
+    if ((mesh.vertexCount == 0) != (mesh.indexCount == 0) || mesh.indexCount % 3 != 0 || mesh.coreIndexCount % 3 != 0 ||
+        mesh.coreIndexCount > mesh.indexCount || (mesh.vertexCount > 0 && (mesh.positions == nullptr || mesh.alphas == nullptr)) ||
+        (mesh.indexCount > 0 && mesh.indices == nullptr)) {
+        error.set("malformed mask mesh (%u vertices, %u indices, %u core indices)", mesh.vertexCount, mesh.indexCount, mesh.coreIndexCount);
+        return false;
+    }
+    for (uint32_t i = 0; i < mesh.vertexCount; ++i) {
+        const float alpha = mesh.alphas[i];
+        if (!(alpha >= 0.0f && alpha <= 1.0f)) {  // also false for NaN
+            error.set("mask vertex %u has alpha %g, outside 0..1", i, static_cast<double>(alpha));
+            return false;
+        }
+    }
+    for (uint32_t i = 0; i < mesh.indexCount; ++i) {
+        if (mesh.indices[i] >= mesh.vertexCount) {
+            error.set("mask index %u is %u, not below the %u vertices", i, mesh.indices[i], mesh.vertexCount);
+            return false;
+        }
+    }
+    return true;
 }
 }  // namespace srxr

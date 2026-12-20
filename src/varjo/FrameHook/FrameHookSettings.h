@@ -39,6 +39,13 @@ struct FrameHookSettings {
     // source that is not available (no config folder): the M3 test box from the mask
     // settings, with its live box (what a test gets unless it sets one).
     std::function<RigMaskSource()> rigMaskSource;
+    // A new mask mesh (rig.json changed) goes to the GPU in steps of at most this many
+    // bytes, one step at the first mask draw of a frame, into buffers the draws don't
+    // use; the draws switch to it when it is all in. Bounds the frame-path cost of an
+    // edit (SR-07: layer CPU 0.3 ms): the largest mesh the cap allows (65536 vertices,
+    // 393216 indices, about 2.6 MB) takes about ten frames at 256 KiB. 0: all in one
+    // frame (what a test gets unless it sets one).
+    uint32_t maskUploadBytesPerFrame = 0;
     // true: the watchers poll on their own threads every live_reload_ms. false: no thread;
     // FrameHookLayer::pollMaskSettings() and pollRigMasks() run one check (unit tests: no sleeps, the
     // layer's injected clock).

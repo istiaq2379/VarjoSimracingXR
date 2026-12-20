@@ -63,7 +63,10 @@ struct FrameHookLayer::MaskSession {
     uint64_t meshSerial = 0;  // the frame the mesh was last checked in; 0: not yet
     uint32_t meshVertices = 0;
     uint32_t meshIndices = 0;  // 0: no mask to draw (frames go unmasked, reason no_masks)
-    uint64_t meshUploads = 0;  // updateMesh calls that succeeded this session
+    uint64_t meshUploads = 0;  // new meshes switched to this session
+    // The mesh being uploaded in steps (MaskRenderer::beginMeshUpload); 0: none.
+    uint64_t uploadGeneration = 0;
+    uint64_t uploadRestarts = 0;  // uploads dropped for a newer mesh this session
 
     Swapchain swapchains[kMaxSwapchains];
     bool reportedSwapchainOverflow = false;
@@ -105,6 +108,10 @@ struct FrameHookLayer::MaskSession {
     uint32_t windowPoseMismatch = 0;
     int64_t windowDrawNsSum = 0;
     int64_t windowDrawNsMax = 0;
+    uint32_t windowUploadSteps = 0;  // frames that ran an upload step
+    uint32_t windowUploadRestarts = 0;
+    int64_t windowUploadNsSum = 0;
+    int64_t windowUploadNsMax = 0;
 
     // Lock-free counters: written where the mask lock may be missed.
     std::atomic<uint32_t> frameReasons{0};     // UnmaskedReason bits noted in the frame in progress
@@ -127,6 +134,8 @@ struct FrameHookLayer::MaskSession {
         meshVertices = 0;
         meshIndices = 0;
         meshUploads = 0;
+        uploadGeneration = 0;
+        uploadRestarts = 0;
         for (Swapchain& swapchain : swapchains) {
             swapchain = Swapchain{};
         }
@@ -152,6 +161,10 @@ struct FrameHookLayer::MaskSession {
         windowPoseMismatch = 0;
         windowDrawNsSum = 0;
         windowDrawNsMax = 0;
+        windowUploadSteps = 0;
+        windowUploadRestarts = 0;
+        windowUploadNsSum = 0;
+        windowUploadNsMax = 0;
         frameReasons.store(0);
         windowReasons.store(0);
         sessionReasons.store(0);

@@ -29,8 +29,10 @@
 // no mask is left.
 
 #include "MaskGeometry.h"
+#include "RigConfig.h"
 
 #include <cstddef>
+#include <atomic>
 #include <cstdint>
 #include <mutex>
 #include <string>
@@ -61,7 +63,10 @@ struct LayerMask {
 // bounds the GPU buffers and the draw (mask GPU budget 0.5 ms, SR-07) whatever the list
 // asks for. 65536 vertices hold, for example, twelve 32 x 16 tori with four soft rings
 // each (12 * 5 * 512 = 30720) twice over; the index cap is six per vertex, a torus's ratio.
-inline constexpr std::size_t kMaxMaskVertices = 65536;
+// It is rig.json's own cap (config::kMaxMaskMeshVertices, which checkRigDocument and the
+// launcher hold to), so a rig the launcher accepts always fits the layer's buffers.
+inline constexpr std::size_t kMaxMaskVertices = static_cast<std::size_t>(config::kMaxMaskMeshVertices);
+static_assert(kMaxMaskVertices == 65536, "the layer's mesh cap and rig.json's must stay one value");
 inline constexpr std::size_t kMaxMaskIndices = 6 * kMaxMaskVertices;
 
 struct MaskMeshLimits {
@@ -73,28 +78,36 @@ struct MaskMeshReport {
     uint32_t drawn = 0;    // masks in the mesh
     uint32_t refused = 0;  // masks left out
     uint32_t shells = 0;   // core shells plus soft rings in the mesh
+    uint32_t skipped = 0;  // masks left out because real_world is 0 (nothing to show)
+    uint32_t coreIndices = 0;  // indices [0, coreIndices) are core shells; the soft rings' follow
     std::vector<std::string> lines;  // one per mask: drawn (shape, sizes, rings, alpha, counts) or refused (why)
 };
 
 // Rebuilds mesh and alphas (one alpha per mesh vertex) from masks, within limits.
-// Allocates (session start only). Returns true when at least one mask was drawn.
+// Allocates (setup or the watcher thread, never the frame path). Returns true when at
+// least one mask was drawn. A mask with realWorld 0 is skipped with a line (it would
+// write alpha 1, which the MIN blend ignores). The vertices are in mask order, core
+// then rings; the indices are every core shell's first, then every ring's.
 bool buildMaskMesh(const std::vector<LayerMask>& masks, const MaskMeshLimits& limits, detection::Mesh& mesh, std::vector<float>& alphas,
     MaskMeshReport& report);
 
 // The latest combined mesh, handed from the thread that builds it to the render thread
 // (M4: rig.json changes while the game runs). Writers: instance setup, then the rig.json
 // watcher thread (RigMaskWatcher.h). Readers: session start (read, may wait) and the
-// release hook on the render thread (tryTakeNewer: never waits, never allocates).
+// release hook on the render thread (tryUse, latestGeneration: never wait, never allocate).
 //
 // One copy behind a mutex. The writer builds the next mesh in its own storage, off the
 // frame path, and only copies it in here; reserve sizes this copy once, so a publish
 // within the reserved size never allocates either. The render thread uses the copy in
-// place (the renderer uploads it to its GPU buffers under the lock) and skips a frame's
-// check when the writer holds the lock; it tries again on the next frame.
+// place: the renderer uploads it to its spare GPU buffers in steps, one per frame, each
+// under the lock, and starts again when the generation has moved on in between. It skips
+// a frame's step when the writer holds the lock and tries again on the next frame.
 struct MaskMeshCounts {
     uint32_t masks = 0;    // masks drawn
     uint32_t refused = 0;  // masks left out
     uint32_t shells = 0;   // core shells and soft rings
+    uint32_t coreIndices = 0;  // indices before this are core shells (MaskMeshReport::coreIndices); 0 with no rings: all core
+    uint32_t skipped = 0;      // masks with real_world 0
 };
 
 struct MaskMeshView {
@@ -103,7 +116,7 @@ struct MaskMeshView {
     const uint32_t* indices = nullptr;
     uint32_t vertexCount = 0;
     uint32_t indexCount = 0;
-    MaskMeshCounts counts;
+    MaskMeshCounts counts;  // counts.coreIndices: as MaskMeshData::coreIndexCount
 };
 
 class MaskMeshStore
@@ -112,9 +125,12 @@ public:
     // Room for this many vertices and indices (setup only; allocates).
     void reserve(std::size_t vertices, std::size_t indices);
 
-    // Copies mesh and alphas in as the newest mesh (generation + 1). False, nothing
-    // changed, when alphas doesn't have one value per vertex or the counts don't fit 32 bits.
-    bool publish(const detection::Mesh& mesh, const std::vector<float>& alphas, const MaskMeshCounts& counts);
+    // Checks the mesh in full (checkMaskMesh: alphas in 0..1, every index below the
+    // vertex count, counts.coreIndices) and copies it in as the newest mesh (generation +
+    // 1). False, nothing changed and why set (when given), when alphas doesn't have one
+    // value per vertex, the counts don't fit 32 bits or the check fails. Writer threads
+    // only: the check loops over the whole mesh, so the render thread never has to.
+    bool publish(const detection::Mesh& mesh, const std::vector<float>& alphas, const MaskMeshCounts& counts, std::string* why = nullptr);
 
     // Render thread. When the lock is free and a mesh newer than seenGeneration is in,
     // calls use(view) under the lock, sets seenGeneration and returns true. Otherwise
@@ -128,6 +144,20 @@ public:
         }
         use(viewLocked());
         seenGeneration = m_generation;
+        return true;
+    }
+
+    // Render thread, every frame while a mesh is uploading in steps: when the lock is free
+    // and a mesh was published, calls use(view, generation) under the lock and returns
+    // true; otherwise false at once. The view stays valid only inside use. Never waits.
+    template <class Use>
+    bool tryUse(Use&& use)
+    {
+        std::unique_lock<std::mutex> lock(m_mutex, std::try_to_lock);
+        if (!lock.owns_lock() || m_generation == 0) {
+            return false;
+        }
+        use(viewLocked(), m_generation);
         return true;
     }
 
@@ -145,6 +175,8 @@ public:
     }
 
     uint64_t generation() const;
+    // The same without the lock (render thread: is there anything newer to take?).
+    uint64_t latestGeneration() const { return m_latest.load(std::memory_order_acquire); }
 
 private:
     MaskMeshView viewLocked() const;
@@ -154,6 +186,7 @@ private:
     std::vector<float> m_alphas;
     MaskMeshCounts m_counts;
     uint64_t m_generation = 0;
+    std::atomic<uint64_t> m_latest{0};  // m_generation, readable without the lock
 };
 
 // The shape's name for the log: "box", "cylinder" or "torus".
