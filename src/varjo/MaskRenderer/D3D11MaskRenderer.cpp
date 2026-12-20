@@ -40,9 +40,20 @@ cbuffer MaskConstants : register(b0)
     row_major float4x4 clipFromMesh;
 };
 
-float4 VsMesh(float3 position : POSITION) : SV_Position
+struct MeshVertex
 {
-    return mul(clipFromMesh, float4(position, 1.0));
+    float4 position : SV_Position;
+    float alpha : MASKALPHA;
+};
+
+// Each vertex carries its shell's alpha (LayerMasks.h: 1 - real_world at the core,
+// rising towards 1 across the soft rings).
+MeshVertex VsMesh(float3 position : POSITION, float alpha : MASKALPHA)
+{
+    MeshVertex output;
+    output.position = mul(clipFromMesh, float4(position, 1.0));
+    output.alpha = alpha;
+    return output;
 }
 
 // One triangle that covers the whole viewport: (-1, 1), (3, 1), (-1, -3).
@@ -53,7 +64,8 @@ float4 VsFull(uint id : SV_VertexID) : SV_Position
 }
 
 // Only alpha reaches the target (colour write mask alpha); colour stays the game's.
-float4 PsAlphaZero() : SV_Target { return float4(0.0, 0.0, 0.0, 0.0); }
+// The mesh's alpha goes through blend op MIN, so the smallest alpha at a pixel wins.
+float4 PsMask(MeshVertex input) : SV_Target { return float4(0.0, 0.0, 0.0, saturate(input.alpha)); }
 float4 PsAlphaOne() : SV_Target { return float4(0.0, 0.0, 0.0, 1.0); }
 )hlsl";
 
@@ -102,13 +114,15 @@ private:
 
     ComPtr<ID3D11VertexShader> m_vsMesh;
     ComPtr<ID3D11VertexShader> m_vsFull;
-    ComPtr<ID3D11PixelShader> m_psZero;
+    ComPtr<ID3D11PixelShader> m_psMask;
     ComPtr<ID3D11PixelShader> m_psOne;
     ComPtr<ID3D11InputLayout> m_layout;
-    ComPtr<ID3D11Buffer> m_vertices;
+    ComPtr<ID3D11Buffer> m_vertices;  // slot 0: three floats per vertex
+    ComPtr<ID3D11Buffer> m_alphas;    // slot 1: one float per vertex
     ComPtr<ID3D11Buffer> m_indices;
     ComPtr<ID3D11Buffer> m_constants;
-    ComPtr<ID3D11BlendState> m_blend;
+    ComPtr<ID3D11BlendState> m_blendReplace;  // force-alpha-one pass: alpha written as is
+    ComPtr<ID3D11BlendState> m_blendMin;      // mask mesh: alpha = min(mask, image)
     ComPtr<ID3D11RasterizerState> m_rasterizer;
     ComPtr<ID3D11DepthStencilState> m_depth;
     uint32_t m_indexCount = 0;
@@ -154,6 +168,13 @@ bool D3D11MaskRenderer::startSession(const MaskSessionDesc& desc, MaskRendererEr
         error.set("empty or malformed mask mesh (%u vertices, %u indices)", desc.vertexCount, desc.indexCount);
         return false;
     }
+    for (uint32_t i = 0; desc.alphas != nullptr && i < desc.vertexCount; ++i) {
+        const float alpha = desc.alphas[i];
+        if (!(alpha >= 0.0f && alpha <= 1.0f)) {  // also false for NaN
+            error.set("mask vertex %u has alpha %g, outside 0..1", i, static_cast<double>(alpha));
+            return false;
+        }
+    }
     m_device = static_cast<ID3D11Device*>(desc.nativeDevice);  // ComPtr assignment adds a reference
     HRESULT hr = m_device.As(&m_device1);
     if (FAILED(hr)) {
@@ -190,25 +211,28 @@ bool D3D11MaskRenderer::startSession(const MaskSessionDesc& desc, MaskRendererEr
         error.set("d3dcompiler_47.dll has no D3DCompile");
         return fail();
     }
-    ComPtr<ID3DBlob> vsMesh, vsFull, psZero, psOne;
+    ComPtr<ID3DBlob> vsMesh, vsFull, psMask, psOne;
     if (!compile(compileFn, "VsMesh", "vs_4_0", vsMesh, error) || !compile(compileFn, "VsFull", "vs_4_0", vsFull, error) ||
-        !compile(compileFn, "PsAlphaZero", "ps_4_0", psZero, error) || !compile(compileFn, "PsAlphaOne", "ps_4_0", psOne, error)) {
+        !compile(compileFn, "PsMask", "ps_4_0", psMask, error) || !compile(compileFn, "PsAlphaOne", "ps_4_0", psOne, error)) {
         return fail();
     }
     if (FAILED(hr = m_device->CreateVertexShader(vsMesh->GetBufferPointer(), vsMesh->GetBufferSize(), nullptr, m_vsMesh.GetAddressOf())) ||
         FAILED(hr = m_device->CreateVertexShader(vsFull->GetBufferPointer(), vsFull->GetBufferSize(), nullptr, m_vsFull.GetAddressOf())) ||
-        FAILED(hr = m_device->CreatePixelShader(psZero->GetBufferPointer(), psZero->GetBufferSize(), nullptr, m_psZero.GetAddressOf())) ||
+        FAILED(hr = m_device->CreatePixelShader(psMask->GetBufferPointer(), psMask->GetBufferSize(), nullptr, m_psMask.GetAddressOf())) ||
         FAILED(hr = m_device->CreatePixelShader(psOne->GetBufferPointer(), psOne->GetBufferSize(), nullptr, m_psOne.GetAddressOf()))) {
         error.set("creating the mask shaders failed, hr 0x%08lX", static_cast<unsigned long>(hr));
         return fail();
     }
-    const D3D11_INPUT_ELEMENT_DESC element = {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0};
-    if (FAILED(hr = m_device->CreateInputLayout(&element, 1, vsMesh->GetBufferPointer(), vsMesh->GetBufferSize(), m_layout.GetAddressOf()))) {
+    const D3D11_INPUT_ELEMENT_DESC elements[2] = {
+        {"POSITION", 0, DXGI_FORMAT_R32G32B32_FLOAT, 0, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
+        {"MASKALPHA", 0, DXGI_FORMAT_R32_FLOAT, 1, 0, D3D11_INPUT_PER_VERTEX_DATA, 0},
+    };
+    if (FAILED(hr = m_device->CreateInputLayout(elements, 2, vsMesh->GetBufferPointer(), vsMesh->GetBufferSize(), m_layout.GetAddressOf()))) {
         error.set("CreateInputLayout failed, hr 0x%08lX", static_cast<unsigned long>(hr));
         return fail();
     }
 
-    // The mesh, uploaded once (the box doesn't move; its anchor goes into the matrix).
+    // The mesh, uploaded once (the masks don't move; their anchor goes into the matrix).
     D3D11_BUFFER_DESC buffer = {};
     buffer.Usage = D3D11_USAGE_IMMUTABLE;
     buffer.ByteWidth = desc.vertexCount * 3 * sizeof(float);
@@ -216,6 +240,17 @@ bool D3D11MaskRenderer::startSession(const MaskSessionDesc& desc, MaskRendererEr
     D3D11_SUBRESOURCE_DATA data = {desc.positions, 0, 0};
     if (FAILED(hr = m_device->CreateBuffer(&buffer, &data, m_vertices.GetAddressOf()))) {
         error.set("creating the mask vertex buffer failed, hr 0x%08lX", static_cast<unsigned long>(hr));
+        return fail();
+    }
+    // The alphas, a second vertex stream; all 0 (the M3 hole) when the desc has none.
+    std::vector<float> zeroAlphas;  // session start only
+    if (desc.alphas == nullptr) {
+        zeroAlphas.assign(desc.vertexCount, 0.0f);
+    }
+    buffer.ByteWidth = desc.vertexCount * static_cast<UINT>(sizeof(float));
+    data.pSysMem = desc.alphas != nullptr ? desc.alphas : zeroAlphas.data();
+    if (FAILED(hr = m_device->CreateBuffer(&buffer, &data, m_alphas.GetAddressOf()))) {
+        error.set("creating the mask alpha buffer failed, hr 0x%08lX", static_cast<unsigned long>(hr));
         return fail();
     }
     buffer.ByteWidth = desc.indexCount * sizeof(uint32_t);
@@ -234,18 +269,31 @@ bool D3D11MaskRenderer::startSession(const MaskSessionDesc& desc, MaskRendererEr
         return fail();
     }
 
-    D3D11_BLEND_DESC blend = {};
-    blend.RenderTarget[0].BlendEnable = FALSE;
-    blend.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALPHA;
+    D3D11_BLEND_DESC blendReplace = {};
+    blendReplace.RenderTarget[0].BlendEnable = FALSE;
+    blendReplace.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALPHA;
+    // MIN on alpha (the factors are ignored for MIN, but must be valid): overlapping
+    // shells and masks keep the smallest alpha whatever the draw order, and the mask
+    // never raises the image's alpha. Colour is not written (write mask alpha only).
+    D3D11_BLEND_DESC blendMin = {};
+    blendMin.RenderTarget[0].BlendEnable = TRUE;
+    blendMin.RenderTarget[0].SrcBlend = D3D11_BLEND_ONE;
+    blendMin.RenderTarget[0].DestBlend = D3D11_BLEND_ZERO;
+    blendMin.RenderTarget[0].BlendOp = D3D11_BLEND_OP_ADD;
+    blendMin.RenderTarget[0].SrcBlendAlpha = D3D11_BLEND_ONE;
+    blendMin.RenderTarget[0].DestBlendAlpha = D3D11_BLEND_ONE;
+    blendMin.RenderTarget[0].BlendOpAlpha = D3D11_BLEND_OP_MIN;
+    blendMin.RenderTarget[0].RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALPHA;
     D3D11_RASTERIZER_DESC raster = {};
     raster.FillMode = D3D11_FILL_SOLID;
-    raster.CullMode = D3D11_CULL_NONE;  // the eye may be inside the box
+    raster.CullMode = D3D11_CULL_NONE;  // the eye may be inside a mask; both faces carry the same alpha
     raster.DepthClipEnable = FALSE;     // no near or far plane cuts a hole into the mask
     raster.ScissorEnable = TRUE;        // never outside the eye's rectangle
     D3D11_DEPTH_STENCIL_DESC depth = {};
     depth.DepthEnable = FALSE;
     depth.StencilEnable = FALSE;
-    if (FAILED(hr = m_device->CreateBlendState(&blend, m_blend.GetAddressOf())) ||
+    if (FAILED(hr = m_device->CreateBlendState(&blendReplace, m_blendReplace.GetAddressOf())) ||
+        FAILED(hr = m_device->CreateBlendState(&blendMin, m_blendMin.GetAddressOf())) ||
         FAILED(hr = m_device->CreateRasterizerState(&raster, m_rasterizer.GetAddressOf())) ||
         FAILED(hr = m_device->CreateDepthStencilState(&depth, m_depth.GetAddressOf()))) {
         error.set("creating the mask pipeline states failed, hr 0x%08lX", static_cast<unsigned long>(hr));
@@ -311,6 +359,11 @@ bool D3D11MaskRenderer::addSwapchain(uint64_t key, const MaskSwapchainDesc& desc
         if (format == 0) {
             error.set("swapchain format %lld (texture format %d) has no alpha channel the mask can write", static_cast<long long>(desc.format),
                 static_cast<int>(td.Format));
+            return false;
+        }
+        UINT support = 0;
+        if (FAILED(m_device->CheckFormatSupport(static_cast<DXGI_FORMAT>(format), &support)) || (support & D3D11_FORMAT_SUPPORT_BLENDABLE) == 0) {
+            error.set("swapchain view format %lld can't be blended on this device (the mask needs blend op MIN)", static_cast<long long>(format));
             return false;
         }
         if (i == 0) {
@@ -437,16 +490,15 @@ bool D3D11MaskRenderer::draw(uint64_t key, uint32_t imageIndex, const MaskEyeDra
         m_context->End(slot->begin.Get());
     }
 
-    const UINT stride = 3 * sizeof(float);
-    const UINT offset = 0;
-    ID3D11Buffer* vertexBuffer = m_vertices.Get();
+    const UINT strides[2] = {static_cast<UINT>(3 * sizeof(float)), static_cast<UINT>(sizeof(float))};
+    const UINT offsets[2] = {0, 0};
+    ID3D11Buffer* vertexBuffers[2] = {m_vertices.Get(), m_alphas.Get()};
     ID3D11Buffer* constants = m_constants.Get();
     m_context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     m_context->IASetIndexBuffer(m_indices.Get(), DXGI_FORMAT_R32_UINT, 0);
     m_context->VSSetConstantBuffers(0, 1, &constants);
     m_context->RSSetState(m_rasterizer.Get());
     const float blendFactor[4] = {0.0f, 0.0f, 0.0f, 0.0f};
-    m_context->OMSetBlendState(m_blend.Get(), blendFactor, 0xFFFFFFFFu);
     m_context->OMSetDepthStencilState(m_depth.Get(), 0);
 
     for (uint32_t e = 0; e < eyeCount; ++e) {
@@ -460,16 +512,18 @@ bool D3D11MaskRenderer::draw(uint64_t key, uint32_t imageIndex, const MaskEyeDra
         m_context->RSSetScissorRects(1, &scissor);
 
         if (m_forceAlphaOne) {
+            m_context->OMSetBlendState(m_blendReplace.Get(), blendFactor, 0xFFFFFFFFu);
             m_context->IASetInputLayout(nullptr);
             m_context->VSSetShader(m_vsFull.Get(), nullptr, 0);
             m_context->PSSetShader(m_psOne.Get(), nullptr, 0);
             m_context->Draw(3, 0);
         }
         m_context->UpdateSubresource(m_constants.Get(), 0, nullptr, eye.clipFromMesh, 0, 0);
+        m_context->OMSetBlendState(m_blendMin.Get(), blendFactor, 0xFFFFFFFFu);
         m_context->IASetInputLayout(m_layout.Get());
-        m_context->IASetVertexBuffers(0, 1, &vertexBuffer, &stride, &offset);
+        m_context->IASetVertexBuffers(0, 2, vertexBuffers, strides, offsets);
         m_context->VSSetShader(m_vsMesh.Get(), nullptr, 0);
-        m_context->PSSetShader(m_psZero.Get(), nullptr, 0);
+        m_context->PSSetShader(m_psMask.Get(), nullptr, 0);
         m_context->DrawIndexed(m_indexCount, 0, 0);
     }
 
@@ -507,13 +561,15 @@ void D3D11MaskRenderer::endSession()
     m_timingAvailable = false;
     m_vsMesh.Reset();
     m_vsFull.Reset();
-    m_psZero.Reset();
+    m_psMask.Reset();
     m_psOne.Reset();
     m_layout.Reset();
     m_vertices.Reset();
+    m_alphas.Reset();
     m_indices.Reset();
     m_constants.Reset();
-    m_blend.Reset();
+    m_blendReplace.Reset();
+    m_blendMin.Reset();
     m_rasterizer.Reset();
     m_depth.Reset();
     m_state.Reset();
