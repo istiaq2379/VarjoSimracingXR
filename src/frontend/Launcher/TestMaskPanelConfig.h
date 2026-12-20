@@ -26,7 +26,8 @@ struct Range {
 };
 
 struct PanelConfig {
-    std::int64_t writeIntervalMs = 0;  // at most one write per interval while a slider is dragged
+    std::int64_t writeIntervalMs = 0;  // at most one write per interval while a slider is dragged (and between retries)
+    float maxBoxSizeM = 0.0f;          // the layer's limit on each box size (MaskSettings.h kMaxMaskBoxSizeM); written sizes are clamped to it
     BoxValues defaults;                // shown for keys test-mask.cfg lacks, and by "Reset to defaults"
     Range holeScalePercent;            // the uniform hole size factor, percent of the base size
     Range boxSizeCm;                   // each of width, height, depth (base size), centimetres
@@ -44,8 +45,11 @@ struct PanelConfigResult {
 
 // Reads and checks the "testMaskPanel" section of launcher.json text, with the rules
 // of schemas/launcher.schema.json: every field required, no unknown fields, each range
-// min < max, writeIntervalMs an integer from 10 to 2000, holeScalePercent.min and
-// boxSizeCm.min > 0, defaults.boxSizeM > 0, and each default inside its slider range.
+// min < max, writeIntervalMs an integer from 10 to 2000, maxBoxSizeM > 0,
+// holeScalePercent.min and boxSizeCm.min > 0, defaults.boxSizeM > 0 and at most
+// maxBoxSizeM, each default inside its slider range, and boxSizeCm.max x
+// holeScalePercent.max at most maxBoxSizeM (so the sliders alone can't pass the
+// layer's limit; a bigger size read from the file is clamped when written).
 // The rest of the file (the game list) is srxr's and isn't checked here.
 PanelConfigResult parsePanelConfig(std::string_view launcherJsonText);
 

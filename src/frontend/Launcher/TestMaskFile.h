@@ -64,6 +64,13 @@ struct PanelState {
     static PanelState fromValues(const BoxValues& values);
 };
 
+// The layer refuses a whole file whose box_size_m has a value above its limit
+// (MaskSettings.h kMaxMaskBoxSizeM, 5 m), so the launcher never writes one: each size
+// above maxSizeM is set to maxSizeM. maxSizeM is launcher.json's
+// testMaskPanel.maxBoxSizeM; 0 or less means no limit. Returns true when a size was
+// clamped.
+bool clampBoxSize(BoxValues& values, float maxSizeM);
+
 // ---- Keys ----------------------------------------------------------------------
 
 inline constexpr const char* kFileName = "test-mask.cfg";
@@ -94,10 +101,11 @@ struct ParseResult {
 
 // Reads the text as the layer does. Refused (ok false): a line that isn't blank or a
 // comment and has no '=', and a bad value for one of the four managed keys (box_size_m
-// needs three numbers > 0). A key isLayerKey doesn't know is a warning, not a refusal:
+// needs three numbers > 0, and each at most maxSizeM when maxSizeM > 0, as the layer
+// refuses a bigger one). A key isLayerKey doesn't know is a warning, not a refusal:
 // the file is still merged into and the line kept. Values of the layer's other keys
 // are left for the layer to check.
-ParseResult parseTestMaskText(std::string_view text, const BoxValues& defaults);
+ParseResult parseTestMaskText(std::string_view text, const BoxValues& defaults, float maxSizeM = 0.0f);
 
 // ---- Writing -----------------------------------------------------------------------
 
@@ -126,7 +134,10 @@ std::string newFileText(const BoxValues& values);
 // When to write while a slider is dragged: at most once per interval while editing,
 // and at once when the edit ends (the slider is released). Times are milliseconds on
 // a steady clock. The interval is launcher.json's testMaskPanel.writeIntervalMs; 0
-// (the default until it is set) writes at every change.
+// (the default until it is set) writes at every change. A failed write stays pending
+// and is tried again once the interval has passed, editing or not, so a write that
+// fails on release is not lost and a lasting failure is tried at most once per
+// interval.
 class WriteThrottle {
 public:
     explicit WriteThrottle(std::int64_t intervalMs = 0) : intervalMs_(intervalMs) {}
@@ -142,16 +153,24 @@ public:
     // nothing was written yet, or at least the interval has passed since the last write.
     bool shouldWrite(std::int64_t nowMs, bool editing) const;
 
-    // A write was made (or tried) at nowMs: the change is no longer pending.
+    // A write succeeded at nowMs: the change is no longer pending.
     void written(std::int64_t nowMs);
+    // A write failed at nowMs: the change stays pending, tried again after the interval.
+    void failed(std::int64_t nowMs);
+    bool lastFailed() const { return lastFailed_; }
 
     // Drops a pending change without writing (e.g. the file was read again).
-    void discard() { pending_ = false; }
+    void discard()
+    {
+        pending_ = false;
+        lastFailed_ = false;
+    }
 
 private:
     std::int64_t intervalMs_;
     bool pending_ = false;
     std::optional<std::int64_t> lastWriteMs_;
+    bool lastFailed_ = false;
 };
 
 // ---- Files (std::filesystem, with a seam for the atomic replace) ----------------------
@@ -170,7 +189,8 @@ struct LoadResult {
     std::string error;    // why it can't be read or parsed
     std::vector<std::string> warnings;  // ParseResult::warnings
 };
-LoadResult loadTestMaskFile(const std::filesystem::path& file, const BoxValues& defaults);
+// maxSizeM as for parseTestMaskText.
+LoadResult loadTestMaskFile(const std::filesystem::path& file, const BoxValues& defaults, float maxSizeM = 0.0f);
 
 // Writes `text` next to `file` as "<file>.tmp" and replaces `file` with it, creating
 // the folder when it is missing. The temp file is removed when the replace fails.
@@ -179,6 +199,7 @@ bool writeFileAtomic(const std::filesystem::path& file, const std::string& text,
 struct WriteResult {
     bool ok = false;
     bool replacedUnreadable = false;   // the file didn't parse: it was kept as backup and a new one written
+    bool sizeClamped = false;          // a size was above maxSizeM and was written as maxSizeM
     std::filesystem::path backup;      // "<file>.bak" when replacedUnreadable
     std::string error;
 };
@@ -188,6 +209,9 @@ struct WriteResult {
 // that doesn't parse (parseTestMaskText) is not merged into, since the layer would
 // still refuse it: it is copied to "<file>.bak" and replaced by newFileText(values).
 // A file that exists but can't be read is left alone (ok false).
-WriteResult writeTestMaskFile(const std::filesystem::path& file, const BoxValues& values, const ReplaceFileFn& replace);
+// The values are first clamped with clampBoxSize(maxSizeM), and maxSizeM is passed to
+// parseTestMaskText for the check of the current file.
+WriteResult writeTestMaskFile(const std::filesystem::path& file, const BoxValues& values, const ReplaceFileFn& replace,
+                              float maxSizeM = 0.0f);
 
 }  // namespace srxr::frontend::testmask
