@@ -4,13 +4,13 @@
 | --- | --- |
 | Plan ID | IT-03 (IF-01, IF-02, IF-10): "Layer cuts one hard-coded box in iRacing. Pass when: real hands visible through the box while driving" |
 | Milestone | M3 "First hole in iRacing": the layer cuts one hard-coded box into iRacing's frame and your real hands show through it |
-| Also checks | SR-01 (alpha blend with source alpha, passthrough only inside the box), SR-11 (any error falls back to pass-through), SR-07 (the draw's CPU and GPU time, recorded), SR-14, ST-08 (no license notification, recorded) |
+| Also checks | SR-01 (alpha blend with source alpha, passthrough only inside the box), SR-11 (any error falls back to pass-through), SR-07 (the draw's CPU and GPU time, recorded), SR-14 (including the launcher's Test mask sliders moving the box live, Part F), ST-08 (no license notification, recorded) |
 | Optional | IT-15, iRacing part (Part E): the Khronos core validation layer after SimRacingXR, this time with masking on. Plan step 3 asks for it once before the route is picked |
 | Gate | **G1 "Route chosen"**: IT-03 passes (alpha in the game frame), or IT-10 passes as the approved Plan B. G1 also needs the chosen route set in the build (varjo-xr4-integration-dev) |
 | Status | Not run |
-| Checklist | integration-tester, written 2026-12-20 against branch `varjo-xr4-integration-dev/m3-first-hole` at e2f6f63 |
+| Checklist | integration-tester, written 2026-12-20 against branch `varjo-xr4-integration-dev/m3-first-hole` at e2f6f63; Part F (the launcher's sliders) added 2026-12-20 at 716c55b |
 | Run by | The driver, on PC gunner2379 (Varjo XR-4, Legacy license) |
-| Time | About 40 minutes, plus 10 for Part E |
+| Time | About 40 minutes, plus 10 for Part E and 20 for Part F |
 
 ## Before you start
 
@@ -31,7 +31,7 @@ The layer log `%LOCALAPPDATA%\SimRacingXR\logs\SimRacingXR_Layer.log` is **repla
 
 ## Turning masking on, and moving the box
 
-Two ways; both are read once, when the sim starts, so a change needs a new session.
+Two ways; both are read once, when the sim starts, so a change needs a new session. The one exception: in mode mask, the box's size, tilt and position (`box_size_m`, `box_rotation_deg`, `box_center_m`) in the file also follow while the sim runs, checked every `live_reload_ms` (250 ms by default). That is what the launcher's Test mask sliders use (Part F). Everything else, `mode` included, still needs a new session.
 
 - **The settings file (use this one).** Create `%LOCALAPPDATA%\SimRacingXR\config\test-mask.cfg` in Notepad (create the `config` folder if it isn't there; save as "All files" so it doesn't become `.cfg.txt`):
 
@@ -75,7 +75,7 @@ If the file has a bad line, the layer ignores the whole file and masking stays o
    Get-ChildItem C:\SimRacingXR\rig -Recurse | Unblock-File
    ```
 
-3. **Make a results folder** `C:\SimRacingXR\it03\` with subfolders `fit`, `mask` and `passthrough`.
+3. **Make a results folder** `C:\SimRacingXR\it03\` with subfolders `fit`, `mask`, `passthrough` and `sliders`.
 4. **Register the layer** again with `SimRacingXR_Launcher.exe`, **Register layer** (the DLL path is the new rig folder). Lights green; close the launcher.
 5. **Write `test-mask.cfg`** with the default box as above.
 6. **PowerShell** in `C:\SimRacingXR\rig` (administrator only if IT-02 needed it):
@@ -157,6 +157,33 @@ Only if the Khronos core validation layer (`XrApiLayer_core_validation.dll` and 
 
 IT-15's iRacing part passes when `core-validation.txt` has no error that comes from SimRacingXR and the order is recorded. Send the file either way; I sort out with openxr-integration-dev which errors are iRacing's own. IT-15 stays open for LMU and ACE.
 
+## Part F: the launcher's sliders, hole size, tilt and position (SR-14)
+
+The **Test mask (M3)** panel in `SimRacingXR_Launcher.exe` writes `test-mask.cfg` while you drive. In mode mask the layer checks the file every `live_reload_ms` (250 ms by default; the panel writes at most every 100 ms while you drag), and the box's size, tilt and position follow with no restart. `mode` (and every other key) still needs a new sim start.
+
+Do Part F only once the hole has shown in iRacing (Part C), after Part D (or Part E), in its own sessions, so the logs from Parts C and D are already copied.
+
+To see the panel from the car: Varjo Base's desktop view in the headset, lift the headset between moves, or have a helper drag the sliders while you watch. Put the launcher window where you can reach it before you join.
+
+27. **Set up.** Use a **new** PowerShell in `C:\SimRacingXR\rig` with no `SRXR_MASK_*` variables (a box variable wins over the file, and its slider would then do nothing). If the file is still named `test-mask.cfg.off`, rename it back to `test-mask.cfg`. Open it in Notepad: it must say `mode = mask` and hold your box from step 10. Add two comments of your own so step 36 can check they survive: a line `# IT-03 hand comment` on its own, and ` # keep me` at the end of the `mode = mask` line. Save.
+28. **Start and join:** `.\srxr.exe launch iracing`, a test drive with the same car and track, driving position, recentre. The hole shows as in Part C. Stay in the pits or roll slowly down a straight for steps 29 to 34.
+29. **Open the panel:** start `C:\SimRacingXR\rig\SimRacingXR_Launcher.exe` and open **Test mask (M3)**. It shows Mode `mask`, your box sizes in Width, Height and Depth, and Hole size 100 %. Screenshot it. If the panel shows an error instead of sliders, screenshot the error and stop Part F (the error names the field).
+30. **Hole size:** drag **Hole size** slowly from 100 % to about 200 %, then back to 100 %. The hole grows and shrinks with the slider, within about a quarter of a second; a lag you can count (a second or more) is a fail. No stutter, hitch, flicker or black frame in the game while you drag; the image outside the box unchanged. **Capture this one:** a short phone clip through one lens (about 10 s, slider moving), or two headset view screenshots (Varjo Base mirror view, Win+Shift+S), one at 100 % and one at 200 %.
+31. **Tilt:** **Pitch** to +30: the box tilts about the left-right axis with its far edge (away from you) up and its near edge down. Back to 0, then **Roll** to -20: the box tilts sideways with its right side down. Write down what you saw; if either tilts the other way, say which. Put Pitch and Roll back to 0.
+32. **Position:** open **Position (box centre)** and raise **y** by 10 cm (Ctrl+click to type: your value plus 10). The box moves up by 10 cm, about a hand's width, and doesn't move sideways or forward. Put it back.
+33. **Size limit:** the shipped ranges can't reach the layer's 5 m limit (150 cm x 300 % = 4.5 m), so make a big base first. In Notepad set `box_size_m = 2.0, 0.35, 0.4` and save (the box in the game gets 2 m wide within a quarter of a second), then click **Reload from file** in the panel (Width 200 cm, Hole size 100 %). Drag **Hole size** to its maximum (300 %). An amber note says the size was clamped; the grey `box_size_m = ...` line shows a width of `5` and no number above 5; the box in the game stays (it doesn't vanish or jump back to an older size). Screenshot the panel with the amber note.
+34. **Reset to defaults:** click **Reset to defaults**. Within a quarter of a second the box is back to the default: 60 cm wide, 35 cm high, 40 cm deep, 35 cm below and 50 cm ahead of your eyes, not tilted (not your step 10 box; that is expected). Mode stays `mask`. The grey lines show `box_size_m = 0.6, 0.35, 0.4 (100 % of the base)`, `box_rotation_deg = 0, 0, 0` and `box_center_m = 0, -0.35, -0.5`.
+35. **Mode to passthrough:** set **Mode** to `passthrough`. **Nothing changes in the headset**: the hole stays, and Hole size still moves it (try it once, then back to 100 %). Quit cleanly, close the iRacing UI fully and copy `SimRacingXR_Layer.log` to `C:\SimRacingXR\it03\sliders\` before the next start replaces it. Then `.\srxr.exe launch iracing` again, join a test drive: **the hole is gone**, iRacing looks as in IT-02. Quit cleanly and copy that layer log to `it03\sliders\` as `SimRacingXR_Layer-passthrough.log`; it must say `Mode passthrough: frames are timed and pass through unchanged` and have no `mask` lines.
+36. **The file:** open `test-mask.cfg` in Notepad next to the panel and screenshot both. It has `mode = passthrough` and `box_center_m`, `box_size_m`, `box_rotation_deg` with exactly the values in the panel's grey lines; the first `# SimRacingXR test mask ...` line, your `# IT-03 hand comment` line and the ` # keep me` comment on the `mode` line are all still there; no key appears twice. In `%LOCALAPPDATA%\SimRacingXR\config\` there is **no `test-mask.cfg.tmp`** (and no `test-mask.cfg.bak`: the file was never unreadable); screenshot the folder. Copy `test-mask.cfg` to `it03\sliders\`.
+37. **Check the sliders log** (the first one copied in step 35), lines start with the seconds since the sim started in brackets:
+    - `Live box on: box_center_m, box_size_m and box_rotation_deg follow the settings file, checked every <n> ms; ...`. Write down `<n>` (250 unless the file sets `live_reload_ms`).
+    - `Mask box now (live): size ... rotation ... centre ...` lines during steps 30 to 34: **at most one a second** (no two with the same whole second in brackets), and after step 34 the last one shows the defaults (size 0.600 x 0.350 x 0.400 m, rotation 0.0, centre 0.000, -0.350, -0.500).
+    - The `mask on | masked N of M frames` lines through the slider steps still have N equal or nearly equal to M, `lock misses` 0 or near, and no `Masking off for this session:` line and no `| cause:`.
+    - Once, after step 35: `Mask settings: mode changed in ...; only the box's centre, size and rotation are live, the rest needs a game restart and is ignored until then`.
+    - No `Mask settings: refused` line (step 33's clamp must keep the file valid) and no `Caught an exception`.
+
+If a slider does nothing at all: check for `SRXR_MASK_*` variables (`Get-ChildItem Env:SRXR_MASK_*` in the PowerShell that ran srxr) and for a `Live box off` line in the log (`live_reload_ms = 0`); note what you found.
+
 ## Pass criteria
 
 **IT-03 passes when all of these hold:**
@@ -171,6 +198,14 @@ IT-15's iRacing part passes when `core-validation.txt` has no error that comes f
 
 6. The run log (step 22) says `result=PASS`.
 7. fps with masking (step 17) is the same as the passthrough run (step 23) and as IT-02, within what the readout normally wanders. If not, write down all three; I raise it with varjo-xr4-integration-dev.
+8. The launcher's sliders move the box live (Part F, SR-14), all of these:
+   - Hole size grows and shrinks the hole within about a quarter of a second, with no stutter, flicker or black frame (step 30).
+   - Pitch +30 and Roll -20 tilt the box the way step 31 says; Position y +10 cm moves it up (step 32).
+   - Hole size at its maximum on a 2 m base shows the amber clamped note, and the written size is no bigger than 5 m with no `Mask settings: refused` (step 33).
+   - Reset to defaults puts the default box back (step 34).
+   - Mode passthrough changes nothing until the restart; after it the hole is gone and the log says `Mode passthrough` (step 35).
+   - `test-mask.cfg` holds the grey-line values, the hand comments are kept, no `.tmp` is left (step 36).
+   - The log has `Mask box now (live)` lines at most one a second and the `mode changed` line once, masking stays on with no cause (step 37).
 
 **Recorded, not pass or fail for IT-03:** the final box values, the recentre behaviour (step 16; it must work for ST-01 later), `draw cpu ms` and `gpu ms` (SR-07: `hook_cpu_ms_p99` plus `draw cpu ms` max against 0.3 ms, `gpu ms` max against 0.5 ms; ST-05 judges them), `pose mismatch`, the license notification (ST-08), the swapchain format and size, the foveation setting. Part E is its own IT-15 row.
 
@@ -181,15 +216,17 @@ IT-15's iRacing part passes when `core-validation.txt` has no error that comes f
 - **`Mask settings: refused` or the box is in the wrong place:** fix the file and rerun; not a route failure.
 - **Masking on but the box swims or lags (`pose mismatch` high), or the image outside the box changed:** a layer fault, to varjo-xr4-integration-dev, with the log and clip.
 - **Layer didn't load at all:** go back to IT-02.
+- **Part F fails** (a slider doesn't move the box, lags by a second or more, stutters, tilts the wrong way, the clamp lets the layer refuse the file, the file loses a comment or keeps a `.tmp`): IT-03 itself still stands on criteria 1 to 5; M3 doesn't pass. The box, tilt sign and log faults go to varjo-xr4-integration-dev, the panel and file faults to frontend-dev, with the clip, screenshots, log and file.
 
 ## What to send back
 
-1. **Screenshots and captures:** the headset view or photo with your hands in the box (step 18), the phone clip if you made one, the srxr_runlog summary (step 22).
+1. **Screenshots and captures:** the headset view or photo with your hands in the box (step 18), the phone clip if you made one, the srxr_runlog summary (step 22). Part F: **the clip or the before and after screenshots of the Hole size change (step 30)**, the panel at start (step 29) and with the amber note (step 33), the file next to the panel and the config folder listing (step 36).
 2. **Files**, as attachments or the folder name:
    - `C:\SimRacingXR\it03\varjo-xr4-integration-dev-m3-first-hole.log` (I commit it to `tests/results/runs/varjo-xr4-integration-dev-m3-first-hole.log`)
    - `mask\SimRacingXR_Layer.log`, `mask\srxr-launch.log`, `mask\test-mask.cfg`
    - `passthrough\SimRacingXR_Layer.log`
    - Anything in `fit\` if masking didn't work
+   - Part F: `sliders\SimRacingXR_Layer.log`, `sliders\SimRacingXR_Layer-passthrough.log`, `sliders\test-mask.cfg`
    - Part E only: `core-validation.txt`, `validation\SimRacingXR_Layer.log`, the DebugView output if any
 3. **The record table below**, filled in (plain text in a message is fine).
 
@@ -219,6 +256,15 @@ IT-15's iRacing part passes when `core-validation.txt` has no error that comes f
 | Passthrough run log says `Mode passthrough`, no mask lines (step 24) | |
 | Foveation-off rerun, if done: box works? | |
 | Part E: run or skipped; validation errors (count, any naming SimRacingXR); layer order | |
+| Part F: panel opened with Mode mask and your values? (step 29) | |
+| Hole size 100 % to 200 % and back: how fast it followed; stutter or flicker? Clip or screenshots sent? (step 30) | |
+| Pitch +30 / Roll -20: which way it tilted (step 31) | |
+| Position y +10 cm: moved up? (step 32) | |
+| Clamp: amber note shown? grey `box_size_m` line; box stayed? (step 33) | |
+| Reset to defaults: box back to the default? (step 34) | |
+| Mode passthrough: no change before the restart? Hole gone after it? (step 35) | |
+| test-mask.cfg: grey-line values, comments kept, no `.tmp`, no `.bak`? (step 36) | |
+| Log: `Live box on` ms; `Mask box now (live)` at most one a second; `mode changed` line; any `refused` (step 37) | |
 | Anything unexpected | |
 
 ## Results summary (fill in)
@@ -231,6 +277,7 @@ IT-15's iRacing part passes when `core-validation.txt` has no error that comes f
 | IT-03: log Masking on, masked N of M, no fallback | not run | |
 | M3: run log `result=PASS` | not run | p99: ms |
 | M3: fps same as passthrough and IT-02 | not run | mask / passthrough / IT-02: |
+| M3: launcher sliders move the box live (Part F) | not run | |
 | IT-15 (iRacing part, optional) | not run | |
 
 ## How I record it
@@ -241,6 +288,7 @@ One row per run in `tests/results/integration.csv` (`test_id,commit,date,status,
 IT-03,<commit>,<YYYY-MM-DD>,pass,"M3 iRacing, route alpha in game frame; Varjo Base <ver>; box <center>/<size> <anchor>; hands visible, outside unchanged; masked <N> of <M> typical, reasons -; draw cpu max <x> ms, gpu max <y> ms; run log PASS p99 <z> ms; fps mask/passthrough/IT-02 <a>/<b>/<c>; recentre <ok|note>; license notification <none|text>"
 IT-03,<commit>,<YYYY-MM-DD>,fail,"M3 iRacing, route alpha in game frame; box black, log Masking on with no cause: runtime ignores alpha; next: passthrough mesh, then Plan B (IT-10)"
 IT-03,<commit>,<YYYY-MM-DD>,fail,"M3 iRacing; unmasked because view_count_not_2 (quad views on); works with foveation off: <yes|no>; to varjo-xr4-integration-dev"
+IT-03,<commit>,<YYYY-MM-DD>,pass,"M3 Part F, launcher sliders (SR-14): hole size 100-200 % followed in <~0.25 s>, no stutter; pitch +30 far edge up, roll -20 right side down; y +10 cm up; clamp note, written width 5 m, no refused; reset ok; mode passthrough only after restart; cfg grey-line values, comments kept, no .tmp; Mask box now lines <= 1/s; clip <file>"
 IT-15,<commit>,<YYYY-MM-DD>,<pass|fail>,"iRacing only, masking on; <n> validation errors, <n> from SimRacingXR; order <order | not seen>"
 ```
 
