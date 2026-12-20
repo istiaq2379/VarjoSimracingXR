@@ -271,8 +271,6 @@ LayerMode FrameHookLayer::configureMasking(PFN_xrGetInstanceProcAddr next, XrIns
             m_log.writeOutsideFrame("%s", line.c_str());
         }
         m_maskSettings = load.settings;
-        // The start box, before any hook or watcher can read or write the live box.
-        m_liveBox.publish(maskBoxValues(m_maskSettings, m_maskSettings));
         if (load.settings.mode == LayerMode::Off) {
             return LayerMode::Off;
         }
@@ -281,6 +279,9 @@ LayerMode FrameHookLayer::configureMasking(PFN_xrGetInstanceProcAddr next, XrIns
             return LayerMode::PassThrough;
         }
 
+        // Mode mask only (MaskStatus::boxPublishes stays 0 in the other modes): the start
+        // box, before any hook or watcher can read or write the live box.
+        m_liveBox.publish(maskBoxValues(m_maskSettings, m_maskSettings));
         m_nextCreateSession.store(resolveMask<PFN_xrCreateSession>(next, instance, "xrCreateSession"));
         m_nextDestroySession.store(resolveMask<PFN_xrDestroySession>(next, instance, "xrDestroySession"));
         m_nextCreateSwapchain.store(resolveMask<PFN_xrCreateSwapchain>(next, instance, "xrCreateSwapchain"));
@@ -625,7 +626,7 @@ FrameHookLayer::MaskStatus FrameHookLayer::maskStatus()
     std::snprintf(status.cause, sizeof(status.cause), "%s", m_mask->cause);
     lock.unlock();
     MaskBoxValues box;
-    for (int attempt = 0; attempt < 1000 && !m_liveBox.tryRead(box); ++attempt) {
+    for (int attempt = 0; attempt < 1000 && m_liveBox.publishes() > 0 && !m_liveBox.tryRead(box); ++attempt) {
         std::this_thread::yield();  // a publish in progress; not the frame path, so wait a little
     }
     for (int k = 0; k < 3; ++k) {
