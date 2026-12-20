@@ -1,5 +1,6 @@
 # Configuration subsystem (frontend-dev): srxr_config (SR-14, IF-06).
-# Today: the JSON reader and writer (Json/JsonValue) that every config file goes through.
+# Today: the JSON reader and writer (Json/JsonValue) that every config file goes through,
+# and the JSON Schema checker (Json/JsonSchema, UT-18).
 #
 # Plain C++17 with no OpenXR, Varjo, D3D or third-party headers, so CI unit-tests it
 # without a headset. Builds on its own (cmake -S src/config -B build/config) or through
@@ -15,7 +16,8 @@ if(NOT CMAKE_CXX_STANDARD)
 endif()
 
 add_library(srxr_config STATIC
-    Json/JsonValue.cpp)
+    Json/JsonValue.cpp
+    Json/JsonSchema.cpp)
 target_include_directories(srxr_config PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/Json")
 target_compile_features(srxr_config PUBLIC cxx_std_17)
