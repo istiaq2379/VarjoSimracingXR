@@ -182,4 +182,80 @@ srxr::MaskSettingsFile fakeMaskSettingsFile(const std::shared_ptr<FakeMaskFile>&
     };
     return f;
 }
+void FakeRigFile::write(const std::string& newText, int64_t modified)
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    text = newText;
+    stamp = srxr::MaskFileStamp{modified, static_cast<uint64_t>(newText.size())};
+}
+
+void FakeRigFile::remove()
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    text.reset();
+    stamp.reset();
+}
+
+void FakeRigFile::failReads(int64_t modified)
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    text.reset();
+    stamp = srxr::MaskFileStamp{modified, 1};
+}
+
+int FakeRigFile::reads()
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    return readCalls;
+}
+
+int FakeRigFile::stats()
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    return statCalls;
+}
+
+std::filesystem::path fakeRigFolder()
+{
+#ifdef _WIN32
+    return std::filesystem::path(L"C:\\Users\\ut\\AppData\\Local\\SimRacingXR\\config");
+#else
+    return std::filesystem::path("/Users/ut/AppData/Local/SimRacingXR/config");
+#endif
+}
+
+srxr::RigMaskSource fakeRigMaskSource(const std::shared_ptr<FakeRigFile>& file)
+{
+    srxr::RigMaskSource source;
+    source.available = true;
+    source.folder = fakeRigFolder();
+    source.pathForLog = "fake/rig.json";
+    source.read = [file](const std::filesystem::path& path) {
+        std::lock_guard<std::mutex> lock(file->mutex);
+        ++file->readCalls;
+        file->lastReadPath = path;
+        srxr::config::FileRead r;
+        if (!file->stamp) {
+            r.status = srxr::config::FileRead::Status::Missing;
+        } else if (!file->text) {
+            r.status = srxr::config::FileRead::Status::Failed;
+            r.error = "UT fake rig.json can't be read";
+        } else {
+            r.status = srxr::config::FileRead::Status::Ok;
+            r.text = *file->text;
+        }
+        return r;
+    };
+    source.stat = [file]() -> std::optional<srxr::MaskFileStamp> {
+        std::lock_guard<std::mutex> lock(file->mutex);
+        ++file->statCalls;
+        if (!file->statQueue.empty()) {
+            const std::optional<srxr::MaskFileStamp> next = file->statQueue.front();
+            file->statQueue.erase(file->statQueue.begin());
+            return next;
+        }
+        return file->stamp;
+    };
+    return source;
+}
 }  // namespace srxr_test
