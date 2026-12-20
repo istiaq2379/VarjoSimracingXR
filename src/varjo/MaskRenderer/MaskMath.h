@@ -114,6 +114,46 @@ inline Mat4 clipFromMesh(const Fov& fov, const Pose& eyePose, const Pose& spaceF
     return multiply(projectionFromFov(fov, nearM, farM), multiply(viewFromPose(eyePose), fromPose(spaceFromMesh)));
 }
 
+// Clip space from mesh space for one eye, with spaceFromMesh as a matrix (it may scale):
+// projection * view * spaceFromMesh. With an identity scale this is clipFromMesh above.
+inline Mat4 clipFromMeshMatrix(const Fov& fov, const Pose& eyePose, const Mat4& spaceFromMesh, float nearM, float farM)
+{
+    return multiply(projectionFromFov(fov, nearM, farM), multiply(viewFromPose(eyePose), spaceFromMesh));
+}
+
+// A box's model matrix: anchor space from the space of a unit box at the origin (sides
+// of 1 m, centred), so p = T(center) * R(orientation) * S(size) * p_unit. orientation
+// must be a unit quaternion, sizes > 0.
+inline Mat4 boxModel(const Vec3& center, const Quat& orientation, const Vec3& size)
+{
+    Pose pose;
+    pose.orientation = orientation;
+    pose.position = center;
+    Mat4 out = fromPose(pose);
+    for (int r = 0; r < 3; ++r) {
+        out.at(r, 0) *= size.x;
+        out.at(r, 1) *= size.y;
+        out.at(r, 2) *= size.z;
+    }
+    return out;
+}
+
+// The inverse of boxModel: S(1 / size) * R^T * T(-center). Sizes must be > 0.
+inline Mat4 inverseBoxModel(const Vec3& center, const Quat& orientation, const Vec3& size)
+{
+    Pose pose;
+    pose.orientation = orientation;
+    pose.position = center;
+    Mat4 out = fromPose(detection::inverse(pose));
+    const float inverseSize[3] = {1.0f / size.x, 1.0f / size.y, 1.0f / size.z};
+    for (int r = 0; r < 3; ++r) {
+        for (int c = 0; c < 4; ++c) {
+            out.at(r, c) *= inverseSize[r];
+        }
+    }
+    return out;
+}
+
 // Yaw, pitch, roll in degrees (about +Y, +X, +Z), applied as yaw * pitch * roll.
 inline Quat fromYawPitchRollDeg(float yawDeg, float pitchDeg, float rollDeg)
 {

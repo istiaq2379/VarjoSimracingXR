@@ -71,6 +71,11 @@ struct FrameHookLayer::MaskSession {
     bool anchorSet = false;
     detection::Pose anchor;
 
+    // The live box, latched by the first draw of each frame (LiveMaskBox.h): both eyes
+    // of a frame use the same box. Identity: the box the mesh was built from.
+    uint64_t boxSerial = 0;  // the frame liveFromStart was latched in; 0: not yet
+    mask::Mat4 liveFromStart;
+
     EyeTarget eyes[2];  // learned from the previous xrEndFrame
     XrSpace projectionSpace = XR_NULL_HANDLE;  // the previous projection layer's space
     Drawn drawn[2];
@@ -120,6 +125,8 @@ struct FrameHookLayer::MaskSession {
         projectionSpace = XR_NULL_HANDLE;
         anchorSet = false;
         anchor = detection::identityPose();
+        boxSerial = 0;
+        liveFromStart = mask::Mat4{};
         for (int e = 0; e < 2; ++e) {
             eyes[e] = EyeTarget{};
             drawn[e] = Drawn{};

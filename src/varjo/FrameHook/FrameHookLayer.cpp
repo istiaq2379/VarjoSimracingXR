@@ -1,5 +1,6 @@
 #include "FrameHookLayer.h"
 #include "FrameHookMasking.h"
+#include "MaskSettingsWatcher.h"
 
 #include <algorithm>
 #include <chrono>
@@ -169,7 +170,8 @@ FrameHookLayer::FrameHookLayer(std::string layerName, FrameHookSettings settings
 {
 }
 
-FrameHookLayer::~FrameHookLayer() = default;
+// The watcher thread writes to m_log: join it before any member goes.
+FrameHookLayer::~FrameHookLayer() { stopMaskWatcher(); }
 
 XrResult FrameHookLayer::negotiate(const XrNegotiateLoaderInfo* loaderInfo, const char* layerName, XrNegotiateApiLayerRequest* request)
 {
@@ -315,6 +317,7 @@ void FrameHookLayer::stepAside(const char* cause) noexcept
     m_nextEndFrame.store(nullptr, std::memory_order_release);
     m_nextDestroyInstance.store(nullptr, std::memory_order_release);
     clearMaskHooks();
+    stopMaskWatcher();
     m_instance.store(XR_NULL_HANDLE, std::memory_order_release);
     reportOutsideLog(cause);
 #if defined(_WIN32)
@@ -594,6 +597,7 @@ void FrameHookLayer::teardown(XrInstance instance, XrResult destroyResult)
             noteCaughtException(EntryPoint::DestroyInstance);
         }
         clearMaskHooks();
+        stopMaskWatcher();  // before the log stops: the watcher writes to it
         m_instance.store(XR_NULL_HANDLE, std::memory_order_release);
         m_nextWaitFrame.store(nullptr, std::memory_order_release);
         m_nextEndFrame.store(nullptr, std::memory_order_release);
