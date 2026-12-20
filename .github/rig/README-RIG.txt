@@ -1,4 +1,4 @@
-SimRacingXR rig bundle, commit @COMMIT@, branch @BRANCH@ (milestones M1 and M2, tests IT-01 and IT-02)
+SimRacingXR rig bundle, commit @COMMIT@, branch @BRANCH@ (milestones M1 to M3, tests IT-01 to IT-03)
 
 SimRacingXR_Launcher.exe  status lights, layer registration, bench start, run log
 srxr.exe                  command-line launcher: srxr list, srxr launch iracing (M2)
@@ -37,3 +37,20 @@ IT-02 in brief (M2, after IT-01 passes; close iRacing fully, including its tray 
    .\srxr_runlog.exe --out it02-run.log --target iRacing --branch @BRANCH@ --commit @COMMIT@
 5. Same run with .\srxr.exe launch iracing --no-layer for comparison: the layer log gets no new lines.
 Details: @REPO_URL@/blob/@COMMIT_FULL@/src/frontend/Cli/README.md
+
+IT-03 in brief (M3, after IT-02 passes; close iRacing fully, including its tray icon):
+1. Register the layer again from this folder (launcher, Register layer). Turn masking on with the file
+   %LOCALAPPDATA%\SimRacingXR\config\test-mask.cfg containing:  mode = mask
+   (or $env:SRXR_MASK_MODE = 'mask' in the PowerShell that runs srxr; srxr passes it on to iRacing).
+2. .\srxr.exe launch iracing, join a test drive, sit in your driving position and recentre.
+   Your real hands and wheel must show through a box below and ahead of your eyes; the rest is iRacing, unchanged.
+   Move or resize it with box_center_m and box_size_m in the file (x right, y up, -z forward), then a new session.
+   A black box means the runtime ignores alpha: record it.
+3. Drive 5 minutes, note fps at the IT-02 spots, recentre once while seated, quit cleanly.
+4. SimRacingXR_Layer.log: Masking on, then "mask on | masked N of M frames | unmasked because -" each second,
+   no "Masking off for this session" cause. If frames go unmasked, copy the reasons (view_count_not_2 = quad views).
+5. Run log of the masked run, before any other session:
+   .\srxr_runlog.exe --out it03-run.log --target iRacing --branch @BRANCH@ --commit @COMMIT@
+6. Same run with test-mask.cfg renamed away for comparison: the log says Mode passthrough.
+Full checklist and what to send back:
+@REPO_URL@/blob/@COMMIT_FULL@/tests/integration/IT-03-first-hole-in-iracing.md
