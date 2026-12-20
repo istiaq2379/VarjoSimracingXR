@@ -1,6 +1,6 @@
 // UT-34 (proposed): SrxrCli, the portable logic of the srxr command-line launcher
 // (milestone M2, first version of M8d; SR-09, SR-12, SR-14, IF-10, IT-02).
-// Written from the design in src/frontend/Cli/SrxrCli.h, src/frontend/Cli/JsonValue.h,
+// Written from the design in src/frontend/Cli/SrxrCli.h, src/config/Json/JsonValue.h,
 // src/frontend/Cli/README.md, schemas/launcher.schema.json and the module design rule of
 // SR-14 (a bad file is refused with the field named), not from the .cpp files.
 //
@@ -70,7 +70,7 @@
 
 namespace fs = std::filesystem;
 namespace cli = srxr::frontend::cli;
-namespace json = srxr::frontend::json;
+namespace json = srxr::config::json;
 using srxr::frontend::LayerMode;
 using srxr::openxr::LayerManifestInfo;
 using srxr::openxr::RegistrationState;
