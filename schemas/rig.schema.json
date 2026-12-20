@@ -1,0 +1,235 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://simracingxr.local/schemas/rig.schema.json",
+  "title": "SimRacingXR rig profile (rig.json)",
+  "description": "The mask volumes of each rig, wheel and button box (milestone M4; SR-01, SR-14, IF-06). Read from %LOCALAPPDATA%\\SimRacingXR\\config\\rig.json by the layer once, when the game starts (restart the game to apply a change); without that file the layer uses the copy of config/rig.json built into it. Positions are in rig space, metres: +X right, +Y up, -Z forward (OpenXR axes). Until Anchoring arrives, rig space is the game's reference space, as for the M3 test box. Keys carry their unit: _m metres, _deg degrees. Ids are unique within their list and the active ids must exist (srxr_config checks this; JSON Schema can't).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "active_rig", "rigs"],
+  "properties": {
+    "$schema": {
+      "type": "string",
+      "description": "Path or URL of this schema, for editors. Ignored by SimRacingXR."
+    },
+    "version": {
+      "type": "integer",
+      "const": 1,
+      "description": "File format version. A newer version is refused; older versions are migrated on load."
+    },
+    "active_rig": {
+      "$ref": "#/$defs/id",
+      "description": "The id of the rig in use; must be one of rigs[].id."
+    },
+    "rigs": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/rig" },
+      "description": "One entry per physical rig (cockpit). Ids must be unique."
+    }
+  },
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9_-]*$",
+      "maxLength": 64,
+      "description": "A short name for code and logs: lower-case letters, digits, '_' and '-', starting with a letter or digit, e.g. rig_a."
+    },
+    "optional_id": {
+      "type": ["string", "null"],
+      "pattern": "^[a-z0-9][a-z0-9_-]*$",
+      "maxLength": 64,
+      "description": "An id, or null for none."
+    },
+    "name": {
+      "type": "string",
+      "maxLength": 128,
+      "description": "The name shown to the person, e.g. 'Fanatec rim'. Optional; the id is shown when missing."
+    },
+    "position_m": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": { "type": "number", "minimum": -10, "maximum": 10 },
+      "description": "Centre of the volume in rig space: x, y, z in metres (+X right, +Y up, -Z forward)."
+    },
+    "rotation_deg": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": { "type": "number", "minimum": -360, "maximum": 360 },
+      "description": "Orientation as yaw (about +Y), pitch (about +X), roll (about +Z) in degrees, applied yaw * pitch * roll (roll first), as for the M3 test box. [0, 0, 0] is axis-aligned."
+    },
+    "size_m": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 5,
+      "description": "A size in metres, > 0."
+    },
+    "segments": {
+      "type": "integer",
+      "minimum": 3,
+      "maximum": 256,
+      "description": "Number of flat facets around a circle of the mesh (3 to 256). The facets lie inside the true circle by radius * (1 - cos(180 deg / segments)); use more segments or some margin_m to cover that."
+    },
+    "soft_m": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 0.5,
+      "description": "Soft edge width in metres: the mask fades out over this distance from its edge outwards. 0 is a hard edge."
+    },
+    "real_world": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 1,
+      "description": "How much of the real world shows inside a mask: 1 only the real world, 0.5 half game and half real world, 0 only the game (the mask has no effect)."
+    },
+    "edges": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["soft_m", "steps"],
+      "description": "How mask edges are softened, for every mask of the rig unless a mask sets its own soft_m.",
+      "properties": {
+        "soft_m": { "$ref": "#/$defs/soft_m" },
+        "steps": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 8,
+          "description": "Number of rings in the soft edge ramp (1 to 8): more rings give a smoother fade and cost more draws."
+        }
+      }
+    },
+    "mask": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "enabled", "shape", "position_m", "rotation_deg", "margin_m"],
+      "description": "One mask volume. Inside it the real world shows (by real_world). The sizes it needs depend on shape: box size_m; cylinder radius_m, length_m, segments; torus major_radius_m, minor_radius_m, major_segments, minor_segments. Sizes of the other shapes are not allowed.",
+      "properties": {
+        "id": { "$ref": "#/$defs/id", "description": "Unique among the masks of its rig, wheel or button box." },
+        "name": { "$ref": "#/$defs/name" },
+        "enabled": {
+          "type": "boolean",
+          "description": "The on/off switch: false keeps the mask in the file but doesn't draw it."
+        },
+        "shape": {
+          "type": "string",
+          "enum": ["box", "cylinder", "torus"],
+          "description": "box: a cuboid. cylinder: axis along the mask's local +Y. torus: a ring around the local +Y axis, the tube's centre circle in the local XZ plane (a wheel rim)."
+        },
+        "position_m": { "$ref": "#/$defs/position_m" },
+        "rotation_deg": { "$ref": "#/$defs/rotation_deg" },
+        "size_m": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": { "$ref": "#/$defs/size_m" },
+          "description": "Box only: full width (local X), height (local Y) and depth (local Z) in metres, each > 0."
+        },
+        "radius_m": { "$ref": "#/$defs/size_m", "description": "Cylinder only: radius in metres, > 0." },
+        "length_m": { "$ref": "#/$defs/size_m", "description": "Cylinder only: full length along the local Y axis in metres, > 0." },
+        "segments": { "$ref": "#/$defs/segments", "description": "Cylinder only: facets around the axis." },
+        "major_radius_m": {
+          "$ref": "#/$defs/size_m",
+          "description": "Torus only: radius from the axis to the middle of the tube in metres (a wheel rim: to the middle of the grip). Must be larger than minor_radius_m + margin_m."
+        },
+        "minor_radius_m": {
+          "$ref": "#/$defs/size_m",
+          "description": "Torus only: radius of the tube in metres (a wheel rim: half the grip's thickness)."
+        },
+        "major_segments": { "$ref": "#/$defs/segments", "description": "Torus only: facets around the axis." },
+        "minor_segments": { "$ref": "#/$defs/segments", "description": "Torus only: facets around the tube." },
+        "margin_m": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 0.5,
+          "description": "Grows the mask on every side by this many metres by inflating its sizes (box: each full size + 2 * margin_m; cylinder: radius and half length + margin_m; torus: minor radius + margin_m), never by pushing faces out. 0 is the size as given."
+        },
+        "soft_m": { "$ref": "#/$defs/soft_m", "description": "This mask's soft edge width in metres, instead of the rig's edges.soft_m." },
+        "real_world": { "$ref": "#/$defs/real_world", "description": "This mask's real-world share, instead of the rig's real_world." }
+      },
+      "allOf": [
+        {
+          "if": { "required": ["shape"], "properties": { "shape": { "const": "box" } } },
+          "then": {
+            "required": ["size_m"],
+            "properties": {
+              "radius_m": false, "length_m": false, "segments": false,
+              "major_radius_m": false, "minor_radius_m": false, "major_segments": false, "minor_segments": false
+            }
+          }
+        },
+        {
+          "if": { "required": ["shape"], "properties": { "shape": { "const": "cylinder" } } },
+          "then": {
+            "required": ["radius_m", "length_m", "segments"],
+            "properties": {
+              "size_m": false,
+              "major_radius_m": false, "minor_radius_m": false, "major_segments": false, "minor_segments": false
+            }
+          }
+        },
+        {
+          "if": { "required": ["shape"], "properties": { "shape": { "const": "torus" } } },
+          "then": {
+            "required": ["major_radius_m", "minor_radius_m", "major_segments", "minor_segments"],
+            "properties": {
+              "size_m": false, "radius_m": false, "length_m": false, "segments": false
+            }
+          }
+        }
+      ]
+    },
+    "masks": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/mask" },
+      "description": "Mask volumes. Ids must be unique within this list."
+    },
+    "device": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "masks"],
+      "description": "A wheel or button box that can be swapped on the rig, with its own masks. Only the rig's active one is drawn.",
+      "properties": {
+        "id": { "$ref": "#/$defs/id", "description": "Unique among the rig's wheels (or button boxes)." },
+        "name": { "$ref": "#/$defs/name" },
+        "masks": { "$ref": "#/$defs/masks" }
+      }
+    },
+    "rig": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "active_wheel", "active_button_box", "edges", "real_world", "masks"],
+      "description": "One rig: its own masks (seat, frame, footwell), the wheels and button boxes that fit it, which of them is fitted now, and how masks blend.",
+      "properties": {
+        "id": { "$ref": "#/$defs/id", "description": "Unique among the rigs; active_rig names one." },
+        "name": { "$ref": "#/$defs/name" },
+        "active_wheel": {
+          "$ref": "#/$defs/optional_id",
+          "description": "The id of the wheel fitted now (one of wheels[].id), or null for none. Its enabled masks are drawn."
+        },
+        "active_button_box": {
+          "$ref": "#/$defs/optional_id",
+          "description": "The id of the button box fitted now (one of button_boxes[].id), or null for none. Its enabled masks are drawn."
+        },
+        "edges": { "$ref": "#/$defs/edges" },
+        "real_world": {
+          "$ref": "#/$defs/real_world",
+          "description": "How much of the real world shows inside this rig's masks (1 only the real world, 0.5 half and half), unless a mask sets its own."
+        },
+        "masks": {
+          "$ref": "#/$defs/masks",
+          "description": "Masks fixed to the rig, drawn whatever wheel and button box are fitted. Ids must be unique within this list."
+        },
+        "wheels": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/device" },
+          "description": "The wheels (rims) that fit this rig. Optional; none when missing."
+        },
+        "button_boxes": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/device" },
+          "description": "The button boxes that fit this rig. Optional; none when missing."
+        }
+      }
+    }
+  }
+}
