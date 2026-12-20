@@ -2,13 +2,16 @@
 // (Windows only; M1, IF-09, IF-10, IT-01; the same ImGui setup the ConfigEditor
 // will use). Owner: frontend-dev.
 //
-// Sections, top to bottom: Status, Layer registration, Bench, Run log. The UI thread
+// Sections, top to bottom: Status, Layer registration, Bench, Test mask (M3; the layer's
+// test-mask.cfg, through TestMaskFile), Run log. The UI thread
 // only draws and reacts to buttons; the system status comes from StatusWorker.
 #pragma once
 
 #include "BenchProcess.h"
 #include "LauncherLogic.h"
 #include "StatusWorker.h"
+#include "TestMaskFile.h"
+#include "TestMaskPanelConfig.h"
 
 #include <memory>
 #include <optional>
@@ -41,11 +44,14 @@ private:
     void drawStatus(const StatusSnapshot& s);
     void drawRegistration(const StatusSnapshot& s);
     void drawBench(const StatusSnapshot& s);
+    void drawTestMask();
     void drawRunLog(const StatusSnapshot& s);
 
     void startBench(const StatusSnapshot& s, LayerMode mode);
     void writeRunLog(const StatusSnapshot& s, const std::vector<std::string>& acceptedWarnings);
     void applyPaths();
+    void readTestMaskFile();   // (re)reads test-mask.cfg into the sliders, dropping unwritten changes
+    void writeTestMaskFile();  // merges the sliders' values into test-mask.cfg now
 
     void* hwnd_;
     LauncherPaths paths_;
@@ -80,6 +86,18 @@ private:
     };
     std::optional<RunLogResult> runLog_;
     std::string runLogError_;
+
+    // Test mask (M3): ranges and defaults from launcher.json's testMaskPanel section,
+    // the sliders' state, and test-mask.cfg.
+    testmask::PanelConfigLoad testMaskConfig_;
+    std::filesystem::path testMaskFile_;  // <dataRoot>\SimRacingXR\config\test-mask.cfg
+    testmask::PanelState testMask_;
+    testmask::WriteThrottle testMaskThrottle_;
+    bool testMaskFileExists_ = false;
+    std::string testMaskReadError_;   // non-empty: the file doesn't parse; the sliders show the defaults
+    std::vector<std::string> testMaskReadWarnings_;  // keys the launcher doesn't know, from the last read
+    std::string testMaskWriteError_;
+    std::string testMaskInfo_;
 };
 
 }  // namespace srxr::frontend

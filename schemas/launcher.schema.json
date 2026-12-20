@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://simracingxr.local/schemas/launcher.schema.json",
-  "title": "SimRacingXR launcher game list (launcher.json)",
-  "description": "The games srxr can start with the SimRacingXR OpenXR layer (milestone M2, M8d; SR-14). Read from %LOCALAPPDATA%\\SimRacingXR\\config\\launcher.json, else from config\\launcher.json beside srxr.exe. games.json and GameProfiles (M13, UT-17) replace this list later.",
+  "title": "SimRacingXR launcher settings and game list (launcher.json)",
+  "description": "The games srxr can start with the SimRacingXR OpenXR layer (milestone M2, M8d; SR-14). Read from %LOCALAPPDATA%\\SimRacingXR\\config\\launcher.json, else from config\\launcher.json beside srxr.exe. games.json and GameProfiles (M13, UT-17) replace this list later. testMaskPanel holds the slider ranges and defaults of SimRacingXR_Launcher's Test mask (M3) panel, read from the first of the same two files that has the section.",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "games"],
@@ -21,9 +21,83 @@
       "minItems": 1,
       "description": "One entry per game. Ids must be unique (srxr checks this; JSON Schema can't).",
       "items": { "$ref": "#/$defs/game" }
+    },
+    "testMaskPanel": {
+      "$ref": "#/$defs/testMaskPanel",
+      "description": "SimRacingXR_Launcher's Test mask (M3) panel, which writes %LOCALAPPDATA%\\SimRacingXR\\config\\test-mask.cfg for the layer. Ignored by srxr. When the person's copy of launcher.json lacks it, the launcher takes it from the bundled config\\launcher.json."
     }
   },
   "$defs": {
+    "range": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["min", "max"],
+      "description": "A slider's range; min must be less than max (the launcher checks this; JSON Schema can't).",
+      "properties": {
+        "min": { "type": "number" },
+        "max": { "type": "number" }
+      }
+    },
+    "vector3": {
+      "type": "array",
+      "minItems": 3,
+      "maxItems": 3,
+      "items": { "type": "number" }
+    },
+    "testMaskPanel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["writeIntervalMs", "defaults", "ranges"],
+      "properties": {
+        "writeIntervalMs": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 2000,
+          "default": 100,
+          "description": "While a slider is dragged, test-mask.cfg is written at most once per this many milliseconds, and once more when it is released."
+        },
+        "defaults": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["mode", "boxCenterM", "boxSizeM", "boxRotationDeg"],
+          "description": "Shown for keys test-mask.cfg lacks, and put back by Reset to defaults. Must match the layer's defaults (src/varjo/FrameHook/MaskSettings.cpp). Each value must lie inside its slider range.",
+          "properties": {
+            "mode": {
+              "enum": ["off", "passthrough", "mask"],
+              "default": "passthrough",
+              "description": "The layer's mode key; a change needs a game restart."
+            },
+            "boxCenterM": {
+              "$ref": "#/$defs/vector3",
+              "default": [0.0, -0.35, -0.5],
+              "description": "box_center_m: x, y, z in metres, in the game's reference space (-Z forward, +Y up)."
+            },
+            "boxSizeM": {
+              "$ref": "#/$defs/vector3",
+              "default": [0.6, 0.35, 0.4],
+              "description": "box_size_m: full width, height, depth in metres, each > 0."
+            },
+            "boxRotationDeg": {
+              "$ref": "#/$defs/vector3",
+              "default": [0.0, 0.0, 0.0],
+              "description": "box_rotation_deg: yaw (about +Y), pitch (about +X), roll (about +Z) in degrees."
+            }
+          }
+        },
+        "ranges": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["holeScalePercent", "boxSizeCm", "boxCenterCm", "pitchRollDeg", "yawDeg"],
+          "properties": {
+            "holeScalePercent": { "$ref": "#/$defs/range", "description": "Hole size: the uniform factor on the base size, percent. min > 0, and must include 100." },
+            "boxSizeCm": { "$ref": "#/$defs/range", "description": "Each base size slider (width, height, depth), centimetres. min > 0." },
+            "boxCenterCm": { "$ref": "#/$defs/range", "description": "Each centre slider (x, y, z), centimetres." },
+            "pitchRollDeg": { "$ref": "#/$defs/range", "description": "Pitch (tilt forward/back) and roll (tilt sideways) sliders, degrees." },
+            "yawDeg": { "$ref": "#/$defs/range", "description": "Yaw (turn) slider, degrees." }
+          }
+        }
+      }
+    },
     "fileName": {
       "type": "string",
       "minLength": 1,
