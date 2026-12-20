@@ -31,6 +31,18 @@
       "pitchRollDeg": { "min": -90, "max": 90 },
       "yawDeg": { "min": -180, "max": 180 }
     }
+  },
+  "rigMaskPanel": {
+    "writeIntervalMs": 100,
+    "ranges": {
+      "holeScalePercent": { "min": 25, "max": 300 },
+      "positionCm": { "min": -150, "max": 150 },
+      "pitchRollDeg": { "min": -90, "max": 90 },
+      "yawDeg": { "min": -180, "max": 180 },
+      "sizeCm": { "min": 1, "max": 150 },
+      "radiusCm": { "min": 0.5, "max": 75 },
+      "marginCm": { "min": 0, "max": 10 }
+    }
   }
 
 }

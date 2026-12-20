@@ -31,7 +31,7 @@ The schemas in `schemas/` are the single source of truth. At configure time `src
 
 ## rig.json
 
-Where it lives: `%LOCALAPPDATA%\SimRacingXR\config\rig.json`. The default is `config/rig.json` in the repository (and `config\rig.json` in the rig bundle and beside `srxr.exe`); copy it there and edit it. The layer reads it **once, when the game starts** (when the game creates its OpenXR instance): restart iRacing to apply a change. A file that breaks its schema is refused, the layer log names the field, and the layer keeps the built-in default.
+Where it lives: `%LOCALAPPDATA%\SimRacingXR\config\rig.json`. The default is `config/rig.json` in the repository (and `config\rig.json` in the rig bundle and beside `srxr.exe`); copy it there and edit it. The layer reads it when the game starts (when the game creates its OpenXR instance) and again whenever it changes while the game runs (a watcher checks it every `live_reload_ms`; see src/varjo/README.md). A file that breaks its schema is refused, the layer log names the field, and the layer keeps the masks it had (at game start: the built-in default). SimRacingXR_Launcher's **Masks (rig.json)** panel edits it (src/frontend/Launcher/README.md): it writes the whole file with `rigToJson` after the same checks the layer runs (`ConfigLoader::check`), clamped to the schema's limits, so it never writes a file the layer refuses.
 
 Keys are snake_case with the unit in the name (`_m` metres, `_deg` degrees), the style of the M3 `test-mask.cfg` keys (`box_size_m`) that people already edit on the rig: the unit is in front of whoever edits the file in Notepad, without the schema open. launcher.json keeps its camelCase keys; it is temporary (games.json replaces it in M13), and new config files follow rig.json. The format version is `version`, as in launcher.json, so every file names it the same way.
 
@@ -84,7 +84,7 @@ An id is lower-case letters, digits, `_` and `-`, starting with a letter or digi
 
 Sizes of another shape are refused (a box with `radius_m` is an error), so a mask never carries values that do nothing. The facets of a cylinder or torus lie inside the true circle by `radius * (1 - cos(180° / segments))`; more segments or some margin cover that.
 
-The default file has the M3 test box as the enabled rig mask `test_box` (centre 0, -0.35, -0.5 m; size 0.6 x 0.35 x 0.4 m; no rotation, no margin), a disabled torus `rim` on `wheel_1` and a disabled box `buttons` on `box_1` with its own `real_world` 0.5, so it shows every switch. It has no comments, so any JSON Schema tool validates it; comments are allowed in a person's copy (they are lost when the editor saves).
+The default file has the M3 test box as the enabled rig mask `test_box` (centre 0, -0.35, -0.5 m; size 0.6 x 0.35 x 0.4 m; no rotation, no margin), a disabled torus `rim` on `wheel_1` and a disabled box `buttons` on `box_1` with its own `real_world` 0.5, so it shows every switch. It has no comments, so any JSON Schema tool validates it; comments are allowed in a person's copy, but **they are lost when the launcher's Masks panel writes the file** (the JSON writer writes none; the panel warns when the file has some).
 
 ## For the layer (IF-06)
 

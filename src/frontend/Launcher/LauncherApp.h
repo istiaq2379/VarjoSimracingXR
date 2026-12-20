@@ -2,13 +2,17 @@
 // (Windows only; M1, IF-09, IF-10, IT-01; the same ImGui setup the ConfigEditor
 // will use). Owner: frontend-dev.
 //
-// Sections, top to bottom: Status, Layer registration, Bench, Test mask (M3; the layer's
-// test-mask.cfg, through TestMaskFile), Run log. The UI thread
+// Sections, top to bottom: Status, Layer registration, Bench, Layer mode (the layer's
+// test-mask.cfg mode key, through TestMaskFile; M3), Masks (rig.json, through
+// RigMaskEditor; M4), Run log. The UI thread
 // only draws and reacts to buttons; the system status comes from StatusWorker.
 #pragma once
 
 #include "BenchProcess.h"
+#include "ConfigStore.h"
 #include "LauncherLogic.h"
+#include "RigMaskEditor.h"
+#include "RigMaskPanelConfig.h"
 #include "StatusWorker.h"
 #include "TestMaskFile.h"
 #include "TestMaskPanelConfig.h"
@@ -45,13 +49,16 @@ private:
     void drawStatus(const StatusSnapshot& s);
     void drawRegistration(const StatusSnapshot& s);
     void drawBench(const StatusSnapshot& s);
-    void drawTestMask();
+    void drawTestMask();  // "Layer mode (test-mask.cfg)": the mode key only since M4
+    void drawRigMasks();  // "Masks (rig.json)"
     void drawRunLog(const StatusSnapshot& s);
     void startBench(const StatusSnapshot& s, LayerMode mode);
     void writeRunLog(const StatusSnapshot& s, const std::vector<std::string>& acceptedWarnings);
     void applyPaths();
     void readTestMaskFile();   // (re)reads test-mask.cfg into the sliders, dropping unwritten changes
     bool writeTestMaskFile();  // merges the sliders' values into test-mask.cfg now; false when it failed
+    void readRigFile();               // (re)reads rig.json into the editor, dropping unwritten changes
+    bool writeRigFile(bool overwrite);  // writes the editor's config now; overwrite: even if the file changed outside
 
 
     void* hwnd_;
@@ -99,6 +106,23 @@ private:
     std::vector<std::string> testMaskReadWarnings_;  // keys the launcher doesn't know, from the last read
     std::string testMaskWriteError_;
     std::string testMaskInfo_;
+
+    // Masks (rig.json, M4): limits from rig.schema.json, ranges from launcher.json's
+    // rigMaskPanel section, the config folder the layer reads (ConfigStore, no fallback),
+    // the editor and what the panel last read or wrote.
+    rigmask::RigLimitsResult rigLimits_;
+    rigmask::RigPanelConfigLoad rigPanel_;
+    rigmask::RigFileChecker rigChecker_;
+    config::ConfigFolder rigFolder_;
+    std::filesystem::path rigFile_;  // <LOCALAPPDATA>\SimRacingXR\config\rig.json
+    std::optional<rigmask::RigMaskEditor> rigEditor_;
+    rigmask::RigFileRead rigRead_;   // state, error and comments of the last read (config moved to the editor)
+    rigmask::DiskState rigDisk_;     // the file as last read or written, for the changed-outside check
+    testmask::WriteThrottle rigThrottle_;
+    bool rigConflict_ = false;       // the file changed outside the panel: writes wait for Reload or Overwrite
+    std::vector<std::string> rigNotices_;  // clamps of the last edit that had any
+    std::string rigWriteError_;
+    std::string rigInfo_;
 };
 
 }  // namespace srxr::frontend
