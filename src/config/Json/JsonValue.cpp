@@ -617,6 +617,22 @@ std::string formatNumber(double number)
             break;
         }
     }
+    // The shortest form above may use an exponent for whole numbers (1e+02 for 100). In
+    // the range people type, write plain decimals instead, still the shortest that read
+    // back the same: 100, 360, -400, 0.0001. Very small or large numbers keep the exponent.
+    const double magnitude = std::fabs(number);
+    if (text.find_first_of("eE") != std::string::npos && magnitude >= 1.0e-4 && magnitude < 1.0e15) {
+        for (int decimals = 0; decimals <= 20; ++decimals) {
+            std::ostringstream out;
+            out.imbue(std::locale::classic());
+            out << std::fixed;
+            out.precision(decimals);
+            out << number;
+            if (readBack(out.str()) == number) {
+                return out.str();
+            }
+        }
+    }
     return text;
 }
 

@@ -42,9 +42,9 @@ Positions are in rig space, metres, OpenXR axes: +X right, +Y up, -Z forward. Un
 | Field | Type, unit | Default (config/rig.json) | Meaning |
 | --- | --- | --- | --- |
 | `$schema` | string | `../schemas/rig.schema.json` | For editors; ignored. |
-| `version` | integer, 1 | 1 | File format version; a newer one is refused. Older ones will be migrated on load. |
+| `version` | integer, 1 | 1 | File format version. 1 is the only format so far; any other value is refused. |
 | `active_rig` | id | `rig_a` | The rig in use; must be one of `rigs[].id`. |
-| `rigs` | array, 1 or more | one rig | The rigs. Ids unique. |
+| `rigs` | array, 1 to 16 | one rig | The rigs. Ids unique. |
 
 An id is lower-case letters, digits, `_` and `-`, starting with a letter or digit, up to 64 characters.
 
@@ -56,12 +56,12 @@ An id is lower-case letters, digits, `_` and `-`, starting with a letter or digi
 | `name` | string, optional | `Rig A` | Shown to the person; the id when missing. |
 | `active_wheel` | id or null | `wheel_1` | The wheel fitted now; its enabled masks are drawn. Must be one of `wheels[].id`. |
 | `active_button_box` | id or null | `box_1` | The button box fitted now; its enabled masks are drawn. Must be one of `button_boxes[].id`. |
-| `edges.soft_m` | metres, 0 to 0.5 | 0.02 | Soft edge: the mask fades out over this distance from its edge outwards. 0 is a hard edge. |
-| `edges.steps` | integer, 1 to 8 | 4 | Rings in the soft edge ramp. |
+| `edges.soft_m` | metres, 0 to 0.5 | 0 | Soft edge: the mask fades out over this distance from its edge outwards. 0 is a hard edge, as the M3 test box; soft edges are opt-in (the launcher's Masks panel). |
+| `edges.steps` | integer, 1 to 8 | 4 | Rings in the soft edge ramp; unused while the soft edge is 0. |
 | `real_world` | 0 to 1 | 1.0 | How much of the real world shows inside a mask: 1 only the real world, 0.5 half game half real world, 0 only the game. |
-| `masks` | array of masks | `test_box` | Masks fixed to the rig. Ids unique in the list. |
-| `wheels` | array, optional | `wheel_1` | `{ id, name?, masks }` per wheel. Ids unique. |
-| `button_boxes` | array, optional | `box_1` | `{ id, name?, masks }` per button box. Ids unique. |
+| `masks` | array of masks, up to 64 | `test_box` | Masks fixed to the rig. Ids unique in the list. |
+| `wheels` | array, optional, up to 32 | `wheel_1` | `{ id, name?, masks }` per wheel. Ids unique. |
+| `button_boxes` | array, optional, up to 32 | `box_1` | `{ id, name?, masks }` per button box. Ids unique. |
 
 ### A mask
 
@@ -76,15 +76,15 @@ An id is lower-case letters, digits, `_` and `-`, starting with a letter or digi
 | `size_m` | box only: [w, h, d] metres, each > 0 and up to 5 | Full width (local X), height (local Y), depth (local Z). |
 | `radius_m`, `length_m` | cylinder only: metres, > 0 and up to 5 | Radius; full length along local +Y. |
 | `segments` | cylinder only: integer 3 to 256 | Facets around the axis. |
-| `major_radius_m`, `minor_radius_m` | torus only: metres, > 0 and up to 5 | Axis to the middle of the tube (a rim: to the middle of the grip); tube radius (half the grip's thickness). `minor_radius_m + margin_m` must be below `major_radius_m`. The torus axis is local +Y. |
+| `major_radius_m`, `minor_radius_m` | torus only: metres, > 0 and up to 5 | Axis to the middle of the tube (a rim: to the middle of the grip); tube radius (half the grip's thickness). `minor_radius_m + margin_m` must be below `major_radius_m`, and so must `minor_radius_m + margin_m +` the mask's soft edge when that is above 0 (the layer's outermost soft ring). The torus axis is local +Y. |
 | `major_segments`, `minor_segments` | torus only: integer 3 to 256 | Facets around the axis and around the tube. |
 | `margin_m` | metres, 0 to 0.5 | Grows the mask on every side by inflating its sizes (MaskGeometry's rule): box full sizes + 2 * margin, cylinder radius and half length + margin, torus tube radius + margin. |
 | `soft_m` | metres, optional | This mask's soft edge instead of the rig's `edges.soft_m`. |
 | `real_world` | 0 to 1, optional | This mask's real-world share instead of the rig's. |
 
-Sizes of another shape are refused (a box with `radius_m` is an error), so a mask never carries values that do nothing. The facets of a cylinder or torus lie inside the true circle by `radius * (1 - cos(180° / segments))`; more segments or some margin cover that.
+Sizes of another shape are refused (a box with `radius_m` is an error), so a mask never carries values that do nothing. Per rig, the enabled masks of the rig, its active wheel and its active button box must fit the layer's mesh cap, `kMaxMaskMeshVertices` (65536, the value of `kMaxMaskVertices` in src/varjo/FrameHook/LayerMasks.h): each mask is one shell plus `edges.steps` soft rings when its soft edge is above 0, a shell being 8 vertices for a box, 2 x `segments` + 2 for a cylinder, `major_segments` x `minor_segments` for a torus. `checkRigDocument` refuses a file beyond it, naming the mask where the count passes the cap, so the layer never has to draw a file in part; `maskMeshVertices(rig)` gives the count. The facets of a cylinder or torus lie inside the true circle by `radius * (1 - cos(180° / segments))`; more segments or some margin cover that.
 
-The default file has the M3 test box as the enabled rig mask `test_box` (centre 0, -0.35, -0.5 m; size 0.6 x 0.35 x 0.4 m; no rotation, no margin), a disabled torus `rim` on `wheel_1` and a disabled box `buttons` on `box_1` with its own `real_world` 0.5, so it shows every switch. It has no comments, so any JSON Schema tool validates it; comments are allowed in a person's copy, but **they are lost when the launcher's Masks panel writes the file** (the JSON writer writes none; the panel warns when the file has some).
+The default file reproduces the M3 hole exactly: the M3 test box as the enabled rig mask `test_box` (centre 0, -0.35, -0.5 m; size 0.6 x 0.35 x 0.4 m; no rotation, no margin) with a hard edge (`edges.soft_m` 0, so one shell and no rings) and `real_world` 1; a disabled torus `rim` on `wheel_1` and a disabled box `buttons` on `box_1` with its own `real_world` 0.5, so it shows every switch. It has no comments, so any JSON Schema tool validates it; comments are allowed in a person's copy, but **they are lost when the launcher's Masks panel writes the file** (the JSON writer writes none; the panel warns when the file has some).
 
 ## For the layer (IF-06)
 

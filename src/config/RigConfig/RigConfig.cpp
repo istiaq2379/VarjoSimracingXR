@@ -4,7 +4,9 @@
 #include "EmbeddedConfig.h"
 #include "JsonSchema.h"
 
+#include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <locale>
 #include <sstream>
 #include <utility>
@@ -154,8 +156,16 @@ double numberOr(const json::Value& object, const char* name, double fallback)
     return (v != nullptr && v->type == json::Type::Number) ? v->number : fallback;
 }
 
-// Mask ids unique in object[listName]; every torus still a ring after its margin.
-bool checkMasks(const json::Value& owner, const std::string& ownerPtr, std::string& error)
+// A mask's soft edge: its own soft_m, else the rig's edges.soft_m.
+double effectiveSoft(const json::Value& mask, double rigSoft)
+{
+    return numberOr(mask, "soft_m", rigSoft);
+}
+
+// Mask ids unique in owner["masks"]; every torus still a ring after its margin and, when it
+// has a soft edge, after its outermost soft ring (margin_m + soft edge), as the layer
+// builds it (LayerMasks buildMaskMesh, in float: the same sums are checked in float too).
+bool checkMasks(const json::Value& owner, const std::string& ownerPtr, double rigSoft, long long rigSteps, std::string& error)
 {
     if (!uniqueIds(owner, ownerPtr, "masks", error)) {
         return false;
@@ -173,14 +183,101 @@ bool checkMasks(const json::Value& owner, const std::string& ownerPtr, std::stri
         const double major = numberOr(mask, "major_radius_m", 0.0);
         const double minor = numberOr(mask, "minor_radius_m", 0.0);
         const double margin = numberOr(mask, "margin_m", 0.0);
-        if (!(minor + margin < major)) {
+        const double soft = rigSteps > 0 ? std::max(0.0, effectiveSoft(mask, rigSoft)) : 0.0;
+        const float steps = static_cast<float>(rigSteps > 0 ? rigSteps : 1);
+        const float outerF = static_cast<float>(margin) + static_cast<float>(soft) * steps / steps;
+        const bool coreRing = minor + margin < major && static_cast<float>(minor) + static_cast<float>(margin) < static_cast<float>(major);
+        const bool softRing = soft <= 0.0 ||
+                              (minor + margin + soft < major && static_cast<float>(minor) + outerF < static_cast<float>(major));
+        if (!coreRing || !softRing) {
             const std::string maskPtr = json::appendPointer(json::appendPointer(ownerPtr, "masks"), k);
             const json::Value* at = member(mask, "minor_radius_m");
-            error = json::describeField(json::appendPointer(maskPtr, "minor_radius_m"), at != nullptr ? *at : mask,
-                                        "minor_radius_m + margin_m (" + json::formatNumber(minor + margin) +
-                                            ") must be less than major_radius_m (" + json::formatNumber(major) +
-                                            "), or the ring closes up");
+            const std::string what =
+                !coreRing ? "minor_radius_m + margin_m (" + json::formatNumber(minor + margin) + ") must be less than major_radius_m (" +
+                                json::formatNumber(major) + "), or the ring closes up"
+                          : "minor_radius_m + margin_m + soft edge (" + json::formatNumber(minor) + " + " + json::formatNumber(margin) +
+                                " + " + json::formatNumber(soft) + (member(mask, "soft_m") != nullptr ? " soft_m" : " edges.soft_m") +
+                                ") must be less than major_radius_m (" + json::formatNumber(major) +
+                                "), or the outer soft ring closes up and the layer can't draw the mask";
+            error = json::describeField(json::appendPointer(maskPtr, "minor_radius_m"), at != nullptr ? *at : mask, what);
             return false;
+        }
+    }
+    return true;
+}
+
+// Vertices of one shell of a mask, as MaskGeometry builds it (0 for an unknown shape).
+std::uint64_t shellVertices(const json::Value& mask)
+{
+    const json::Value* shape = member(mask, "shape");
+    if (shape == nullptr || shape->type != json::Type::String) {
+        return 0;
+    }
+    auto count = [&](const char* name) {
+        const double n = numberOr(mask, name, 0.0);
+        return n > 0.0 && n < 1.0e6 ? static_cast<std::uint32_t>(n) : 0u;
+    };
+    if (shape->text == "box") {
+        return det::boxMeshSize().vertices;
+    }
+    if (shape->text == "cylinder") {
+        return det::cylinderMeshSize(count("segments")).vertices;
+    }
+    if (shape->text == "torus") {
+        return det::torusMeshSize(count("major_segments"), count("minor_segments")).vertices;
+    }
+    return 0;
+}
+
+// The enabled masks of a rig, its active wheel and its active button box (what the layer
+// draws when the rig is active) fit the layer's mesh cap, kMaxMaskMeshVertices. Each
+// mask is its core shell plus edges.steps soft rings when its soft edge is above 0.
+bool checkMeshSize(const json::Value& rig, const std::string& rigPtr, double rigSoft, long long rigSteps, std::string& error)
+{
+    std::uint64_t total = 0;
+    auto add = [&](const json::Value& owner, const std::string& ownerPtr) {
+        const std::vector<json::Value>* masks = arrayMember(owner, "masks");
+        if (masks == nullptr) {
+            return true;
+        }
+        for (std::size_t k = 0; k < masks->size(); ++k) {
+            const json::Value& mask = (*masks)[k];
+            const json::Value* enabled = member(mask, "enabled");
+            if (enabled == nullptr || enabled->type != json::Type::Bool || !enabled->boolean) {
+                continue;
+            }
+            const double soft = effectiveSoft(mask, rigSoft);
+            const std::uint64_t shells = 1u + (soft > 0.0 && rigSteps > 0 ? static_cast<std::uint64_t>(rigSteps) : 0u);
+            total += shells * shellVertices(mask);
+            if (total > kMaxMaskMeshVertices) {
+                const std::string maskPtr = json::appendPointer(json::appendPointer(ownerPtr, "masks"), k);
+                error = json::describeField(maskPtr, mask,
+                                            "the enabled masks up to this one need " + std::to_string(total) +
+                                                " mesh vertices (with their soft rings), more than the layer's cap of " +
+                                                std::to_string(kMaxMaskMeshVertices) +
+                                                "; turn masks off, or lower segments or edges.steps");
+                return false;
+            }
+        }
+        return true;
+    };
+    if (!add(rig, rigPtr)) {
+        return false;
+    }
+    for (const auto& [listName, activeName] : {std::pair<const char*, const char*>{"wheels", "active_wheel"},
+                                               std::pair<const char*, const char*>{"button_boxes", "active_button_box"}}) {
+        const json::Value* active = member(rig, activeName);
+        const std::vector<json::Value>* devices = arrayMember(rig, listName);
+        if (active == nullptr || active->type != json::Type::String || devices == nullptr) {
+            continue;
+        }
+        for (std::size_t d = 0; d < devices->size(); ++d) {
+            const json::Value* id = member((*devices)[d], "id");
+            if (id != nullptr && id->type == json::Type::String && id->text == active->text) {
+                if (!add((*devices)[d], json::appendPointer(json::appendPointer(rigPtr, listName), d))) {
+                    return false;
+                }
+            }
         }
     }
     return true;
@@ -202,7 +299,16 @@ bool checkRigDocument(const json::Value& document, std::string& error)
         const std::string rigPtr = json::appendPointer(std::string("/rigs"), r);
         if (!uniqueIds(rig, rigPtr, "wheels", error) || !uniqueIds(rig, rigPtr, "button_boxes", error) ||
             !namesAnId(rig, rigPtr, "active_wheel", "wheels", error) ||
-            !namesAnId(rig, rigPtr, "active_button_box", "button_boxes", error) || !checkMasks(rig, rigPtr, error)) {
+            !namesAnId(rig, rigPtr, "active_button_box", "button_boxes", error)) {
+            return false;
+        }
+        double rigSoft = 0.0;
+        long long rigSteps = 0;
+        if (const json::Value* edges = member(rig, "edges")) {
+            rigSoft = numberOr(*edges, "soft_m", 0.0);
+            rigSteps = static_cast<long long>(numberOr(*edges, "steps", 0.0));
+        }
+        if (!checkMasks(rig, rigPtr, rigSoft, rigSteps, error)) {
             return false;
         }
         for (const char* listName : {"wheels", "button_boxes"}) {
@@ -212,10 +318,13 @@ bool checkRigDocument(const json::Value& document, std::string& error)
             }
             for (std::size_t d = 0; d < devices->size(); ++d) {
                 const std::string devicePtr = json::appendPointer(json::appendPointer(rigPtr, listName), d);
-                if (!checkMasks((*devices)[d], devicePtr, error)) {
+                if (!checkMasks((*devices)[d], devicePtr, rigSoft, rigSteps, error)) {
                     return false;
                 }
             }
+        }
+        if (!checkMeshSize(rig, rigPtr, rigSoft, rigSteps, error)) {
+            return false;
         }
     }
     return true;
@@ -752,6 +861,41 @@ std::string f(float v)
 }
 
 }  // namespace
+
+std::uint64_t maskMeshVertices(const RigProfile& rig)
+{
+    std::uint64_t total = 0;
+    auto add = [&](const std::vector<MaskConfig>& masks) {
+        for (const MaskConfig& m : masks) {
+            if (!m.enabled) {
+                continue;
+            }
+            std::uint64_t shell = 0;
+            switch (m.shape) {
+            case MaskShape::Box:
+                shell = det::boxMeshSize().vertices;
+                break;
+            case MaskShape::Cylinder:
+                shell = det::cylinderMeshSize(segmentCount(m.segments)).vertices;
+                break;
+            case MaskShape::Torus:
+                shell = det::torusMeshSize(segmentCount(m.majorSegments), segmentCount(m.minorSegments)).vertices;
+                break;
+            }
+            const double soft = m.softM.value_or(rig.edges.softM);
+            const std::uint64_t rings = soft > 0.0 && rig.edges.steps > 0 ? static_cast<std::uint64_t>(rig.edges.steps) : 0u;
+            total += (1u + rings) * shell;
+        }
+    };
+    add(rig.masks);
+    if (const DeviceConfig* w = findDevice(rig.wheels, rig.activeWheel)) {
+        add(w->masks);
+    }
+    if (const DeviceConfig* b = findDevice(rig.buttonBoxes, rig.activeButtonBox)) {
+        add(b->masks);
+    }
+    return total;
+}
 
 ActiveMasks activeMasks(const RigConfig& config)
 {
