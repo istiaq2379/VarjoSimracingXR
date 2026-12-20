@@ -98,7 +98,9 @@ endif()
 # game list, config/launcher.json, is copied beside it (build folder\config), the
 # layout it looks in after %LOCALAPPDATA%\SimRacingXR\config, and its schema to
 # build folder\schemas, where the list's "$schema" (../schemas/launcher.schema.json)
-# finds it, as in the rig bundle.
+# finds it, as in the rig bundle. The default rig profile, config/rig.json, and its
+# schema go beside them the same way, so the bundle carries the file to copy into
+# %LOCALAPPDATA%\SimRacingXR\config and edit (M4; the layer has both built in too).
 get_filename_component(SRXR_REPO_DIR "${SRXR_SRC_DIR}/.." ABSOLUTE)
 add_executable(srxr Cli/main.cpp Cli/CliWin.cpp Launcher/WinUtil.cpp)
 target_link_libraries(srxr PRIVATE srxr_cli_logic srxr_launcher_logic srxr_openxr shell32 user32 advapi32)
@@ -113,6 +115,8 @@ add_custom_command(TARGET srxr POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${SRXR_REPO_DIR}/config/launcher.json" "$<TARGET_FILE_DIR:srxr>/config/launcher.json"
     COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:srxr>/schemas"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${SRXR_REPO_DIR}/schemas/launcher.schema.json" "$<TARGET_FILE_DIR:srxr>/schemas/launcher.schema.json"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${SRXR_REPO_DIR}/config/rig.json" "$<TARGET_FILE_DIR:srxr>/config/rig.json"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${SRXR_REPO_DIR}/schemas/rig.schema.json" "$<TARGET_FILE_DIR:srxr>/schemas/rig.schema.json"
     VERBATIM)
 
 # Dear ImGui v1.91.8 (MIT), Win32 and DirectX 11 backends. It has no CMake project,

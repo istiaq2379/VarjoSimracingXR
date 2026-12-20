@@ -3,7 +3,7 @@ SimRacingXR rig bundle, commit @COMMIT@, branch @BRANCH@ (milestones M1 to M3, t
 SimRacingXR_Launcher.exe  status lights, layer registration, bench start, run log
 srxr.exe                  command-line launcher: srxr list, srxr launch iracing (M2)
 config\launcher.json      srxr's game list (schema in schemas\launcher.schema.json) (copy to %LOCALAPPDATA%\SimRacingXR\config to change a path)
-
+config\rig.json           the rig profile: mask volumes, on/off per mask, soft edges, real-world blend (schema in schemas\rig.schema.json) (M4: copy to %LOCALAPPDATA%\SimRacingXR\config, edit, restart the game; the layer has this default built in)
 srxr_runlog.exe           writes a run log from the console, if the launcher fails
 bench\SimRacingXR.exe     the bench app (draws the rig, mask mode with m, quit with Esc)
 layer\                    the API layer: SimRacingXR_Layer.dll, its manifest .json, its .pdb
