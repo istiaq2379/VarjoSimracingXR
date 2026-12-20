@@ -113,4 +113,4 @@ if (rig.ok) {
 
 ## Build
 
-Part of every project that needs it: `src/frontend` adds `src/config` when the target doesn't exist yet (so the launcher CI job builds it), and `src/config` adds `src/detection` the same way (deferred to the end of the parent project, as src/varjo does, so a parent that adds src/detection itself later doesn't get it twice). On its own: `cmake -S src/config -B build/config`.
+Part of every project that needs it: `src/frontend` adds `src/config` when the target doesn't exist yet (so the launcher CI job builds it), and a parent project adds `src/detection` itself (src/frontend and src/varjo before `src/config`, tests/unit after it); `src/config` adds it only when built on its own. Under a parent, a deferred check at the end of the parent's configure fails with a clear message when nobody added it: CMake doesn't allow `add_subdirectory` in deferred calls, which is what broke the launcher's standalone configure on CI run 50609929901. On its own: `cmake -S src/config -B build/config`.

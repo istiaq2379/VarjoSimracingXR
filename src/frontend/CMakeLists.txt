@@ -43,6 +43,12 @@ endif()
 if(NOT TARGET srxr_diagnostics)
     add_subdirectory("${SRXR_SRC_DIR}/diagnostics" "${CMAKE_CURRENT_BINARY_DIR}/diagnostics")
 endif()
+# srxr_detection (src/detection) first: srxr_config links it for MaskGeometry's types.
+# Added here, before src/config, because src/config can only defer its own add to the
+# end of the parent's configure, where CMake no longer allows add_subdirectory.
+if(NOT TARGET srxr_detection)
+    add_subdirectory("${SRXR_SRC_DIR}/detection" "${CMAKE_CURRENT_BINARY_DIR}/detection" EXCLUDE_FROM_ALL)
+endif()
 # srxr_config (src/config): the JSON reader srxr uses for launcher.json, and
 # ConfigLoader, ConfigStore and RigConfig.
 if(NOT TARGET srxr_config)

@@ -45,24 +45,24 @@ configure_file("${CMAKE_CURRENT_SOURCE_DIR}/EmbeddedConfig/EmbeddedConfigData.cp
 
 # srxr_detection (model-algorithm-dev's src/detection): RigConfig hands out masks as
 # MaskGeometry primitives. Built on its own, this project adds it. Under a parent
-# project the parent may add src/detection itself, possibly after this folder (tests/unit
-# adds its subsystems in its own order), so the add waits for the end of the parent's
-# top-level folder and happens only if nobody added it by then (as src/varjo does).
+# project the parent must add src/detection itself, before or after this folder
+# (tests/unit adds it after; src/frontend and src/varjo before). A deferred call at the
+# end of the parent's top-level folder only checks that it did: CMake doesn't allow
+# add_subdirectory during deferred execution, so it can't add it there.
 # target_link_libraries below names the target before it exists; CMake resolves the
 # name at generate time.
 get_filename_component(_srxr_config_src_dir "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
-function(_srxr_config_ensure_detection)
+function(_srxr_config_check_detection)
     if(NOT TARGET srxr_detection)
-        get_property(_dir GLOBAL PROPERTY SRXR_CONFIG_DETECTION_DIR)
-        add_subdirectory("${_dir}" "${CMAKE_BINARY_DIR}/srxr-config-detection" EXCLUDE_FROM_ALL)
+        message(FATAL_ERROR "srxr_config links srxr_detection, but the project that added src/config never added "
+                            "src/detection. Add it there: if(NOT TARGET srxr_detection) add_subdirectory(<src>/detection ...) endif()")
     endif()
 endfunction()
 if(NOT TARGET srxr_detection)
     if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         add_subdirectory("${_srxr_config_src_dir}/detection" "${CMAKE_CURRENT_BINARY_DIR}/detection" EXCLUDE_FROM_ALL)
     else()
-        set_property(GLOBAL PROPERTY SRXR_CONFIG_DETECTION_DIR "${_srxr_config_src_dir}/detection")
-        cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _srxr_config_ensure_detection)
+        cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _srxr_config_check_detection)
     endif()
 endif()
 
