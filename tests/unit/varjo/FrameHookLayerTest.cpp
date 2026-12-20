@@ -10,6 +10,10 @@
 //         binding, the runtime refusing the masked frame); in mode mask, the masked
 //         copy carries ALPHA_BLEND and source alpha and the game's structs are untouched
 //         (M3, 9ce8187; fake runtime FakeNextLayer.hpp, fake renderer FakeMaskRenderer.hpp).
+//         From e2f6f63: xrWaitSwapchainImage hooked and only waited images drawn, a
+//         failed release falls back, only VALIDATION_FAILURE, ENVIRONMENT_BLEND_MODE_UNSUPPORTED
+//         and LAYER_INVALID count as refusing the mask (and fall back only if the game's
+//         frame then succeeds), locates in another space ignored, unmasked reasons.
 //   UT-27 (proposed) LayerDispatch: refusals, a newer loader's larger create info,
 //         the full-version API clamp, lookups before any instance, instance tracking,
 //         one next-layer chain per instance, no exception leaving the layer, caught
@@ -559,7 +563,7 @@ TEST_F(FrameHook, UT15_SteppedAsideFrameGoesStraightToRuntime)
 namespace
 {
 const char* const kMaskHookNames[] = {"xrCreateSession", "xrDestroySession", "xrCreateSwapchain", "xrDestroySwapchain",
-    "xrAcquireSwapchainImage", "xrReleaseSwapchainImage", "xrLocateViews"};
+    "xrAcquireSwapchainImage", "xrWaitSwapchainImage", "xrReleaseSwapchainImage", "xrLocateViews"};
 constexpr int64_t kDxgiR8G8B8A8UnormSrgb = 29;
 constexpr int32_t kEyeWidth = 1000;
 constexpr int32_t kEyeHeight = 800;
@@ -600,20 +604,27 @@ struct MaskGame {
     XrSpace space = fakeHandle<XrSpace>(0x7001);
     XrRect2Di rects[2] = {{{0, 0}, {kEyeWidth, kEyeHeight}}, {{0, 0}, {kEyeWidth, kEyeHeight}}};
     XrCompositionLayerFlags gameFlags = XR_COMPOSITION_LAYER_CORRECT_CHROMATIC_ABERRATION_BIT;
+    // How the next frames run (a test changes these between frames).
+    bool skipWait[2] = {false, false};  // release the eye's image without waiting on it
+    XrSpace locateSpace = XR_NULL_HANDLE;  // non-null: views located in this space instead of space
+    XrViewConfigurationType locateConfig = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
+    XrSpace extraLocateSpace = XR_NULL_HANDLE;  // non-null: a second locate (culling, say) in this space after the first
+    uint32_t submittedViewCount = 2;  // views in the projection layer
 
     // The latest frame.
     XrViewState viewState{};
-    XrView views[2] = {};
+    XrView views[4] = {};
+    XrView extraViews[4] = {};
     uint32_t viewCount = 0;
     uint32_t acquired[2] = {};
     XrResult releaseResults[2] = {};
-    XrCompositionLayerProjectionView projectionViews[2] = {};
+    XrCompositionLayerProjectionView projectionViews[4] = {};
     XrCompositionLayerProjection projection{};
     const XrCompositionLayerBaseHeader* layers[1] = {};
     XrFrameEndInfo endInfo{};
     XrResult endResult = XR_SUCCESS;
     // Byte copies of the frame structs taken just before xrEndFrame.
-    XrCompositionLayerProjectionView projectionViewsBefore[2] = {};
+    XrCompositionLayerProjectionView projectionViewsBefore[4] = {};
     XrCompositionLayerProjection projectionBefore{};
     const XrCompositionLayerBaseHeader* layersBefore[1] = {};
     XrFrameEndInfo endInfoBefore{};
@@ -639,36 +650,46 @@ struct MaskGame {
         XrViewLocateInfo locateInfo = xrStruct<XrViewLocateInfo>(XR_TYPE_VIEW_LOCATE_INFO);
         locateInfo.viewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
         locateInfo.displayTime = state.predictedDisplayTime;
-        locateInfo.space = space;
+        locateInfo.viewConfigurationType = locateConfig;
+        locateInfo.space = locateSpace != XR_NULL_HANDLE ? locateSpace : space;
         viewState = xrStruct<XrViewState>(XR_TYPE_VIEW_STATE);
-        views[0] = xrStruct<XrView>(XR_TYPE_VIEW);
-        views[1] = xrStruct<XrView>(XR_TYPE_VIEW);
+        for (XrView& v : views) v = xrStruct<XrView>(XR_TYPE_VIEW);
         viewCount = 0;
-        if (locateViews(session, &locateInfo, &viewState, 2, &viewCount, views) != XR_SUCCESS) ++failures;
+        if (locateViews(session, &locateInfo, &viewState, 4, &viewCount, views) != XR_SUCCESS) ++failures;
+        if (extraLocateSpace != XR_NULL_HANDLE) {
+            XrViewLocateInfo extraInfo = locateInfo;
+            extraInfo.viewConfigurationType = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
+            extraInfo.space = extraLocateSpace;
+            XrViewState extraState = xrStruct<XrViewState>(XR_TYPE_VIEW_STATE);
+            for (XrView& v : extraViews) v = xrStruct<XrView>(XR_TYPE_VIEW);
+            uint32_t extraCount = 0;
+            if (locateViews(session, &extraInfo, &extraState, 4, &extraCount, extraViews) != XR_SUCCESS) ++failures;
+        }
 
         for (int e = 0; e < 2; ++e) {
             XrSwapchainImageAcquireInfo acquireInfo = xrStruct<XrSwapchainImageAcquireInfo>(XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO);
             if (acquire(swapchains[e], &acquireInfo, &acquired[e]) != XR_SUCCESS) ++failures;
             XrSwapchainImageWaitInfo imageWaitInfo = xrStruct<XrSwapchainImageWaitInfo>(XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO);
             imageWaitInfo.timeout = XR_INFINITE_DURATION;
-            if (waitImage(swapchains[e], &imageWaitInfo) != XR_SUCCESS) ++failures;
+            if (!skipWait[e] && waitImage(swapchains[e], &imageWaitInfo) != XR_SUCCESS) ++failures;
             XrSwapchainImageReleaseInfo releaseInfo = xrStruct<XrSwapchainImageReleaseInfo>(XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO);
             releaseResults[e] = release(swapchains[e], &releaseInfo);
             if (releaseResults[e] != XR_SUCCESS) ++failures;
         }
 
-        for (int e = 0; e < 2; ++e) {
+        for (int e = 0; e < 4; ++e) {
+            const int eye = e < 2 ? e : 1;  // views 2 and 3 (quad views) repeat eye 1's image
             projectionViews[e] = xrStruct<XrCompositionLayerProjectionView>(XR_TYPE_COMPOSITION_LAYER_PROJECTION_VIEW);
-            projectionViews[e].pose = views[e].pose;
-            projectionViews[e].fov = views[e].fov;
-            projectionViews[e].subImage.swapchain = swapchains[e];
-            projectionViews[e].subImage.imageRect = rects[e];
+            projectionViews[e].pose = views[eye].pose;
+            projectionViews[e].fov = views[eye].fov;
+            projectionViews[e].subImage.swapchain = swapchains[eye];
+            projectionViews[e].subImage.imageRect = rects[eye];
             projectionViews[e].subImage.imageArrayIndex = 0;
         }
         projection = xrStruct<XrCompositionLayerProjection>(XR_TYPE_COMPOSITION_LAYER_PROJECTION);
         projection.layerFlags = gameFlags;
         projection.space = space;
-        projection.viewCount = 2;
+        projection.viewCount = submittedViewCount;
         projection.views = projectionViews;
         layers[0] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&projection);
         endInfo = xrStruct<XrFrameEndInfo>(XR_TYPE_FRAME_END_INFO);
@@ -925,7 +946,6 @@ TEST_F(FrameHookMask, UT15_MaskModeMasksFromSecondFrameWithAlphaBlendAndSourceAl
         SCOPED_TRACE(name);
         EXPECT_FALSE(lookup(g.request, g.instance, name) == fakeFunction(name));
     }
-    EXPECT_TRUE(lookup(g.request, g.instance, "xrWaitSwapchainImage") == fakeFunction("xrWaitSwapchainImage"));
     EXPECT_EQ(srxr::LayerMode::Mask, layer->maskStatus().mode);
 
     // xrCreateSession: the game's create info goes down; the layer checks the blend modes
@@ -1368,6 +1388,291 @@ TEST_F(FrameHookMask, UT15_MaskedFramesDontAllocateAfterWarmUp)
     EXPECT_EQ(0u, allocations);
     EXPECT_EQ(maskedBefore + 20, layer->maskStatus().maskedFrames);
     endGame(g);
+}
+
+// --- UT-15, the M3 review changes (e2f6f63): waited images only, release failures,
+// narrower refusal handling, locates kept per space, unmasked reasons.
+
+namespace
+{
+bool hasReason(const srxr::FrameHookLayer::MaskStatus& status, uint32_t bit) { return (status.unmaskedReasons & bit) != 0; }
+}  // namespace
+
+class FrameHookMaskReview : public FrameHookMask
+{
+protected:
+    // Instance, session and the first two frames (frame 2 masked).
+    std::unique_ptr<srxr::FrameHookLayer> maskedGame(MaskGame& g, const char* logName = "layer.log")
+    {
+        srxr::FrameHookSettings settings = maskSettings(srxr::LayerMode::Mask);
+        settings.logFile = goodLog(logName);
+        auto layer = makeActiveLayer(settings);
+        startInstance(g);
+        if (HasFatalFailure()) return layer;
+        startSession(g);
+        if (HasFatalFailure()) return layer;
+        EXPECT_EQ(0, g.frames(2));
+        expectMaskedFrameWentDown(g);
+        EXPECT_EQ(srxr::FrameHookLayer::MaskState::On, layer->maskStatus().state);
+        // Frame-path log lines are dropped when the writer is busy: let it go idle.
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        return layer;
+    }
+};
+
+TEST_F(FrameHookMaskReview, UT15_WaitIsHookedAndPassesThrough)
+{
+    MaskGame g;
+    auto layer = maskedGame(g);
+    ASSERT_FALSE(HasFatalFailure());
+    EXPECT_FALSE(reinterpret_cast<PFN_xrVoidFunction>(g.waitImage) == fakeFunction("xrWaitSwapchainImage"));
+    // Two waits per frame went down to the runtime, for the right swapchains.
+    EXPECT_EQ(4, fakeNext().waitImageCalls);
+    EXPECT_EQ(g.swapchains[1], fakeNext().waitImageSwapchain);
+    // A wait error comes back to the game unchanged.
+    fakeNext().waitImageResult = XR_TIMEOUT_EXPIRED;
+    XrSwapchainImageAcquireInfo acquireInfo = xrStruct<XrSwapchainImageAcquireInfo>(XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO);
+    uint32_t index = 0;
+    ASSERT_EQ(XR_SUCCESS, g.acquire(g.swapchains[0], &acquireInfo, &index));
+    XrSwapchainImageWaitInfo waitInfo = xrStruct<XrSwapchainImageWaitInfo>(XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO);
+    waitInfo.timeout = 1000;
+    EXPECT_EQ(XR_TIMEOUT_EXPIRED, g.waitImage(g.swapchains[0], &waitInfo));
+    fakeNext().waitImageResult = XR_SUCCESS;
+    EXPECT_EQ(XR_SUCCESS, g.waitImage(g.swapchains[0], &waitInfo));
+    XrSwapchainImageReleaseInfo releaseInfo = xrStruct<XrSwapchainImageReleaseInfo>(XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO);
+    EXPECT_EQ(XR_SUCCESS, g.release(g.swapchains[0], &releaseInfo));
+    endGame(g);
+}
+
+TEST_F(FrameHookMaskReview, UT15_FailedReleaseFallsBackNamingTheCauseAndDrawsStop)
+{
+    MaskGame g;
+    auto layer = maskedGame(g);
+    ASSERT_FALSE(HasFatalFailure());
+    const srxr_test::FakeRenderer& r = srxr_test::fakeRenderer();
+    ASSERT_EQ(2, r.drawCalls);
+
+    // Frame 3: eye 0 is drawn before its release goes down; the release fails.
+    fakeNext().releaseResult = XR_ERROR_RUNTIME_FAILURE;
+    g.frame();
+    EXPECT_EQ(XR_ERROR_RUNTIME_FAILURE, g.releaseResults[0]);  // the game gets the runtime's result
+    EXPECT_EQ(XR_ERROR_RUNTIME_FAILURE, g.releaseResults[1]);
+    EXPECT_EQ(3, r.drawCalls);  // eye 0 only: masking fell back at its failed release
+    expectGamesFrameWentDown(g);
+    srxr::FrameHookLayer::MaskStatus status = layer->maskStatus();
+    EXPECT_EQ(srxr::FrameHookLayer::MaskState::FellBack, status.state);
+    EXPECT_NE(nullptr, std::strstr(status.cause, "xrReleaseSwapchainImage")) << status.cause;
+
+    // Later frames: no draws, the game's frame every time.
+    fakeNext().releaseResult = XR_SUCCESS;
+    for (int i = 0; i < 3; ++i) {
+        SCOPED_TRACE(i);
+        EXPECT_EQ(0, g.frame());
+        expectGamesFrameWentDown(g);
+    }
+    EXPECT_EQ(3, r.drawCalls);
+    EXPECT_EQ(1u, layer->maskStatus().maskedFrames);
+    endGame(g);
+    expectFramePathLineOnce(fallbackLines(srxr_test::readLines(goodLog()), "xrReleaseSwapchainImage"), layer->log().droppedLines(),
+        "release fallback");
+}
+
+TEST_F(FrameHookMaskReview, UT15_ReleaseWithoutWaitDrawsNothingAndLeavesTheFrameUnmasked)
+{
+    MaskGame g;
+    auto layer = maskedGame(g);
+    ASSERT_FALSE(HasFatalFailure());
+    const srxr_test::FakeRenderer& r = srxr_test::fakeRenderer();
+
+    // Frame 3: the game releases eye 0's image without waiting on it.
+    g.skipWait[0] = true;
+    EXPECT_EQ(0, g.frame());
+    ASSERT_EQ(3, r.drawCalls);  // eye 1 only
+    EXPECT_EQ(r.swapchains[1].key, r.draws[2].key);
+    expectGamesFrameWentDown(g);
+    srxr::FrameHookLayer::MaskStatus status = layer->maskStatus();
+    EXPECT_TRUE(hasReason(status, srxr::FrameHookLayer::UnmaskedReason::ImageNotWaited)) << status.unmaskedReasons;
+    EXPECT_EQ(srxr::FrameHookLayer::MaskState::On, status.state);  // no fallback
+    EXPECT_STREQ("image_not_waited", srxr::FrameHookLayer::unmaskedReasonName(srxr::FrameHookLayer::UnmaskedReason::ImageNotWaited));
+
+    // Frame 4 waits again and is masked.
+    g.skipWait[0] = false;
+    EXPECT_EQ(0, g.frame());
+    EXPECT_EQ(5, r.drawCalls);
+    expectMaskedFrameWentDown(g);
+    status = layer->maskStatus();
+    EXPECT_EQ(2u, status.maskedFrames);
+    EXPECT_EQ(srxr::FrameHookLayer::MaskState::On, status.state);
+    endGame(g);
+}
+
+TEST_F(FrameHookMaskReview, UT15_MaskedFrameRuntimeFailureGoesBackAndMaskingStaysOn)
+{
+    MaskGame g;
+    auto layer = maskedGame(g);
+    ASSERT_FALSE(HasFatalFailure());
+    // Not a refusal of the mask: the game gets the error, nothing is re-sent.
+    fakeNext().refuseAlphaBlendResult = XR_ERROR_RUNTIME_FAILURE;
+    const int endsBefore = fakeNext().endCalls;
+    g.frame();
+    EXPECT_EQ(XR_ERROR_RUNTIME_FAILURE, g.endResult);
+    ASSERT_EQ(endsBefore + 1, fakeNext().endCalls);
+    EXPECT_EQ(XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND, fakeNext().endHistory[endsBefore].blendMode);
+    EXPECT_TRUE(g.gameStructsUnchanged());
+    EXPECT_EQ(srxr::FrameHookLayer::MaskState::On, layer->maskStatus().state);
+
+    fakeNext().refuseAlphaBlendResult = XR_SUCCESS;
+    EXPECT_EQ(0, g.frame());
+    expectMaskedFrameWentDown(g);
+    EXPECT_EQ(srxr::FrameHookLayer::MaskState::On, layer->maskStatus().state);
+    endGame(g);
+    EXPECT_EQ(0u, srxr_test::linesContaining(srxr_test::readLines(goodLog()), "Masking off for this session").size());
+}
+
+TEST_F(FrameHookMaskReview, UT15_RefusalResendsGamesFrameAndFallsBackOnlyIfTheRetrySucceeds)
+{
+    // The three results the README counts as refusing the mask, with the retry succeeding: fallback.
+    for (const XrResult refusal : {XR_ERROR_VALIDATION_FAILURE, XR_ERROR_ENVIRONMENT_BLEND_MODE_UNSUPPORTED, XR_ERROR_LAYER_INVALID}) {
+        SCOPED_TRACE(refusal);
+        srxr_test::resetFakeNext();
+        srxr_test::resetFakeRenderer();
+        MaskGame g;
+        const std::string logName = "refusal-" + std::to_string(-static_cast<int>(refusal)) + ".log";
+        auto layer = maskedGame(g, logName.c_str());
+        ASSERT_FALSE(HasFatalFailure());
+        fakeNext().refuseAlphaBlendResult = refusal;
+        const int endsBefore = fakeNext().endCalls;
+        EXPECT_EQ(0, g.frame());
+        EXPECT_EQ(XR_SUCCESS, g.endResult);
+        ASSERT_EQ(endsBefore + 2, fakeNext().endCalls);
+        EXPECT_EQ(XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND, fakeNext().endHistory[endsBefore].blendMode);
+        EXPECT_EQ(&g.endInfo, fakeNext().endHistory[endsBefore + 1].info);
+        expectGamesFrameWentDown(g);
+        EXPECT_EQ(srxr::FrameHookLayer::MaskState::FellBack, layer->maskStatus().state);
+        EXPECT_EQ(0, g.frame());
+        expectGamesFrameWentDown(g);
+        endGame(g);
+        srxr::setActiveLayerForTesting(nullptr);
+    }
+
+    // VALIDATION_FAILURE, and the game's own frame fails too: the game gets the retry's
+    // result and masking stays on.
+    srxr_test::resetFakeNext();
+    srxr_test::resetFakeRenderer();
+    MaskGame g;
+    auto layer = maskedGame(g, "refusal-retry-fails.log");
+    ASSERT_FALSE(HasFatalFailure());
+    fakeNext().refuseAlphaBlendResult = XR_ERROR_VALIDATION_FAILURE;
+    fakeNext().endResult = XR_ERROR_SESSION_LOST;  // what the game's frame gets
+    const int endsBefore = fakeNext().endCalls;
+    g.frame();
+    EXPECT_EQ(XR_ERROR_SESSION_LOST, g.endResult);
+    ASSERT_EQ(endsBefore + 2, fakeNext().endCalls);
+    EXPECT_EQ(XR_ERROR_VALIDATION_FAILURE, fakeNext().endHistory[endsBefore].result);
+    EXPECT_EQ(&g.endInfo, fakeNext().endHistory[endsBefore + 1].info);
+    EXPECT_EQ(XR_ERROR_SESSION_LOST, fakeNext().endHistory[endsBefore + 1].result);
+    EXPECT_TRUE(g.gameStructsUnchanged());
+    EXPECT_EQ(srxr::FrameHookLayer::MaskState::On, layer->maskStatus().state);
+    fakeNext().refuseAlphaBlendResult = XR_SUCCESS;
+    fakeNext().endResult = XR_SUCCESS;
+    EXPECT_EQ(0, g.frame());
+    expectMaskedFrameWentDown(g);
+    endGame(g);
+}
+
+TEST_F(FrameHookMaskReview, UT15_ViewsLocatedInAnotherSpaceAreIgnored)
+{
+    MaskGame g;
+    auto layer = maskedGame(g);
+    ASSERT_FALSE(HasFatalFailure());
+    const XrSpace other = fakeHandle<XrSpace>(0x7999);
+
+    // A second locate in another space (a culling locate, say) after the game's own: ignored, still masked.
+    // Views located there are 5 m off, so a draw made with them would show it.
+    fakeNext().offsetSpace = other;
+    fakeNext().offsetX = 5.0f;
+    g.extraLocateSpace = other;
+    EXPECT_EQ(0, g.frame());
+    expectMaskedFrameWentDown(g);
+    EXPECT_EQ(other, fakeNext().locateInfoCopy.space);  // the extra locate did reach the runtime
+    EXPECT_FLOAT_EQ(5.0f - 0.032f, g.extraViews[0].pose.position.x);
+    const srxr_test::FakeRenderer& r = srxr_test::fakeRenderer();
+    ASSERT_GE(r.drawCalls, 2);
+    const srxr::MaskSettings s = srxr::defaultMaskSettings();
+    for (int e = 0; e < 2; ++e) {
+        SCOPED_TRACE(e);
+        const srxr::mask::Mat4 expected =
+            srxr::mask::clipFromMesh(toFov(g.views[e].fov), toPose(g.views[e].pose), srxr::detection::identityPose(), s.nearM, s.farM);
+        const srxr_test::FakeRendererDraw& d = r.draws[r.drawCalls - 2 + e];
+        for (int k = 0; k < 16; ++k) EXPECT_NEAR(expected.m[k], d.eyes[0].clipFromMesh[k], 1e-4f * std::max(1.0f, std::fabs(expected.m[k]))) << k;
+    }
+    g.extraLocateSpace = XR_NULL_HANDLE;
+
+    // Only a locate in another space: the frame can't be masked, and that is all.
+    g.locateSpace = other;
+    EXPECT_EQ(0, g.frame());
+    expectGamesFrameWentDown(g);
+    srxr::FrameHookLayer::MaskStatus status = layer->maskStatus();
+    EXPECT_TRUE(hasReason(status, srxr::FrameHookLayer::UnmaskedReason::LocateSpace)) << status.unmaskedReasons;
+    EXPECT_EQ(srxr::FrameHookLayer::MaskState::On, status.state);
+    EXPECT_STREQ("", status.cause);
+
+    // Back in the projection layer's space: masked again.
+    g.locateSpace = XR_NULL_HANDLE;
+    EXPECT_EQ(0, g.frame());
+    expectMaskedFrameWentDown(g);
+    EXPECT_EQ(srxr::FrameHookLayer::MaskState::On, layer->maskStatus().state);
+    endGame(g);
+}
+
+TEST_F(FrameHookMaskReview, UT15_NonStereoLocatesAndViewCountsShowInUnmaskedReasons)
+{
+    struct Case {
+        const char* what;
+        XrViewConfigurationType config;
+        uint32_t locatedViews;
+        uint32_t submittedViews;
+        uint32_t reason;
+    };
+    const Case cases[] = {
+        {"quad views locate", XR_VIEW_CONFIGURATION_TYPE_PRIMARY_QUAD_VARJO, 4, 2, srxr::FrameHookLayer::UnmaskedReason::LocateNotStereo},
+        {"stereo locate with 4 views", XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 4, 2, srxr::FrameHookLayer::UnmaskedReason::LocateNotStereo},
+        {"projection layer with 4 views", XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, 2, 4, srxr::FrameHookLayer::UnmaskedReason::ViewCount},
+    };
+    for (const Case& c : cases) {
+        SCOPED_TRACE(c.what);
+        srxr_test::resetFakeNext();
+        srxr_test::resetFakeRenderer();
+        MaskGame g;
+        auto layer = maskedGame(g);
+        ASSERT_FALSE(HasFatalFailure());
+        EXPECT_EQ(0u, layer->maskStatus().unmaskedReasons & c.reason);
+
+        g.locateConfig = c.config;
+        fakeNext().locateViewCount = c.locatedViews;
+        g.submittedViewCount = c.submittedViews;
+        EXPECT_EQ(0, g.frame());
+        expectGamesFrameWentDown(g);
+        EXPECT_EQ(c.submittedViews, fakeNext().endProjectionCopy.viewCount);
+        srxr::FrameHookLayer::MaskStatus status = layer->maskStatus();
+        EXPECT_TRUE(hasReason(status, c.reason)) << status.unmaskedReasons;
+        EXPECT_EQ(srxr::FrameHookLayer::MaskState::On, status.state);
+
+        // Back to stereo: masked again, no fallback.
+        g.locateConfig = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
+        fakeNext().locateViewCount = 2;
+        g.submittedViewCount = 2;
+        EXPECT_EQ(0, g.frame());
+        // A frame drawn for a 4-view layout may need one more frame to relearn the layout.
+        if (fakeNext().endInfoCopy.environmentBlendMode != XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND) EXPECT_EQ(0, g.frame());
+        expectMaskedFrameWentDown(g);
+        EXPECT_EQ(srxr::FrameHookLayer::MaskState::On, layer->maskStatus().state);
+        endGame(g);
+        srxr::setActiveLayerForTesting(nullptr);
+    }
+    EXPECT_STREQ("locate_not_stereo", srxr::FrameHookLayer::unmaskedReasonName(srxr::FrameHookLayer::UnmaskedReason::LocateNotStereo));
+    EXPECT_STREQ("view_count_not_2", srxr::FrameHookLayer::unmaskedReasonName(srxr::FrameHookLayer::UnmaskedReason::ViewCount));
+    EXPECT_STREQ("locate_space", srxr::FrameHookLayer::unmaskedReasonName(srxr::FrameHookLayer::UnmaskedReason::LocateSpace));
 }
 
 // ---------------------------------------------------------------------------------

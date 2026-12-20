@@ -90,6 +90,12 @@ struct FakeNext {
     XrResult refuseAlphaBlendResult = XR_SUCCESS;
     uint32_t imagesPerSwapchain = 3;
     bool offerAlphaBlend = true;  // xrEnumerateEnvironmentBlendModes lists OPAQUE, then ALPHA_BLEND when true
+    // xrLocateViews: how many views it reports (2: stereo; 4: Varjo quad views), and the
+    // first two views' poses and fields of view (any others copy view 1).
+    uint32_t locateViewCount = 2;
+    // Views located in this space get offsetX added to their x position (so a test can tell them apart).
+    XrSpace offsetSpace = XR_NULL_HANDLE;
+    float offsetX = 0.0f;
     // What xrLocateViews returns (two views, both valid).
     XrPosef viewPose[2] = {{{0, 0, 0, 1}, {-0.032f, 0.0f, 0.0f}}, {{0, 0, 0, 1}, {0.032f, 0.0f, 0.0f}}};
     XrFovf viewFov[2] = {{-0.9f, 0.8f, 0.85f, -0.75f}, {-0.8f, 0.9f, 0.85f, -0.75f}};
@@ -184,6 +190,7 @@ struct FakeNext {
     XrSwapchain acquireSwapchain = XR_NULL_HANDLE;
     uint32_t lastAcquiredIndex = 0;
     int waitImageCalls = 0;
+    XrSwapchain waitImageSwapchain = XR_NULL_HANDLE;
     int releaseCalls = 0;
     XrSwapchain releaseSwapchain = XR_NULL_HANDLE;
     const XrSwapchainImageReleaseInfo* releaseInfo = nullptr;

@@ -190,9 +190,10 @@ XRAPI_ATTR XrResult XRAPI_CALL fakeAcquireSwapchainImage(XrSwapchain swapchain, 
     return f.acquireResult;
 }
 
-XRAPI_ATTR XrResult XRAPI_CALL fakeWaitSwapchainImage(XrSwapchain, const XrSwapchainImageWaitInfo*)
+XRAPI_ATTR XrResult XRAPI_CALL fakeWaitSwapchainImage(XrSwapchain swapchain, const XrSwapchainImageWaitInfo*)
 {
     ++g_fake.waitImageCalls;
+    g_fake.waitImageSwapchain = swapchain;
     return g_fake.waitImageResult;
 }
 
@@ -214,14 +215,15 @@ XRAPI_ATTR XrResult XRAPI_CALL fakeLocateViews(XrSession session, const XrViewLo
     if (info != nullptr) f.locateInfoCopy = *info;
     if (XR_FAILED(f.locateViewsResult)) return f.locateViewsResult;
     if (count == nullptr || state == nullptr) return XR_ERROR_VALIDATION_FAILURE;
-    *count = 2;
+    *count = f.locateViewCount;
     if (capacity == 0) return f.locateViewsResult;
-    if (capacity < 2 || views == nullptr) return XR_ERROR_SIZE_INSUFFICIENT;
+    if (capacity < f.locateViewCount || views == nullptr) return XR_ERROR_SIZE_INSUFFICIENT;
     state->viewStateFlags = XR_VIEW_STATE_ORIENTATION_VALID_BIT | XR_VIEW_STATE_POSITION_VALID_BIT | XR_VIEW_STATE_ORIENTATION_TRACKED_BIT |
                             XR_VIEW_STATE_POSITION_TRACKED_BIT;
-    for (uint32_t e = 0; e < 2; ++e) {
-        views[e].pose = f.viewPose[e];
-        views[e].fov = f.viewFov[e];
+    for (uint32_t e = 0; e < f.locateViewCount; ++e) {
+        views[e].pose = f.viewPose[e < 2 ? e : 1];
+        views[e].fov = f.viewFov[e < 2 ? e : 1];
+        if (info != nullptr && f.offsetSpace != XR_NULL_HANDLE && info->space == f.offsetSpace) views[e].pose.position.x += f.offsetX;
     }
     return f.locateViewsResult;
 }
