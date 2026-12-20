@@ -56,7 +56,7 @@ If the file has a bad line, the layer refuses the whole file and uses the defaul
 
 Keys marked Live follow the file while the game runs. All the others are read once, at instance creation.
 
-These are bootstrap settings: `test-mask.cfg`, the `SRXR_MASK_*` variables, and the renderer's fixed count of four GPU timing queries in flight (`kTimingSlots` in `D3D11MaskRenderer.cpp`). They have no JSON Schema yet. They move into pipeline.json (`render.route`), games.json, rig.json and diagnostics.json, with their schemas, once ConfigLoader exists (frontend-dev, IF-06, M4). The plan's rule, a new setting needs a schema change, is met then.
+These are bootstrap settings: `test-mask.cfg` (`live_reload_ms` included), the `SRXR_MASK_*` variables, the live box's log rate limit (one `Mask box now` line a second, `maskReloadLogIntervalNs` in `FrameHookSettings.cpp`), and the renderer's fixed count of four GPU timing queries in flight (`kTimingSlots` in `D3D11MaskRenderer.cpp`). They have no JSON Schema yet. They move into pipeline.json (`render.route`), games.json, rig.json and diagnostics.json, with their schemas, once ConfigLoader exists (frontend-dev, IF-06, M4). The plan's rule, a new setting needs a schema change, is met then.
 
 ### Live box (the launcher's sliders)
 
