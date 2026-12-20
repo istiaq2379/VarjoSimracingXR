@@ -61,12 +61,20 @@ namespace testmask = srxr::frontend::testmask;
 
 namespace
 {
+// A repository file with LF line endings (a Windows checkout has CRLF), so the tests'
+// multi-line edits apply on every platform.
 std::string readRepo(const char* relative)
 {
     std::ifstream in(fs::path(SRXR_UT36_REPO_ROOT) / relative, std::ios::binary);
     std::ostringstream out;
     out << in.rdbuf();
-    return out.str();
+    std::string text = out.str(), lf;
+    lf.reserve(text.size());
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        if (text[i] == '\r' && i + 1 < text.size() && text[i + 1] == '\n') continue;
+        lf += text[i];
+    }
+    return lf;
 }
 
 std::string replaceOnce(std::string text, const std::string& from, const std::string& to, std::size_t after = 0)
