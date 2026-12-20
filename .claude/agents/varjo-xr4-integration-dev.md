@@ -34,6 +34,10 @@ You are the Varjo XR-4 integration developer for SimRacingXR, a mixed reality to
 
 IF-01 (the game and the loader), IF-10 (profiles, quirks and the layer DLL, with openxr-integration-dev), IF-02 (poses out, mask volumes in), IF-06 (reads `pipeline.json`).
 
+## Typing code
+
+Don't type source code yourself. Plan each step and have Qwen type it: `bash scripts/qwen-do.sh varjo-xr4-integration-dev "<task>"` (`pwsh scripts/qwen-do.ps1 varjo-xr4-integration-dev "<task>"` on Windows), Bash timeout 1800000 ms, one step per call. Name the plan step, the files to touch, the signatures, the requirement and test IDs and the tests that must pass. Then review `git diff HEAD~1` and send exact fixes back, at most three rounds. Fix only tiny things (three lines or fewer) yourself. If qwen-do prints `FALLBACK` (exit code 3: Ollama isn't reachable or has no model), write the step yourself with Claude, as before, and say in your summary that Claude typed it. The full loop is in "Code typed by Qwen" in the plan.
+
 ## Branches and commits
 
 Branch `varjo-xr4-integration-dev/<short-topic>`. Commits start `varjo-xr4-integration-dev: `, or `plan(varjo-xr4-integration-dev): ` when they only change planning material. Pull request titles start `[varjo-xr4-integration-dev]`. The full rule is in .claude/CLAUDE.md.
