@@ -15,13 +15,13 @@
 // calls never overlap, but not always from the same thread: draw runs on the game's
 // render thread (inside xrReleaseSwapchainImage), takeTiming on the xrEndFrame thread,
 // the setup calls on whichever thread creates the session and swapchains. So only the
-// calls made on the render thread (draw) and the setup and teardown calls may touch the
-// device context; takeTiming must only read what draw gathered (the D3D11 immediate
+// calls made on the render thread (draw, updateMesh) may touch the device context, and
+// the setup and teardown calls only the device; takeTiming must only read what draw gathered (the D3D11 immediate
 // context is not thread-safe, and the game uses it on its render thread).
 //
 // Allocation: startSession and addSwapchain allocate (session start and swapchain
-// creation, the warm-up). draw, takeTiming and the error path never allocate: errors
-// go into a fixed-size MaskRendererError.
+// creation, the warm-up). draw, updateMesh, takeTiming and the error path never
+// allocate: errors go into a fixed-size MaskRendererError.
 
 #include <cstdarg>
 #include <cstddef>
@@ -45,8 +45,10 @@ struct MaskRendererError {
 
 struct MaskSessionDesc {
     void* nativeDevice = nullptr;  // D3D11: the game's ID3D11Device* (from XrGraphicsBindingD3D11KHR)
-    // The mask mesh in mesh space (metres), uploaded once. Three floats per vertex,
-    // three indices per triangle. The renderer keeps no pointer to these after startSession.
+    // The mask mesh in mesh space (metres), uploaded at session start. Three floats per
+    // vertex, three indices per triangle. The renderer keeps no pointer to these after
+    // startSession. May be empty (0 vertices and 0 indices) only when the capacities
+    // below are given; an empty mesh draws nothing.
     const float* positions = nullptr;
     uint32_t vertexCount = 0;
     const uint32_t* indices = nullptr;
@@ -61,6 +63,20 @@ struct MaskSessionDesc {
     // from 1. Without it the mask still only lowers alpha: a game pixel whose alpha is
     // already below a mask's keeps its own, and outside the masks the game's alpha stands.
     bool forceAlphaOne = true;
+    // Room for the meshes updateMesh may bring later: the GPU buffers are made this large
+    // at session start. 0: exactly the initial mesh's counts (a later mesh can't be larger).
+    uint32_t vertexCapacity = 0;
+    uint32_t indexCapacity = 0;
+};
+
+// A replacement mesh for updateMesh, laid out as in MaskSessionDesc. alphas may not be
+// nullptr when vertexCount > 0. 0 vertices and 0 indices: no mask to draw.
+struct MaskMeshData {
+    const float* positions = nullptr;
+    uint32_t vertexCount = 0;
+    const uint32_t* indices = nullptr;
+    uint32_t indexCount = 0;
+    const float* alphas = nullptr;
 };
 
 // One swapchain the game created, as the game asked for it (XrSwapchainCreateInfo).
@@ -109,6 +125,15 @@ public:
     // when this swapchain can't be masked (format without alpha, MSAA, no render target
     // binding); it is then not registered.
     virtual bool addSwapchain(uint64_t key, const MaskSwapchainDesc& desc, void* const* textures, uint32_t textureCount, MaskRendererError& error) = 0;
+
+    // Replaces the mesh the following draws use (M4: rig.json changed while the game
+    // runs). Called on the render thread, where draw runs, never during a draw, and only
+    // after startSession succeeded. Counts must fit the capacities startSession was given;
+    // the data is copied to the GPU before this returns (the caller may reuse its arrays).
+    // Never allocates. An empty mesh is allowed: draws then cut nothing. False, with the
+    // cause, when the mesh doesn't fit or is malformed (index count not a multiple of 3,
+    // a missing array, an alpha outside 0..1); the previous mesh then stays in use.
+    virtual bool updateMesh(const MaskMeshData& mesh, MaskRendererError& error) = 0;
 
     // The swapchain is about to be destroyed: drop what addSwapchain made. Unknown keys are ignored.
     virtual void removeSwapchain(uint64_t key) = 0;

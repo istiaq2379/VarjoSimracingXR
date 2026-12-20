@@ -37,6 +37,25 @@ public:
         return true;
     }
 
+    bool updateMesh(const srxr::MaskMeshData& mesh, srxr::MaskRendererError& error) override
+    {
+        FakeRenderer& r = g_renderer;
+        ++r.updateMeshCalls;
+        r.lastUpdate = mesh;
+        for (uint32_t i = 0; mesh.positions != nullptr && i < 3 * mesh.vertexCount && i < 3 * kMaxRecordedMeshVertices; ++i) {
+            r.lastUpdatePositions[i] = mesh.positions[i];
+        }
+        for (uint32_t i = 0; mesh.alphas != nullptr && i < mesh.vertexCount && i < kMaxRecordedMeshVertices; ++i) r.lastUpdateAlphas[i] = mesh.alphas[i];
+        r.lastUpdate.positions = nullptr;
+        r.lastUpdate.indices = nullptr;
+        r.lastUpdate.alphas = nullptr;
+        if (!r.updateMeshResult) {
+            error.set("%s (updateMesh)", r.errorText);
+            return false;
+        }
+        return true;
+    }
+
     bool addSwapchain(uint64_t key, const srxr::MaskSwapchainDesc& desc, void* const* textures, uint32_t textureCount,
         srxr::MaskRendererError& error) override
     {
