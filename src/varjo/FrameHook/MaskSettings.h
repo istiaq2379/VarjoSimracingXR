@@ -10,7 +10,9 @@
 // (SR-14, IF-06). None of those exists yet, so until they do the layer reads a small
 // key = value file and environment variables when the game creates its OpenXR
 // instance. Nothing here is a tunable number in code: every value below has a
-// documented default and can be changed on the rig without a rebuild.
+// documented default and can be changed on the rig without a rebuild. live_reload_ms
+// and the live box's log rate limit (FrameHookSettings::maskReloadLogIntervalNs, set in
+// bootstrapFrameHookSettings) are bootstrap settings too and move with the rest in M4.
 //
 // Live keys: box_center_m, box_size_m and box_rotation_deg are also re-read while the
 // game runs (MaskSettingsWatcher.h), so the launcher's sliders move the hole without a

@@ -913,14 +913,15 @@ bool FrameHookLayer::maskBeforeRelease(XrSwapchain swapchain)
         return true;
     }
 
-    // The live box, once per frame: both eyes see the same one. A publish in progress
-    // keeps the box latched before; the next draw tries again. Never waits or allocates.
+    // The live box, decided once per frame by its first draw, so both eyes always see the
+    // same one. A publish in progress keeps the previous box for this whole frame; the
+    // next frame reads again. Never waits or allocates.
     if (m.boxSerial != frame) {
         MaskBoxValues box;
         if (m_liveBox.tryRead(box)) {
             std::memcpy(m.liveFromStart.m, box.liveFromStart, sizeof(m.liveFromStart.m));
-            m.boxSerial = frame;
         }
+        m.boxSerial = frame;
     }
     // Anchor space from mesh space: the anchor, then start box to live box.
     const mask::Mat4 spaceFromMesh = mask::multiply(mask::fromPose(m.anchor), m.liveFromStart);
