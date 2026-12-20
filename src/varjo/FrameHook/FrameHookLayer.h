@@ -73,6 +73,17 @@
 // changes, so a new box needs no GPU resource and no allocation. The other settings
 // stay as read at instance creation.
 //
+// Masks from rig.json (M4): when the config folder resolves (FrameHookSettings::
+// rigMaskSource), the masks come from rig.json through srxr_config at instance creation
+// (RigMasks.h) and the test box's box_* keys are ignored; the live box above then stays
+// off. A RigMaskWatcher thread reloads rig.json every live_reload_ms and publishes the
+// rebuilt mesh to a MaskMeshStore (LayerMasks.h); the release hook takes a newer mesh at
+// the first draw of a frame with a try-lock and uploads it with MaskRenderer::updateMesh
+// into buffers made at session start at the mesh cap, so nothing is allocated per frame.
+// An empty mesh (every mask off) leaves frames unmasked with reason no_masks. Without a
+// config folder (or in unit tests that set no source) the M3 test box and its live box
+// are used as before.
+//
 // SR-11: the game's calls and results always pass through unchanged. If the
 // layer's own setup fails (the log can't be opened, xrDestroyInstance can't be
 // found downstream, or anything throws), it steps aside for that instance and
@@ -89,6 +100,7 @@
 #include <cstdint>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -100,7 +112,9 @@
 
 namespace srxr
 {
+class MaskMeshStore;
 class MaskSettingsWatcher;
+class RigMaskWatcher;
 
 class FrameHookLayer
 {
@@ -179,6 +193,16 @@ public:
         float boxRotationDeg[3] = {};
         uint32_t boxPublishes = 0;
         uint64_t boxReloads = 0;
+        // The masks (M4): from rig.json (else the M3 test box), meshes published to the
+        // renderer's hand-over store (the first at instance creation counts as 1), rig.json
+        // changes applied by the watcher, mesh uploads in this session (updateMesh), and the
+        // mesh the session draws now.
+        bool rigMasks = false;
+        uint64_t meshPublishes = 0;
+        uint64_t rigReloads = 0;
+        uint64_t meshUploads = 0;
+        uint32_t meshVertices = 0;
+        uint32_t meshIndices = 0;
     };
     // Why a frame went down unmasked (bits; named in the mask summary line).
     struct UnmaskedReason {
@@ -194,7 +218,8 @@ public:
             LockBusy = 1u << 8,            // the mask lock was busy
             ImageNotWaited = 1u << 9,      // released an image the layer didn't see waited
             SwapchainUntracked = 1u << 10, // which image is released is unknown (too many acquired, a failed release)
-            Count = 11,
+            NoMasks = 1u << 11,            // the mesh in use is empty (every rig.json mask off or refused)
+            Count = 12,
         };
     };
     static const char* unmaskedReasonName(uint32_t bit);
@@ -205,6 +230,10 @@ public:
     // nothing without a watcher (not mode mask, live_reload_ms 0, no maskSettingsFile).
     // Never call it on the frame path.
     void pollMaskSettings();
+    // The same for rig.json (RigMaskWatcher): one check now, its lines to the log. Does
+    // nothing without a rig watcher (masks not from rig.json, live_reload_ms 0). Never
+    // call it on the frame path.
+    void pollRigMasks();
     // Timing samples skipped because the wait and end hooks ran at the same moment on two threads.
     uint64_t timerLockMisses() const { return m_timerLockMisses.load(std::memory_order_relaxed); }
 
@@ -215,8 +244,11 @@ private:
     // Mask settings and the mask hooks' downstream functions; returns the mode in effect. Never throws.
     LayerMode configureMasking(PFN_xrGetInstanceProcAddr next, XrInstance instance) noexcept;
     void clearMaskHooks() noexcept;
+    // configureMasking, mode mask only: the mask list (rig.json, else the test box), its
+    // mesh into m_meshStore, and the live box's start value for the test box.
+    void prepareMasks();
     void startMaskWatcher();          // configureMasking, mode mask only
-    void stopMaskWatcher() noexcept;  // joins the watcher thread; safe when none runs
+    void stopMaskWatcher() noexcept;  // joins the watcher threads; safe when none runs
     // The hook to hand out for name in mode mask, or nullptr.
     PFN_xrVoidFunction maskHook(const char* name) const;
     void startMaskSession(XrInstance instance, const XrSessionCreateInfo& createInfo, XrSession session);
@@ -289,8 +321,17 @@ private:
     // The live box: written by instance setup (the start box) and the watcher thread,
     // read lock-free by the release hook and maskStatus.
     LiveMaskBox m_liveBox;
-    std::mutex m_watcherMutex;  // m_watcher itself: setup, teardown, pollMaskSettings; never per frame
+    std::mutex m_watcherMutex;  // m_watcher and m_rigWatcher themselves: setup, teardown, the polls; never per frame
     std::unique_ptr<MaskSettingsWatcher> m_watcher;
+
+    // The masks (M4). m_rigMasks and m_rigSource are written at instance creation, before
+    // the hooks are handed out. The mesh store is written there and by the rig watcher
+    // thread, read by session start and (try_lock only) the release hook.
+    bool m_rigMasks = false;
+    std::unique_ptr<MaskMeshStore> m_meshStore;  // allocated in the constructor
+    std::unique_ptr<RigMaskReader> m_rigReader;  // instance creation until the watcher takes it
+    std::optional<MaskFileStamp> m_rigStartStamp;
+    std::unique_ptr<RigMaskWatcher> m_rigWatcher;
 
     LayerLog m_log;
 };

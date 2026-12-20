@@ -57,9 +57,13 @@ struct FrameHookLayer::MaskSession {
     MaskState state = MaskState::Inactive;
     char cause[192] = {};
     std::unique_ptr<MaskRenderer> renderer;
-    std::vector<LayerMask> masks;  // the session's masks, in anchor space (layerMasksFromSettings; rig.json in M4 part 2)
-    detection::Mesh mesh;          // every drawn mask's core shell and soft rings, in anchor space (buildMaskMesh)
-    std::vector<float> alphas;     // one per mesh vertex
+    // The mesh the renderer draws (FrameHookLayer::m_meshStore's generation it came from),
+    // latched by the first draw of each frame, so both eyes of a frame use the same mesh.
+    uint64_t meshGeneration = 0;
+    uint64_t meshSerial = 0;  // the frame the mesh was last checked in; 0: not yet
+    uint32_t meshVertices = 0;
+    uint32_t meshIndices = 0;  // 0: no mask to draw (frames go unmasked, reason no_masks)
+    uint64_t meshUploads = 0;  // updateMesh calls that succeeded this session
 
     Swapchain swapchains[kMaxSwapchains];
     bool reportedSwapchainOverflow = false;
@@ -111,16 +115,18 @@ struct FrameHookLayer::MaskSession {
     std::atomic<uint64_t> lockMisses{0};
     std::atomic<uint64_t> lockMissFrames{0};
 
-    // Back to the state before a session, keeping the mesh's and the lists' capacity.
+    // Back to the state before a session.
     void reset()
     {
         session = XR_NULL_HANDLE;
         state = MaskState::Inactive;
         cause[0] = '\0';
         renderer.reset();
-        masks.clear();
-        mesh.clear();
-        alphas.clear();
+        meshGeneration = 0;
+        meshSerial = 0;
+        meshVertices = 0;
+        meshIndices = 0;
+        meshUploads = 0;
         for (Swapchain& swapchain : swapchains) {
             swapchain = Swapchain{};
         }

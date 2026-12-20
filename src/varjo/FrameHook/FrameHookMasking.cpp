@@ -3,8 +3,8 @@
 // these hooks is handed out, and the layer behaves exactly as in M2.
 //
 // Route: alpha in the game frame (pipeline.json "alpha_in_game_frame", the plan's first
-// route to try). The session's masks (LayerMasks.h; M4: the M3 test box from the mask
-// settings until rig.json drives the list) are cut into the game's own swapchain
+// route to try). The masks (LayerMasks.h; M4: rig.json's, live, through RigMasks.h, or
+// the M3 test box when there is no config folder) are cut into the game's own swapchain
 // images as one mesh: alpha 1 - real_world inside each, ramping to 1 across its soft
 // rings, colour untouched; the frame goes to the runtime with
 // XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND and the projection layer flagged
@@ -55,7 +55,10 @@
 // reason in the summary line, and masking stays on.
 
 #include "FrameHookMasking.h"
+
+#include "ConfigStore.h"
 #include "MaskSettingsWatcher.h"
+#include "RigMasks.h"
 
 #include <cstddef>
 #include <cstdio>
@@ -281,9 +284,10 @@ LayerMode FrameHookLayer::configureMasking(PFN_xrGetInstanceProcAddr next, XrIns
             return LayerMode::PassThrough;
         }
 
-        // Mode mask only (MaskStatus::boxPublishes stays 0 in the other modes): the start
-        // box, before any hook or watcher can read or write the live box.
-        m_liveBox.publish(maskBoxValues(m_maskSettings, m_maskSettings));
+        // Mode mask only (MaskStatus::boxPublishes stays 0 in the other modes): the masks and
+        // their mesh, and for the test box its start box, before any hook or watcher can
+        // read or write either.
+        prepareMasks();
         m_nextCreateSession.store(resolveMask<PFN_xrCreateSession>(next, instance, "xrCreateSession"));
         m_nextDestroySession.store(resolveMask<PFN_xrDestroySession>(next, instance, "xrDestroySession"));
         m_nextCreateSwapchain.store(resolveMask<PFN_xrCreateSwapchain>(next, instance, "xrCreateSwapchain"));
@@ -344,9 +348,84 @@ LayerMode FrameHookLayer::configureMasking(PFN_xrGetInstanceProcAddr next, XrIns
     }
 }
 
+void FrameHookLayer::prepareMasks()
+{
+    m_rigMasks = false;
+    m_rigReader.reset();
+    m_rigStartStamp.reset();
+    std::vector<LayerMask> masks;
+    if (m_settings.rigMaskSource) {
+        const RigMaskSource source = m_settings.rigMaskSource();
+        if (!source.available) {
+            m_log.writeOutsideFrame("Masks: no config folder (%s); the M3 test box from the mask settings is used instead of rig.json", source.why.c_str());
+        } else {
+            m_log.writeOutsideFrame("Masks from rig.json: config folder %s", config::pathToUtf8(source.folder).c_str());
+            m_rigStartStamp = source.stat ? source.stat() : std::nullopt;
+            auto reader = std::make_unique<RigMaskReader>(source);
+            RigMaskLoad load = reader->loadFromSource();
+            for (const std::string& line : load.logLines) {
+                m_log.writeOutsideFrame("%s", line.c_str());
+            }
+            if (load.usable) {
+                masks = std::move(load.masks);
+                m_rigMasks = true;
+                m_rigReader = std::move(reader);
+                m_log.writeOutsideFrame("Masks from rig.json (%s): test-mask.cfg's box_center_m, box_size_m and box_rotation_deg are ignored, so the "
+                                        "launcher's Test mask sliders don't move them; box_anchor, near_m, far_m, force_alpha_one, pose_match_* and "
+                                        "live_reload_ms still apply",
+                    config::toString(load.source));
+            } else {
+                m_log.writeOutsideFrame("Masks: rig.json gave no usable rig (%s); the M3 test box from the mask settings is used",
+                    load.error.empty() ? "no active rig" : load.error.c_str());
+            }
+        }
+    }
+    const MaskMeshLimits limits;
+    if (m_rigMasks) {
+        m_meshStore->reserve(limits.maxVertices, limits.maxIndices);  // later meshes from the watcher fit without allocating
+    } else {
+        masks = layerMasksFromSettings(m_maskSettings);
+        m_liveBox.publish(maskBoxValues(m_maskSettings, m_maskSettings));
+    }
+    detection::Mesh mesh;
+    std::vector<float> alphas;
+    std::vector<std::string> lines;
+    const MaskMeshCounts counts = buildLayerMesh(masks, limits, mesh, alphas, lines, m_rigMasks ? "Rig masks" : "Test box mask");
+    for (const std::string& line : lines) {
+        m_log.writeOutsideFrame("%s", line.c_str());
+    }
+    m_meshStore->publish(mesh, alphas, counts);
+}
+
 void FrameHookLayer::startMaskWatcher()
 {
     try {
+        if (m_rigMasks) {
+            if (!m_rigReader) {
+                return;
+            }
+            if (m_maskSettings.liveReloadMs == 0) {
+                m_log.writeOutsideFrame("Live rig.json off (live_reload_ms = 0): the masks stay as read now until the game restarts");
+                return;
+            }
+            const std::string path = m_rigReader->source().pathForLog;
+            auto watcher = std::make_unique<RigMaskWatcher>(std::move(m_rigReader), m_rigStartStamp, *m_meshStore, MaskMeshLimits{},
+                m_settings.maskReloadLogIntervalNs);
+            if (m_settings.maskWatcherThread) {
+                const ClockNs clock = m_clock;
+                std::string error;
+                if (!watcher->start(m_maskSettings.liveReloadMs, [clock]() { return clock(); },
+                        [this](const std::string& line) { m_log.writeOutsideFrame("%s", line.c_str()); }, error)) {
+                    m_log.writeOutsideFrame("Live rig.json unavailable (the watcher thread did not start: %s); the masks stay as read now", error.c_str());
+                    return;
+                }
+            }
+            m_log.writeOutsideFrame("Live rig.json on: %s is checked every %u ms; a change is applied without a game restart", path.c_str(),
+                m_maskSettings.liveReloadMs);
+            std::lock_guard<std::mutex> lock(m_watcherMutex);
+            m_rigWatcher = std::move(watcher);
+            return;
+        }
         if (!m_settings.maskSettingsFile) {
             return;  // no live reload source (unit tests unless they set one)
         }
@@ -381,14 +460,32 @@ void FrameHookLayer::startMaskWatcher()
 void FrameHookLayer::stopMaskWatcher() noexcept
 {
     std::unique_ptr<MaskSettingsWatcher> watcher;
+    std::unique_ptr<RigMaskWatcher> rigWatcher;
     try {
         std::lock_guard<std::mutex> lock(m_watcherMutex);
         watcher = std::move(m_watcher);
+        rigWatcher = std::move(m_rigWatcher);
     } catch (...) {
-        // Locking failed: nothing to take. The watcher's own destructor still joins it.
+        // Locking failed: nothing to take. The watchers' own destructors still join them.
     }
     if (watcher) {
         watcher->stop();  // wakes and joins the thread outside m_watcherMutex
+    }
+    if (rigWatcher) {
+        rigWatcher->stop();
+    }
+}
+
+void FrameHookLayer::pollRigMasks()
+{
+    std::lock_guard<std::mutex> lock(m_watcherMutex);
+    if (!m_rigWatcher) {
+        return;
+    }
+    std::vector<std::string> lines;
+    m_rigWatcher->poll(m_clock(), lines);
+    for (const std::string& line : lines) {
+        m_log.writeOutsideFrame("%s", line.c_str());
     }
 }
 
@@ -524,22 +621,9 @@ void FrameHookLayer::startMaskSession(XrInstance instance, const XrSessionCreate
         return;
     }
 
-    // The masks, in anchor space, as one mesh with one alpha per vertex (LayerMasks.h).
-    // The list is the M3 test box from the mask settings until rig.json drives it.
+    // The masks: the newest mesh in the store, in anchor space (built at instance creation
+    // from rig.json or the test box, or by the rig.json watcher since).
     const MaskSettings& s = m_maskSettings;
-    m.masks = layerMasksFromSettings(s);
-    MaskMeshReport report;
-    const bool anyMask = buildMaskMesh(m.masks, MaskMeshLimits{}, m.mesh, m.alphas, report);
-    for (const std::string& line : report.lines) {
-        m_log.writeOutsideFrame("%s", line.c_str());
-    }
-    if (!anyMask) {
-        char cause[160];
-        std::snprintf(cause, sizeof(cause), "no mask could be drawn (%u refused of %u; the log names each and why)", report.refused,
-            static_cast<unsigned>(m.masks.size()));
-        maskFallback(cause, false);
-        return;
-    }
     m.anchor = detection::identityPose();
     m.anchorSet = s.anchor == BoxAnchor::ReferenceSpace;
 
@@ -548,26 +632,53 @@ void FrameHookLayer::startMaskSession(XrInstance instance, const XrSessionCreate
         maskFallback("no mask renderer for this platform", false);
         return;
     }
-    static_assert(sizeof(detection::Vec3) == 3 * sizeof(float), "the mesh positions are packed floats");
     MaskSessionDesc desc;
     desc.nativeDevice = device;
-    desc.positions = reinterpret_cast<const float*>(m.mesh.positions.data());
-    desc.vertexCount = static_cast<uint32_t>(m.mesh.positions.size());
-    desc.indices = m.mesh.indices.data();
-    desc.indexCount = static_cast<uint32_t>(m.mesh.indices.size());
-    desc.alphas = m.alphas.data();
     desc.forceAlphaOne = s.forceAlphaOne;
+    if (m_rigMasks) {
+        // rig.json may change while the game runs: room for any mesh within the cap, and an
+        // empty mesh (every mask off) is fine; frames then go unmasked until one is on.
+        desc.vertexCapacity = static_cast<uint32_t>(kMaxMaskVertices);
+        desc.indexCapacity = static_cast<uint32_t>(kMaxMaskIndices);
+    }
+    MaskMeshCounts counts;
+    bool started = false;
+    bool empty = true;
     MaskRendererError error;
-    if (!m.renderer->startSession(desc, error)) {
+    const uint64_t generation = m_meshStore->read([&](const MaskMeshView& view) {
+        counts = view.counts;
+        empty = view.indexCount == 0;
+        if (empty && !m_rigMasks) {
+            return;  // the test box always has a mesh; without one there is nothing to start
+        }
+        desc.positions = view.positions;
+        desc.vertexCount = view.vertexCount;
+        desc.indices = view.indices;
+        desc.indexCount = view.indexCount;
+        desc.alphas = view.alphas;
+        started = m.renderer->startSession(desc, error);
+    });
+    if (generation == 0 || (empty && !m_rigMasks)) {
+        char cause[160];
+        std::snprintf(cause, sizeof(cause), "no mask could be drawn (%u refused; the log names each and why)", counts.refused);
+        maskFallback(cause, false);
+        return;
+    }
+    if (!started) {
         char cause[224];
         std::snprintf(cause, sizeof(cause), "the mask renderer did not start: %s", error.text);
         maskFallback(cause, false);
         return;
     }
+    m.meshGeneration = generation;
+    m.meshVertices = desc.vertexCount;
+    m.meshIndices = desc.indexCount;
     m_log.writeOutsideFrame(
-        "Masking armed: D3D11 session, ALPHA_BLEND offered, %u masks drawn (%u refused), %u shells, mesh %u vertices %u indices (cap %zu, %zu), anchor %s, force_alpha_one %s",
-        report.drawn, report.refused, report.shells, desc.vertexCount, desc.indexCount, kMaxMaskVertices, kMaxMaskIndices, toString(s.anchor),
-        s.forceAlphaOne ? "true" : "false");
+        "Masking armed: D3D11 session, ALPHA_BLEND offered, masks from %s, %u masks drawn (%u refused), %u shells, mesh %u vertices %u indices "
+        "(room for %u, %u), anchor %s, force_alpha_one %s",
+        m_rigMasks ? "rig.json" : "the test box", counts.masks, counts.refused, counts.shells, desc.vertexCount, desc.indexCount,
+        desc.vertexCapacity > desc.vertexCount ? desc.vertexCapacity : desc.vertexCount,
+        desc.indexCapacity > desc.indexCount ? desc.indexCapacity : desc.indexCount, toString(s.anchor), s.forceAlphaOne ? "true" : "false");
 }
 
 XrResult FrameHookLayer::destroySession(XrSession session)
@@ -634,7 +745,12 @@ FrameHookLayer::MaskStatus FrameHookLayer::maskStatus()
     status.lockMisses = m_mask->lockMisses.load();
     status.unmaskedReasons = m_mask->sessionReasons.load();
     std::snprintf(status.cause, sizeof(status.cause), "%s", m_mask->cause);
+    status.meshUploads = m_mask->meshUploads;
+    status.meshVertices = m_mask->meshVertices;
+    status.meshIndices = m_mask->meshIndices;
     lock.unlock();
+    status.rigMasks = m_rigMasks;
+    status.meshPublishes = m_meshStore->generation();
     MaskBoxValues box;
     for (int attempt = 0; attempt < 1000 && m_liveBox.publishes() > 0 && !m_liveBox.tryRead(box); ++attempt) {
         std::this_thread::yield();  // a publish in progress; not the frame path, so wait a little
@@ -647,6 +763,7 @@ FrameHookLayer::MaskStatus FrameHookLayer::maskStatus()
     status.boxPublishes = m_liveBox.publishes();
     std::lock_guard<std::mutex> watcherLock(m_watcherMutex);
     status.boxReloads = m_watcher ? m_watcher->appliedChanges() : 0;
+    status.rigReloads = m_rigWatcher ? m_rigWatcher->appliedChanges() : 0;
     return status;
 }
 
@@ -923,6 +1040,41 @@ bool FrameHookLayer::maskBeforeRelease(XrSwapchain swapchain)
         return true;
     }
 
+    // A newer mesh (rig.json changed), taken by the first draw of each frame so both eyes
+    // of a frame use the same mesh. The store's lock is only tried: when the watcher holds
+    // it, this frame keeps the mesh in use and the next frame tries again. The upload
+    // runs here, on the render thread, into buffers made at session start: no allocation.
+    if (m.meshSerial != frame) {
+        m.meshSerial = frame;
+        bool uploadFailed = false;
+        MaskRendererError meshError;
+        m_meshStore->tryTakeNewer(m.meshGeneration, [&](const MaskMeshView& view) {
+            MaskMeshData data;
+            data.positions = view.positions;
+            data.vertexCount = view.vertexCount;
+            data.indices = view.indices;
+            data.indexCount = view.indexCount;
+            data.alphas = view.alphas;
+            if (m.renderer->updateMesh(data, meshError)) {
+                m.meshVertices = view.vertexCount;
+                m.meshIndices = view.indexCount;
+                ++m.meshUploads;
+            } else {
+                uploadFailed = true;
+            }
+        });
+        if (uploadFailed) {
+            char cause[224];
+            std::snprintf(cause, sizeof(cause), "the new mask mesh could not be uploaded: %s", meshError.text);
+            maskFallback(cause, true);
+            return true;
+        }
+    }
+    if (m.meshIndices == 0) {
+        noteUnmasked(UnmaskedReason::NoMasks);  // every mask off or refused: the game's frame as it is
+        return true;
+    }
+
     // The live box, decided once per frame by its first draw, so both eyes always see the
     // same one. A publish in progress keeps the previous box for this whole frame; the
     // next frame reads again. Never waits or allocates.
@@ -1093,6 +1245,8 @@ const char* FrameHookLayer::unmaskedReasonName(uint32_t bit)
         return "views_stale";
     case UnmaskedReason::LockBusy:
         return "lock_busy";
+    case UnmaskedReason::NoMasks:
+        return "no_masks";
     case UnmaskedReason::ImageNotWaited:
         return "image_not_waited";
     case UnmaskedReason::SwapchainUntracked:

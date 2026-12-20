@@ -166,11 +166,12 @@ FrameHookLayer::FrameHookLayer(std::string layerName, FrameHookSettings settings
     , m_clock(clock != nullptr ? clock : &steadyClockNs)
     , m_timer(m_settings.timingWindowNs, m_settings.timingCapacityFrames)
     , m_mask(std::make_unique<MaskSession>())
+    , m_meshStore(std::make_unique<MaskMeshStore>())
     , m_log(m_settings.logQueueLines)
 {
 }
 
-// The watcher thread writes to m_log: join it before any member goes.
+// The watcher threads write to m_log and the mesh store: join them before any member goes.
 FrameHookLayer::~FrameHookLayer() { stopMaskWatcher(); }
 
 XrResult FrameHookLayer::negotiate(const XrNegotiateLoaderInfo* loaderInfo, const char* layerName, XrNegotiateApiLayerRequest* request)

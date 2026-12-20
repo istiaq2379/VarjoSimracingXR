@@ -32,6 +32,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <mutex>
 #include <string>
 #include <variant>
 #include <vector>
@@ -41,7 +42,7 @@ namespace srxr
 struct MaskSettings;
 
 // The primitive, with its pose, in the mask anchor's space (MaskSettings box_anchor;
-// rig space once rig.json drives the list).
+// for rig.json's masks that is rig space, the game's reference space until Anchoring).
 using MaskPrimitive = std::variant<detection::Box, detection::Cylinder, detection::Torus>;
 
 struct LayerMask {
@@ -80,11 +81,86 @@ struct MaskMeshReport {
 bool buildMaskMesh(const std::vector<LayerMask>& masks, const MaskMeshLimits& limits, detection::Mesh& mesh, std::vector<float>& alphas,
     MaskMeshReport& report);
 
+// The latest combined mesh, handed from the thread that builds it to the render thread
+// (M4: rig.json changes while the game runs). Writers: instance setup, then the rig.json
+// watcher thread (RigMaskWatcher.h). Readers: session start (read, may wait) and the
+// release hook on the render thread (tryTakeNewer: never waits, never allocates).
+//
+// One copy behind a mutex. The writer builds the next mesh in its own storage, off the
+// frame path, and only copies it in here; reserve sizes this copy once, so a publish
+// within the reserved size never allocates either. The render thread uses the copy in
+// place (the renderer uploads it to its GPU buffers under the lock) and skips a frame's
+// check when the writer holds the lock; it tries again on the next frame.
+struct MaskMeshCounts {
+    uint32_t masks = 0;    // masks drawn
+    uint32_t refused = 0;  // masks left out
+    uint32_t shells = 0;   // core shells and soft rings
+};
+
+struct MaskMeshView {
+    const float* positions = nullptr;  // three per vertex
+    const float* alphas = nullptr;     // one per vertex
+    const uint32_t* indices = nullptr;
+    uint32_t vertexCount = 0;
+    uint32_t indexCount = 0;
+    MaskMeshCounts counts;
+};
+
+class MaskMeshStore
+{
+public:
+    // Room for this many vertices and indices (setup only; allocates).
+    void reserve(std::size_t vertices, std::size_t indices);
+
+    // Copies mesh and alphas in as the newest mesh (generation + 1). False, nothing
+    // changed, when alphas doesn't have one value per vertex or the counts don't fit 32 bits.
+    bool publish(const detection::Mesh& mesh, const std::vector<float>& alphas, const MaskMeshCounts& counts);
+
+    // Render thread. When the lock is free and a mesh newer than seenGeneration is in,
+    // calls use(view) under the lock, sets seenGeneration and returns true. Otherwise
+    // returns false at once. Never waits or allocates (use must not either).
+    template <class Use>
+    bool tryTakeNewer(uint64_t& seenGeneration, Use&& use)
+    {
+        std::unique_lock<std::mutex> lock(m_mutex, std::try_to_lock);
+        if (!lock.owns_lock() || m_generation == seenGeneration) {
+            return false;
+        }
+        use(viewLocked());
+        seenGeneration = m_generation;
+        return true;
+    }
+
+    // Setup (may wait): calls use(view) under the lock with the newest mesh and returns
+    // its generation; 0, and use not called, when nothing was published yet.
+    template <class Use>
+    uint64_t read(Use&& use)
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        if (m_generation == 0) {
+            return 0;
+        }
+        use(viewLocked());
+        return m_generation;
+    }
+
+    uint64_t generation() const;
+
+private:
+    MaskMeshView viewLocked() const;
+
+    mutable std::mutex m_mutex;
+    detection::Mesh m_mesh;
+    std::vector<float> m_alphas;
+    MaskMeshCounts m_counts;
+    uint64_t m_generation = 0;
+};
+
 // The shape's name for the log: "box", "cylinder" or "torus".
 const char* shapeName(const MaskPrimitive& primitive);
 
 // The M3 test box from the mask settings (box_center_m, box_size_m, box_rotation_deg),
 // as the session's only mask: margin 0, no soft edge, realWorld 1, so the layer cuts
-// exactly the M3 hole. BOOTSTRAP until rig.json (src/config) supplies the list.
+// exactly the M3 hole. Used when there is no config folder for rig.json (RigMasks.h).
 std::vector<LayerMask> layerMasksFromSettings(const MaskSettings& settings);
 }  // namespace srxr

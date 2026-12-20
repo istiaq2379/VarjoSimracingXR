@@ -6,6 +6,7 @@
 
 #include "MaskRenderer.h"
 #include "MaskSettings.h"
+#include "RigMasks.h"
 
 namespace srxr
 {
@@ -32,8 +33,14 @@ struct FrameHookSettings {
     // At most one "Mask box now" log line per this many nanoseconds while the box changes
     // (plus the last value once it is steady this long); 0 logs every change.
     int64_t maskReloadLogIntervalNs = 0;
-    // true: the watcher polls on its own thread every live_reload_ms. false: no thread;
-    // FrameHookLayer::pollMaskSettings() runs one check (unit tests: no sleeps, the
+    // The masks (M4): called once when masking is configured, for where rig.json lives
+    // (RigMasks.h). The masks then come from rig.json, live: a RigMaskWatcher reloads it
+    // every live_reload_ms, and test-mask.cfg's box_* keys are ignored. Empty, or a
+    // source that is not available (no config folder): the M3 test box from the mask
+    // settings, with its live box (what a test gets unless it sets one).
+    std::function<RigMaskSource()> rigMaskSource;
+    // true: the watchers poll on their own threads every live_reload_ms. false: no thread;
+    // FrameHookLayer::pollMaskSettings() and pollRigMasks() run one check (unit tests: no sleeps, the
     // layer's injected clock).
     bool maskWatcherThread = true;
 };
@@ -47,6 +54,7 @@ struct FrameHookSettings {
 // through IF-06 once frontend-dev's ConfigLoader lands.
 // The mask settings come from loadMaskSettingsFromSystem (MaskSettings.h), the live
 // reload watches systemMaskSettingsFile with one box log line a second at most, and
-// the renderer comes from makeD3D11MaskRenderer (nullptr off Windows).
+// the renderer comes from makeD3D11MaskRenderer (nullptr off Windows), and the masks
+// from rig.json in the config folder (systemRigMaskSource).
 FrameHookSettings bootstrapFrameHookSettings();
 }  // namespace srxr
