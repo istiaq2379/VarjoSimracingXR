@@ -78,6 +78,8 @@ const char* entryPointName(FrameHookLayer::EntryPoint where) noexcept
         return "xrReleaseSwapchainImage";
     case FrameHookLayer::EntryPoint::LocateViews:
         return "xrLocateViews";
+    case FrameHookLayer::EntryPoint::WaitSwapchainImage:
+        return "xrWaitSwapchainImage";
     }
     return "an entry point";
 }
@@ -335,7 +337,7 @@ void FrameHookLayer::noteCaughtException(EntryPoint where) noexcept
     const char* format = "Caught an exception in %s; the downstream result stands, later ones are counted in the summary line";
     try {
         if (where == EntryPoint::WaitFrame || where == EntryPoint::EndFrame || where == EntryPoint::AcquireSwapchainImage ||
-            where == EntryPoint::ReleaseSwapchainImage || where == EntryPoint::LocateViews) {
+            where == EntryPoint::ReleaseSwapchainImage || where == EntryPoint::LocateViews || where == EntryPoint::WaitSwapchainImage) {
             // On the game's frame thread: only queue the line, never wait. OutputDebugString
             // is left out here because it can stall the frame (a debugger or DebugView holds
             // it). The frame hooks exist only while the log runs, and a dropped line still
@@ -492,22 +494,30 @@ XrResult FrameHookLayer::endFrame(XrSession session, const XrFrameEndInfo* frame
 
     const int64_t before = m_clock();
     XrResult result = next(session, submit);
-    if (submit != frameEndInfo && XR_FAILED(result) && result != XR_ERROR_SESSION_LOST && result != XR_ERROR_INSTANCE_LOST) {
-        // The runtime refused the masked frame: masking off for the session, and the
-        // game's own frame goes down instead (a failed xrEndFrame ends no frame).
-        try {
-            std::lock_guard<std::mutex> lock(m_maskMutex);
-            char cause[96];
-            std::snprintf(cause, sizeof(cause), "the runtime refused the masked frame (XrResult %d)", static_cast<int>(result));
-            maskFallback(cause, true);
-            // Counted as masked in prepareSubmit; it goes down unchanged instead.
-            m_mask->maskedFrames -= m_mask->maskedFrames > 0 ? 1 : 0;
-            m_mask->windowMasked -= m_mask->windowMasked > 0 ? 1 : 0;
-            ++m_mask->unmaskedFrames;
-        } catch (...) {
-            noteCaughtException(EntryPoint::EndFrame);
-        }
+    if (submit != frameEndInfo && (result == XR_ERROR_VALIDATION_FAILURE || result == XR_ERROR_ENVIRONMENT_BLEND_MODE_UNSUPPORTED ||
+                                   result == XR_ERROR_LAYER_INVALID)) {
+        // Errors the masked submission itself can cause. Send the game's own frame (a
+        // failed xrEndFrame ends no frame). Only if that succeeds was it the mask the
+        // runtime refused: masking off for the session. If the game's own frame fails
+        // too, the error is the game's: it gets that result and masking stays on.
+        // Any other error from the masked frame goes back to the game as it is.
+        const XrResult maskedResult = result;
         result = next(session, frameEndInfo);
+        if (XR_SUCCEEDED(result)) {
+            try {
+                // Once per session at most; the only blocking take of the mask lock on this path.
+                std::lock_guard<std::mutex> lock(m_maskMutex);
+                char cause[96];
+                std::snprintf(cause, sizeof(cause), "the runtime refused the masked frame (XrResult %d)", static_cast<int>(maskedResult));
+                maskFallback(cause, true);
+                // Counted as masked in prepareSubmit; it went down unchanged instead.
+                m_mask->maskedFrames -= m_mask->maskedFrames > 0 ? 1 : 0;
+                m_mask->windowMasked -= m_mask->windowMasked > 0 ? 1 : 0;
+                ++m_mask->unmaskedFrames;
+            } catch (...) {
+                noteCaughtException(EntryPoint::EndFrame);
+            }
+        }
     }
     const int64_t after = m_clock();
 

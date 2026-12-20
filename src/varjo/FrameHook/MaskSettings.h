@@ -28,6 +28,10 @@
 //   box_rotation_deg  yaw, pitch, roll in degrees               (default 0, 0, 0)
 //   force_alpha_one   true | false                              (default true)
 //   near_m, far_m     projection planes in metres, 0 < near < far (default 0.05, 100)
+//   pose_match_mm, pose_match_deg  > 0: drawn and submitted views count as the same within
+//                     these, else "pose mismatch" in the mask summary (default 1, 0.1)
+// Environment variables are applied together and then checked once (near_m < far_m);
+// if that check fails, all of them are refused.
 
 #include <functional>
 #include <optional>
@@ -64,6 +68,8 @@ struct MaskSettings {
     bool forceAlphaOne = true;  // write alpha 1 outside the box first, so a game that writes alpha < 1 shows no passthrough there
     float nearM = 0.0f;
     float farM = 0.0f;
+    float poseMatchMm = 0.0f;   // pose mismatch above this position difference, millimetres
+    float poseMatchDeg = 0.0f;  // or above this rotation difference, degrees
 };
 
 // The documented defaults (see the table above and src/varjo/README.md).

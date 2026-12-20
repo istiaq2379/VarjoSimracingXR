@@ -22,19 +22,35 @@
 // were drawn this frame with exactly the submitted swapchain, array index and
 // rectangle, and only then submits the masked copy.
 //
-// Which views. xrLocateViews is hooked: its latest stereo result before the release
-// is the pose and field of view the game rendered with. xrEndFrame compares them with
-// the views the game submits; a difference (more than 1 mm or 0.1 degrees) is counted
-// as "pose mismatch" in the mask summary line, the sign of a game that locates the next
-// frame's views before it releases this frame's image (the mask would lag the image).
+// Which image. xrAcquireSwapchainImage and xrWaitSwapchainImage are hooked too: the
+// mask goes only into the oldest acquired image, and only once it was waited (before
+// the wait the runtime may still own it). The image leaves the layer's ring only after
+// the downstream release succeeded; a failed release marks the swapchain lost, drops
+// what was drawn for its eyes, and masking falls back.
+//
+// Which views. xrLocateViews is hooked: its latest stereo result in this frame, in the
+// space of the previous frame's projection layer, is the pose and field of view the
+// game rendered with; locates in another space are ignored. xrEndFrame compares them
+// with the views the game submits; a difference beyond pose_match_mm or pose_match_deg
+// (MaskSettings) is counted as "pose mismatch" in the mask summary line, the sign of a
+// game that locates the next frame's views before it releases this frame's image.
+//
+// Locking. The mask lock is held through a draw (on the game's render thread, inside
+// the release). Acquire, wait and release take it (same thread; the ring must see
+// every call). xrLocateViews, xrEndFrame and the summary only try it: a miss leaves
+// the frame unmasked (or defers the summary) and counts a lock miss. The frame serial
+// advances outside the lock, so a missed xrEndFrame never lets an old draw count.
 //
 // Errors (SR-11): anything that stops the mask from being right turns masking off for
 // the rest of the session with the cause logged once (and shown in every mask summary
 // line): no D3D11 graphics binding, ALPHA_BLEND not offered, the renderer failing to
-// start or to draw, a projection swapchain the renderer can't draw into, views located
-// in another space than the one the game submits, or the runtime refusing a masked
-// frame (the game's own frame is then sent instead). The game's frame then passes
-// through unchanged, and the game's calls always get the downstream result.
+// start or to draw, a projection swapchain the renderer can't draw into, a failed
+// release, or the runtime refusing a masked frame (VALIDATION_FAILURE,
+// ENVIRONMENT_BLEND_MODE_UNSUPPORTED or LAYER_INVALID, and the game's own frame then
+// succeeding; see FrameHookLayer::endFrame). The game's frame then passes through
+// unchanged, and the game's calls always get the downstream result. Frames that only
+// can't be masked (UnmaskedReason in FrameHookLayer.h) go down unchanged, with the
+// reason in the summary line, and masking stays on.
 
 #include "FrameHookMasking.h"
 
@@ -83,10 +99,6 @@ static_assert(sizeof(SwapchainImageD3D11) == sizeof(XrSwapchainImageD3D11KHR) &&
                   offsetof(SwapchainImageD3D11, texture) == offsetof(XrSwapchainImageD3D11KHR, texture),
     "SwapchainImageD3D11 must mirror XrSwapchainImageD3D11KHR");
 #endif
-
-// Views the mask was drawn with and views the game submitted count as the same within this.
-constexpr float kPoseMatchM = 0.001f;
-constexpr float kPoseMatchRad = 0.1f * 3.14159265f / 180.0f;
 
 template <typename Handle>
 uint64_t handleKey(Handle handle)
@@ -185,6 +197,16 @@ XrResult XRAPI_CALL hookAcquireSwapchainImage(XrSwapchain swapchain, const XrSwa
     }
 }
 
+XrResult XRAPI_CALL hookWaitSwapchainImage(XrSwapchain swapchain, const XrSwapchainImageWaitInfo* waitInfo)
+{
+    try {
+        return activeLayer().waitSwapchainImage(swapchain, waitInfo);
+    } catch (...) {
+        noteCaught(FrameHookLayer::EntryPoint::WaitSwapchainImage);
+        return XR_ERROR_RUNTIME_FAILURE;
+    }
+}
+
 XrResult XRAPI_CALL hookReleaseSwapchainImage(XrSwapchain swapchain, const XrSwapchainImageReleaseInfo* releaseInfo)
 {
     try {
@@ -228,6 +250,7 @@ void FrameHookLayer::clearMaskHooks() noexcept
     m_nextDestroySwapchain.store(nullptr, std::memory_order_release);
     m_nextEnumerateSwapchainImages.store(nullptr, std::memory_order_release);
     m_nextAcquireSwapchainImage.store(nullptr, std::memory_order_release);
+    m_nextWaitSwapchainImage.store(nullptr, std::memory_order_release);
     m_nextReleaseSwapchainImage.store(nullptr, std::memory_order_release);
     m_nextLocateViews.store(nullptr, std::memory_order_release);
     m_nextEnumerateEnvironmentBlendModes.store(nullptr, std::memory_order_release);
@@ -259,6 +282,7 @@ LayerMode FrameHookLayer::configureMasking(PFN_xrGetInstanceProcAddr next, XrIns
         m_nextDestroySwapchain.store(resolveMask<PFN_xrDestroySwapchain>(next, instance, "xrDestroySwapchain"));
         m_nextEnumerateSwapchainImages.store(resolveMask<PFN_xrEnumerateSwapchainImages>(next, instance, "xrEnumerateSwapchainImages"));
         m_nextAcquireSwapchainImage.store(resolveMask<PFN_xrAcquireSwapchainImage>(next, instance, "xrAcquireSwapchainImage"));
+        m_nextWaitSwapchainImage.store(resolveMask<PFN_xrWaitSwapchainImage>(next, instance, "xrWaitSwapchainImage"));
         m_nextReleaseSwapchainImage.store(resolveMask<PFN_xrReleaseSwapchainImage>(next, instance, "xrReleaseSwapchainImage"));
         m_nextLocateViews.store(resolveMask<PFN_xrLocateViews>(next, instance, "xrLocateViews"));
         m_nextEnumerateEnvironmentBlendModes.store(
@@ -276,6 +300,8 @@ LayerMode FrameHookLayer::configureMasking(PFN_xrGetInstanceProcAddr next, XrIns
             missing = "xrEnumerateSwapchainImages";
         } else if (m_nextAcquireSwapchainImage.load() == nullptr) {
             missing = "xrAcquireSwapchainImage";
+        } else if (m_nextWaitSwapchainImage.load() == nullptr) {
+            missing = "xrWaitSwapchainImage";
         } else if (m_nextReleaseSwapchainImage.load() == nullptr) {
             missing = "xrReleaseSwapchainImage";
         } else if (m_nextLocateViews.load() == nullptr) {
@@ -295,7 +321,7 @@ LayerMode FrameHookLayer::configureMasking(PFN_xrGetInstanceProcAddr next, XrIns
         }
         m_log.writeOutsideFrame(
             "Mode mask: also hooking xrCreateSession, xrDestroySession, xrCreateSwapchain, xrDestroySwapchain, xrAcquireSwapchainImage, "
-            "xrReleaseSwapchainImage and xrLocateViews; masking starts with a D3D11 session, from its second frame");
+            "xrWaitSwapchainImage, xrReleaseSwapchainImage and xrLocateViews; masking starts with a D3D11 session, from its second frame");
         m_mode.store(LayerMode::Mask, std::memory_order_release);
         return LayerMode::Mask;
     } catch (...) {
@@ -328,6 +354,9 @@ PFN_xrVoidFunction FrameHookLayer::maskHook(const char* name) const
     }
     if (std::strcmp(name, "xrAcquireSwapchainImage") == 0 && m_nextAcquireSwapchainImage.load() != nullptr) {
         return reinterpret_cast<PFN_xrVoidFunction>(&hookAcquireSwapchainImage);
+    }
+    if (std::strcmp(name, "xrWaitSwapchainImage") == 0 && m_nextWaitSwapchainImage.load() != nullptr) {
+        return reinterpret_cast<PFN_xrVoidFunction>(&hookWaitSwapchainImage);
     }
     if (std::strcmp(name, "xrReleaseSwapchainImage") == 0 && m_nextReleaseSwapchainImage.load() != nullptr) {
         return reinterpret_cast<PFN_xrVoidFunction>(&hookReleaseSwapchainImage);
@@ -523,7 +552,9 @@ FrameHookLayer::MaskStatus FrameHookLayer::maskStatus()
     std::lock_guard<std::mutex> lock(m_maskMutex);
     status.state = m_mask->state;
     status.maskedFrames = m_mask->maskedFrames;
-    status.unmaskedFrames = m_mask->unmaskedFrames;
+    status.unmaskedFrames = m_mask->unmaskedFrames + m_mask->lockMissFrames.load();
+    status.lockMisses = m_mask->lockMisses.load();
+    status.unmaskedReasons = m_mask->sessionReasons.load();
     std::snprintf(status.cause, sizeof(status.cause), "%s", m_mask->cause);
     return status;
 }
@@ -668,6 +699,8 @@ XrResult FrameHookLayer::acquireSwapchainImage(XrSwapchain swapchain, const XrSw
         return result;
     }
     try {
+        // A blocking take: the acquired ring must see every acquire. Held only briefly
+        // here; the game acquires and releases on its render thread, where draws run too.
         std::lock_guard<std::mutex> lock(m_maskMutex);
         for (MaskSession::Swapchain& slot : m_mask->swapchains) {
             if (slot.handle != XR_NULL_HANDLE && slot.handle == swapchain) {
@@ -686,6 +719,32 @@ XrResult FrameHookLayer::acquireSwapchainImage(XrSwapchain swapchain, const XrSw
     return result;
 }
 
+XrResult FrameHookLayer::waitSwapchainImage(XrSwapchain swapchain, const XrSwapchainImageWaitInfo* waitInfo)
+{
+    const PFN_xrWaitSwapchainImage next = m_nextWaitSwapchainImage.load(std::memory_order_acquire);
+    if (next == nullptr) {
+        return XR_ERROR_FUNCTION_UNSUPPORTED;  // unreachable: handed out only when next exists
+    }
+    const XrResult result = next(swapchain, waitInfo);
+    if (result != XR_SUCCESS) {
+        return result;  // XR_TIMEOUT_EXPIRED succeeds but waits for nothing; errors wait for nothing either
+    }
+    try {
+        std::lock_guard<std::mutex> lock(m_maskMutex);
+        for (MaskSession::Swapchain& slot : m_mask->swapchains) {
+            if (slot.handle != XR_NULL_HANDLE && slot.handle == swapchain) {
+                if (slot.waited < slot.count) {
+                    ++slot.waited;  // waits come in acquire order: the oldest image not yet waited
+                }
+                break;
+            }
+        }
+    } catch (...) {
+        noteCaughtException(EntryPoint::WaitSwapchainImage);
+    }
+    return result;
+}
+
 XrResult FrameHookLayer::releaseSwapchainImage(XrSwapchain swapchain, const XrSwapchainImageReleaseInfo* releaseInfo)
 {
     const PFN_xrReleaseSwapchainImage next = m_nextReleaseSwapchainImage.load(std::memory_order_acquire);
@@ -693,15 +752,25 @@ XrResult FrameHookLayer::releaseSwapchainImage(XrSwapchain swapchain, const XrSw
         return XR_ERROR_FUNCTION_UNSUPPORTED;  // unreachable: handed out only when next exists
     }
     // Draw while the game still owns the image: after the release the runtime may read it.
+    bool tracked = false;
     try {
-        maskBeforeRelease(swapchain);
+        tracked = maskBeforeRelease(swapchain);
     } catch (...) {
         noteCaughtException(EntryPoint::ReleaseSwapchainImage);
     }
-    return next(swapchain, releaseInfo);
+    const XrResult result = next(swapchain, releaseInfo);
+    // The image leaves the ring only once the runtime has it back.
+    if (tracked) {
+        try {
+            afterRelease(swapchain, result);
+        } catch (...) {
+            noteCaughtException(EntryPoint::ReleaseSwapchainImage);
+        }
+    }
+    return result;
 }
 
-void FrameHookLayer::maskBeforeRelease(XrSwapchain swapchain)
+bool FrameHookLayer::maskBeforeRelease(XrSwapchain swapchain)
 {
     std::lock_guard<std::mutex> lock(m_maskMutex);
     MaskSession& m = *m_mask;
@@ -713,15 +782,14 @@ void FrameHookLayer::maskBeforeRelease(XrSwapchain swapchain)
         }
     }
     if (slot == nullptr || slot->count == 0) {
-        return;  // not tracked, or released without an acquire this layer saw
+        return false;  // not tracked, or released without an acquire this layer saw
     }
     // The release gives back the oldest acquired image (OpenXR swapchain image order).
+    // Peek only: it leaves the ring in afterRelease, once the release succeeded.
     const uint32_t imageIndex = slot->acquired[slot->head];
-    slot->head = (slot->head + 1) % MaskSession::kMaxAcquired;
-    --slot->count;
 
     if (m.state != MaskState::Armed && m.state != MaskState::On) {
-        return;
+        return true;
     }
     // The eyes this swapchain held in the previous frame's projection layer.
     MaskEyeDraw eyes[2];
@@ -733,14 +801,35 @@ void FrameHookLayer::maskBeforeRelease(XrSwapchain swapchain)
         }
     }
     if (eyeCount == 0) {
-        return;  // not an eye swapchain (depth, a quad layer), or the first frame
+        return true;  // not an eye swapchain (depth, a quad layer), or the first frame
     }
     if (slot->refused) {
         maskFallback(slot->cause, true);
-        return;
+        return true;
     }
-    if (!slot->registered || slot->trackingLost || !m.viewsValid || !m.anchorSet) {
-        return;  // this frame goes unmasked; xrEndFrame sees nothing drawn
+    // Each of these leaves this frame unmasked; xrEndFrame sees nothing drawn.
+    if (!slot->registered) {
+        return true;
+    }
+    if (slot->trackingLost) {
+        noteUnmasked(UnmaskedReason::SwapchainUntracked);
+        return true;
+    }
+    if (slot->waited == 0) {
+        noteUnmasked(UnmaskedReason::ImageNotWaited);  // the game may not own it yet: never draw
+        return true;
+    }
+    if (!m.viewsValid) {
+        noteUnmasked(UnmaskedReason::ViewsInvalid);
+        return true;
+    }
+    const uint64_t frame = m.serial.load();
+    if (m.viewsSerial != frame) {
+        noteUnmasked(UnmaskedReason::ViewsStale);
+        return true;
+    }
+    if (!m.anchorSet) {
+        return true;
     }
 
     for (uint32_t k = 0; k < eyeCount; ++k) {
@@ -767,16 +856,48 @@ void FrameHookLayer::maskBeforeRelease(XrSwapchain swapchain)
         char cause[224];
         std::snprintf(cause, sizeof(cause), "the mask draw failed: %s", error.text);
         maskFallback(cause, true);
-        return;
+        return true;
     }
     for (uint32_t k = 0; k < eyeCount; ++k) {
         const int e = eyeIndex[k];
         MaskSession::Drawn& d = m.drawn[e];
-        d.serial = m.serial;
+        d.serial = frame;
         d.swapchain = swapchain;
         d.arrayIndex = m.eyes[e].arrayIndex;
         d.rect = m.eyes[e].rect;
+        d.space = m.viewSpace;
         d.eyePose = m.eyePose[e];
+    }
+    return true;
+}
+
+void FrameHookLayer::afterRelease(XrSwapchain swapchain, XrResult result)
+{
+    std::lock_guard<std::mutex> lock(m_maskMutex);
+    MaskSession& m = *m_mask;
+    for (MaskSession::Swapchain& slot : m.swapchains) {
+        if (slot.handle == XR_NULL_HANDLE || slot.handle != swapchain || slot.count == 0) {
+            continue;
+        }
+        if (XR_SUCCEEDED(result)) {
+            slot.head = (slot.head + 1) % MaskSession::kMaxAcquired;
+            --slot.count;
+            slot.waited -= slot.waited > 0 ? 1 : 0;
+            return;
+        }
+        // The runtime kept or lost the image: which one the game holds from now on is
+        // unknown, so never draw into this swapchain again, and nothing drawn for it counts.
+        slot.trackingLost = true;
+        for (int e = 0; e < 2; ++e) {
+            if (m.drawn[e].swapchain == swapchain) {
+                m.drawn[e] = MaskSession::Drawn{};
+            }
+        }
+        char cause[128];
+        std::snprintf(cause, sizeof(cause), "xrReleaseSwapchainImage failed (XrResult %d); the layer no longer knows which image the game holds",
+            static_cast<int>(result));
+        maskFallback(cause, true);
+        return;
     }
 }
 
@@ -790,22 +911,43 @@ XrResult FrameHookLayer::locateViews(XrSession session, const XrViewLocateInfo* 
         return XR_ERROR_FUNCTION_UNSUPPORTED;  // unreachable: handed out only when next exists
     }
     const XrResult result = next(session, viewLocateInfo, viewState, viewCapacityInput, viewCountOutput, views);
-    if (XR_FAILED(result) || viewLocateInfo == nullptr || viewState == nullptr || viewCountOutput == nullptr || views == nullptr ||
-        viewCapacityInput < 2 || *viewCountOutput != 2 || viewLocateInfo->viewConfigurationType != XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO) {
+    if (XR_FAILED(result) || viewLocateInfo == nullptr || viewState == nullptr || viewCountOutput == nullptr) {
         return result;
     }
+    if (views == nullptr || viewCapacityInput == 0) {
+        return result;  // the count query of the two-call idiom
+    }
     try {
-        const XrViewStateFlags needed = XR_VIEW_STATE_ORIENTATION_VALID_BIT | XR_VIEW_STATE_POSITION_VALID_BIT;
-        std::lock_guard<std::mutex> lock(m_maskMutex);
+        // Never wait here: a draw may hold the lock. A miss keeps the older views, so
+        // this frame's release sees them as stale and leaves the frame unmasked.
+        std::unique_lock<std::mutex> lock(m_maskMutex, std::try_to_lock);
         MaskSession& m = *m_mask;
+        if (!lock.owns_lock()) {
+            m.lockMisses.fetch_add(1, std::memory_order_relaxed);
+            m.windowLockMisses.fetch_add(1, std::memory_order_relaxed);
+            noteUnmasked(UnmaskedReason::LockBusy);
+            return result;
+        }
         if (m.session == XR_NULL_HANDLE || m.session != session) {
             return result;
         }
+        if (viewLocateInfo->viewConfigurationType != XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO || *viewCountOutput != 2 || viewCapacityInput < 2) {
+            noteUnmasked(UnmaskedReason::LocateNotStereo);  // e.g. Varjo quad views
+            return result;
+        }
+        // Only views in the space the game submits its projection layer in place the box
+        // right. Others (a culling locate in another space, say) are ignored.
+        if (m.projectionSpace != XR_NULL_HANDLE && viewLocateInfo->space != m.projectionSpace) {
+            noteUnmasked(UnmaskedReason::LocateSpace);
+            return result;
+        }
+        const XrViewStateFlags needed = XR_VIEW_STATE_ORIENTATION_VALID_BIT | XR_VIEW_STATE_POSITION_VALID_BIT;
         if ((viewState->viewStateFlags & needed) != needed) {
             m.viewsValid = false;  // tracking lost: no mask until the views are valid again
             return result;
         }
         m.viewsValid = true;
+        m.viewsSerial = m.serial.load();
         m.viewSpace = viewLocateInfo->space;
         for (int e = 0; e < 2; ++e) {
             m.eyePose[e] = toPose(views[e].pose);
@@ -824,17 +966,118 @@ XrResult FrameHookLayer::locateViews(XrSession session, const XrViewLocateInfo* 
     return result;
 }
 
+// --- Unmasked frames ----------------------------------------------------------------------
+
+const char* FrameHookLayer::unmaskedReasonName(uint32_t bit)
+{
+    switch (bit) {
+    case UnmaskedReason::NotDrawn:
+        return "not_drawn";
+    case UnmaskedReason::NoProjectionLayer:
+        return "no_projection_layer";
+    case UnmaskedReason::ViewCount:
+        return "view_count_not_2";
+    case UnmaskedReason::TooManyLayers:
+        return "too_many_layers";
+    case UnmaskedReason::ViewsInvalid:
+        return "views_invalid";
+    case UnmaskedReason::LocateNotStereo:
+        return "locate_not_stereo";
+    case UnmaskedReason::LocateSpace:
+        return "locate_space";
+    case UnmaskedReason::ViewsStale:
+        return "views_stale";
+    case UnmaskedReason::LockBusy:
+        return "lock_busy";
+    case UnmaskedReason::ImageNotWaited:
+        return "image_not_waited";
+    case UnmaskedReason::SwapchainUntracked:
+        return "swapchain_untracked";
+    default:
+        return "?";
+    }
+}
+
+void FrameHookLayer::noteUnmasked(uint32_t reasons) noexcept
+{
+    m_mask->frameReasons.fetch_or(reasons, std::memory_order_relaxed);
+}
+
+// The frame went down unmasked for these reasons: into the window, and each reason's
+// first time in the session into the log. Lock-free; never allocates or waits.
+void FrameHookLayer::recordUnmaskedReasons(uint32_t reasons) noexcept
+{
+    MaskSession& m = *m_mask;
+    m.windowReasons.fetch_or(reasons, std::memory_order_relaxed);
+    const uint32_t fresh = reasons & ~m.sessionReasons.fetch_or(reasons, std::memory_order_relaxed);
+    for (uint32_t k = 0; k < UnmaskedReason::Count; ++k) {
+        const uint32_t bit = 1u << k;
+        if ((fresh & bit) != 0) {
+            try {
+                m_log.write("Frame not masked: %s (first time this session; the mask summary line names each second's reasons)", unmaskedReasonName(bit));
+            } catch (...) {
+            }
+        }
+    }
+}
+
+namespace
+{
+// "a,b,c" into a fixed buffer, or "-" for none.
+void formatReasons(uint32_t reasons, char* out, size_t size)
+{
+    size_t used = 0;
+    out[0] = '\0';
+    for (uint32_t k = 0; k < FrameHookLayer::UnmaskedReason::Count && used + 1 < size; ++k) {
+        const uint32_t bit = 1u << k;
+        if ((reasons & bit) != 0) {
+            const int n = std::snprintf(out + used, size - used, "%s%s", used > 0 ? "," : "", FrameHookLayer::unmaskedReasonName(bit));
+            if (n < 0) {
+                break;
+            }
+            used += static_cast<size_t>(n);
+        }
+    }
+    if (used == 0) {
+        std::snprintf(out, size, "-");
+    }
+}
+}  // namespace
+
 // --- Frame end ------------------------------------------------------------------------------
 
 const XrFrameEndInfo* FrameHookLayer::prepareSubmit(XrSession session, const XrFrameEndInfo* frameEndInfo)
 {
-    std::lock_guard<std::mutex> lock(m_maskMutex);
     MaskSession& m = *m_mask;
-    if (m.session == XR_NULL_HANDLE || m.session != session || frameEndInfo == nullptr) {
+    if (frameEndInfo == nullptr) {
         return frameEndInfo;
     }
-    const uint64_t frame = m.serial++;  // releases from here on belong to the next frame
+    // Releases from here on belong to the next frame, whether or not the lock is free.
+    const uint64_t frame = m.serial.fetch_add(1);
+    const uint32_t frameReasons = m.frameReasons.exchange(0, std::memory_order_relaxed);
+
+    // Never wait on the frame path: a draw may hold the lock. A miss sends the game's frame.
+    std::unique_lock<std::mutex> lock(m_maskMutex, std::try_to_lock);
+    if (!lock.owns_lock()) {
+        m.lockMisses.fetch_add(1, std::memory_order_relaxed);
+        m.windowLockMisses.fetch_add(1, std::memory_order_relaxed);
+        m.lockMissFrames.fetch_add(1, std::memory_order_relaxed);
+        m.windowLockMissFrames.fetch_add(1, std::memory_order_relaxed);
+        recordUnmaskedReasons(frameReasons | UnmaskedReason::LockBusy);
+        return frameEndInfo;
+    }
+    if (m.session == XR_NULL_HANDLE || m.session != session) {
+        return frameEndInfo;
+    }
     ++m.windowFrames;
+    const bool active = m.state == MaskState::Armed || m.state == MaskState::On;
+    auto unmasked = [&](uint32_t reasons) {
+        ++m.unmaskedFrames;
+        if (active) {
+            recordUnmaskedReasons(reasons != 0 ? reasons : static_cast<uint32_t>(UnmaskedReason::NotDrawn));
+        }
+        return frameEndInfo;
+    };
 
     // The game's first projection layer: the one the mask goes into.
     uint32_t projectionIndex = frameEndInfo->layerCount;
@@ -845,32 +1088,37 @@ const XrFrameEndInfo* FrameHookLayer::prepareSubmit(XrSession session, const XrF
         }
     }
     if (projectionIndex == frameEndInfo->layerCount) {
-        ++m.unmaskedFrames;
-        return frameEndInfo;  // nothing to mask this frame; keep the layout learned so far
+        return unmasked(frameReasons | UnmaskedReason::NoProjectionLayer);  // keep the layout learned so far
     }
     const auto* projection = reinterpret_cast<const XrCompositionLayerProjection*>(frameEndInfo->layers[projectionIndex]);
     if (projection->viewCount != 2 || projection->views == nullptr) {
         for (int e = 0; e < 2; ++e) {
             m.eyes[e] = MaskSession::EyeTarget{};
         }
-        ++m.unmaskedFrames;
-        return frameEndInfo;
+        return unmasked(frameReasons | UnmaskedReason::ViewCount);
     }
 
-    // Was each eye drawn this frame, with exactly the layout the game submits?
-    bool masked = m.state == MaskState::Armed || m.state == MaskState::On;
+    // Was each eye drawn this frame, with exactly the layout and space the game submits?
+    bool masked = active;
+    uint32_t reasons = frameReasons;
     bool poseMismatch = false;
+    const float poseMatchM = m_maskSettings.poseMatchMm * 0.001f;
+    const float poseMatchRad = m_maskSettings.poseMatchDeg * 3.14159265f / 180.0f;
     for (int e = 0; e < 2; ++e) {
         const XrCompositionLayerProjectionView& view = projection->views[e];
         const MaskSession::Drawn& d = m.drawn[e];
         const bool drawnHere = d.serial == frame && d.swapchain == view.subImage.swapchain && d.arrayIndex == view.subImage.imageArrayIndex &&
                                sameRect(d.rect, view.subImage.imageRect);
+        if (drawnHere && d.space != projection->space) {
+            reasons |= UnmaskedReason::LocateSpace;  // drawn with views in another space: this frame only
+            masked = false;
+        }
         masked = masked && drawnHere;
         if (drawnHere) {
             float positionM = 0.0f;
             float angleRad = 0.0f;
             mask::poseDifference(d.eyePose, toPose(view.pose), positionM, angleRad);
-            poseMismatch = poseMismatch || positionM > kPoseMatchM || angleRad > kPoseMatchRad;
+            poseMismatch = poseMismatch || positionM > poseMatchM || angleRad > poseMatchRad;
         }
         // The layout for the next frame's releases.
         m.eyes[e].valid = true;
@@ -878,17 +1126,12 @@ const XrFrameEndInfo* FrameHookLayer::prepareSubmit(XrSession session, const XrF
         m.eyes[e].arrayIndex = view.subImage.imageArrayIndex;
         m.eyes[e].rect = view.subImage.imageRect;
     }
+    m.projectionSpace = projection->space;  // the space the next frame's views must be located in
     if (poseMismatch) {
         ++m.windowPoseMismatch;
     }
 
-    if (m.state == MaskState::Armed || m.state == MaskState::On) {
-        // The box lives in the space the game locates its views in; it is only right if
-        // the game submits in that space too.
-        if (m.viewsValid && m.viewSpace != projection->space) {
-            maskFallback("the game locates its views in another space than it submits them in; M3 can't place the box", true);
-            masked = false;
-        }
+    if (active) {
         // An eye swapchain the renderer can't draw into ends masking now, not at its next release.
         for (int e = 0; e < 2 && m.state != MaskState::FellBack; ++e) {
             for (const MaskSession::Swapchain& slot : m.swapchains) {
@@ -900,10 +1143,12 @@ const XrFrameEndInfo* FrameHookLayer::prepareSubmit(XrSession session, const XrF
             }
         }
     }
-
-    if (!masked || frameEndInfo->layerCount > MaskSession::kMaxLayers) {
-        ++m.unmaskedFrames;
-        return frameEndInfo;
+    if (masked && frameEndInfo->layerCount > MaskSession::kMaxLayers) {
+        masked = false;
+        reasons |= UnmaskedReason::TooManyLayers;
+    }
+    if (!masked) {
+        return unmasked(reasons);
     }
 
     // The masked frame: copies in layer-owned storage; the game's structs stay untouched.
@@ -928,16 +1173,27 @@ const XrFrameEndInfo* FrameHookLayer::prepareSubmit(XrSession session, const XrF
 
 void FrameHookLayer::writeMaskSummary()
 {
-    std::lock_guard<std::mutex> lock(m_maskMutex);
     MaskSession& m = *m_mask;
+    // Never wait on the frame path: on a miss this window's counts roll into the next one.
+    std::unique_lock<std::mutex> lock(m_maskMutex, std::try_to_lock);
+    if (!lock.owns_lock()) {
+        m.lockMisses.fetch_add(1, std::memory_order_relaxed);
+        m.windowLockMisses.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
     MaskTiming gpu;
     if (m.renderer && m.state != MaskState::Inactive) {
-        m.renderer->takeTiming(gpu);
+        m.renderer->takeTiming(gpu);  // accumulators only, under the lock draw() runs under
     }
+    const uint32_t lockMissFrames = m.windowLockMissFrames.exchange(0, std::memory_order_relaxed);
+    const uint32_t lockMisses = m.windowLockMisses.exchange(0, std::memory_order_relaxed);
+    char reasons[160];
+    formatReasons(m.windowReasons.exchange(0, std::memory_order_relaxed), reasons, sizeof(reasons));
     const double drawMeanMs = m.windowDraws > 0 ? static_cast<double>(m.windowDrawNsSum) / m.windowDraws / 1.0e6 : 0.0;
-    m_log.write("mask %s | masked %u of %u frames | draw cpu ms mean %.4f max %.4f | gpu ms mean %.4f max %.4f (%u) | pose mismatch %u%s%s",
-        stateName(m.state), m.windowMasked, m.windowFrames, drawMeanMs, static_cast<double>(m.windowDrawNsMax) / 1.0e6, gpu.gpuMeanMs, gpu.gpuMaxMs,
-        gpu.gpuSamples, m.windowPoseMismatch, m.cause[0] != '\0' ? " | cause: " : "", m.cause);
+    m_log.write("mask %s | masked %u of %u frames | unmasked because %s | draw cpu ms mean %.4f max %.4f | gpu ms mean %.4f max %.4f (%u) | "
+                "pose mismatch %u | lock misses %u%s%s",
+        stateName(m.state), m.windowMasked, m.windowFrames + lockMissFrames, reasons, drawMeanMs, static_cast<double>(m.windowDrawNsMax) / 1.0e6,
+        gpu.gpuMeanMs, gpu.gpuMaxMs, gpu.gpuSamples, m.windowPoseMismatch, lockMisses, m.cause[0] != '\0' ? " | cause: " : "", m.cause);
     m.windowFrames = 0;
     m.windowMasked = 0;
     m.windowDraws = 0;
