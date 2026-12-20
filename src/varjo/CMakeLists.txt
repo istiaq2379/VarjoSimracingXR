@@ -18,11 +18,10 @@ option(SRXR_BUILD_LAYER_DLL "Build the API layer DLL and its manifest" ON)
 get_filename_component(_srxr_repo_root "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
 set(SRXR_OPENXR_INCLUDE "${_srxr_repo_root}/varjo-openxr/vendor/OpenXR/include" CACHE PATH "OpenXR SDK include folder")
 
-# The layer's identity (IF-01, IF-10). The manifest, openxr-integration-dev's
-# registration and the code all take these names from here.
-set(SRXR_LAYER_NAME "XR_APILAYER_SIMRACINGXR_framehook")
-set(SRXR_LAYER_DISABLE_ENV "DISABLE_XR_APILAYER_SIMRACINGXR_FRAMEHOOK")
-set(SRXR_LAYER_ENABLE_ENV "ENABLE_XR_APILAYER_SIMRACINGXR_FRAMEHOOK")
+# The layer's identity (IF-01, IF-10): SRXR_LAYER_NAME, SRXR_LAYER_ENABLE_ENV and
+# SRXR_LAYER_DISABLE_ENV. The manifest, openxr-integration-dev's registration, the code
+# and the bench all take these names from LayerIdentity.cmake.
+include("${CMAKE_CURRENT_LIST_DIR}/LayerIdentity.cmake")
 set(SRXR_LAYER_TARGET "SimRacingXR_Layer")
 
 # Build step 3 development registration: the implicit layer loads only in a process

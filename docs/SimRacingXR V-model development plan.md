@@ -215,7 +215,7 @@ Tick items as the work goes: `[ ]` not started, `[~]` in progress, `[x]` done an
 **Step 3: Decide the masking route**
 
 - [ ] LayerDispatch written from the OpenXR loader spec (OpenXR-Layer-Template as a reference), with its manifest
-- [ ] Development registration with the manifest's `enable_environment` variable, so the layer loads only where that variable is set until GameProfiles exists. The loader reads it from the game's own environment, so iRacing gets a launch script that sets it; never set it user-wide, which would load the layer into every OpenXR app, the bench included
+- [~] Development registration with the manifest's `enable_environment` variable, so the layer loads only where that variable is set until GameProfiles exists. The loader reads it from the game's own environment, so iRacing gets a launch script that sets it; never set it user-wide, which would load the layer into every OpenXR app, the bench included
 - [ ] xrEndFrame hook that passes the game frame through, then cuts a hard-coded test mask
 - [ ] Try alpha blend with source alpha in the game frame
 - [ ] If that fails, try XR\_ANDROID\_composition\_layer\_passthrough\_mesh
@@ -469,8 +469,10 @@ Twenty-six unit tests cover the modules and run in CI on every commit, with no h
 | UT-22 | ConfigEditor | Build forms from every schema | Every schema field gets a control | Not run |
 | UT-23 | BenchHost | Create the bench reference spaces with foveated rendering off, then on, then with each creation failing | VIEW space valid both times; combined-eye gaze space only when on; a failure returns its error with every handle null and nothing leaked | Not run |
 | UT-24 | LayerDispatch | Negotiate with a mock loader, call a function the layer doesn't hook, ask for an extension the mock runtime lacks, then make the layer's own setup fail | Negotiation succeeds; the call reaches the next layer unchanged; the missing extension isn't enabled and is logged; after the failure every call passes straight through | Blocked (a5b9dfc) |
-| UT-32 | Counters | Count 1000 frames from 4 threads with counters on, read the timestamps, then switch to production mode and count again | Exact totals; timestamps rise and match the QPC clock; each log line carries wall-clock time; in production only the core counters move, with no timestamps written | Not run |
-| UT-33 | CrashReporter (fake dump writer) | Raise a fault in a fake layer call, fault again while the dump is written, then restart with more dumps than the cap in the folder | One dump and one record at the path set up at load; the record holds versions, commit, game, runtime, layer state, faulting module and offset, the last log lines and counters; the call passes through; the second fault goes to the previous filter with no second dump; oldest dumps removed down to the cap | Not run |
+| UT-29 | LayerRegistration | Parse good and broken layer manifests, then query, register and unregister against a fake registry: empty, this manifest on or off, another copy, a case-only difference, an unreadable key | Right state each time; a bad manifest, a missing DLL or a missing enable variable changes nothing; after registering exactly one SimRacingXR entry is left, set to 0; other layers untouched | Not run |
+| UT-30 | SystemStatus | Through a fake system probe: a working rig, then each of Varjo processes, active runtime, VarjoLib, Varjo Base version and the layer log missing or unreadable | Each of the five status lines gives the state and colour its README names; no probe failure throws | Not run |
+| UT-31 | LauncherLogic | Build the bench's environment with and without the layer, quote its command line, pick the headlines from status states, and check a run log before writing it | Layer variables set only in the child's sorted block; arguments read back unchanged; headlines match the states; a stale or no-layer log asks first | Not run |
+
 
 ## Integration tests
 

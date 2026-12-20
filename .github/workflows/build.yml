@@ -1,14 +1,20 @@
 # Windows x64 build and unit tests: build step 1 of the V-model plan, and "Unit
 # tests: every commit, on a Windows CI runner" (plan: When each level runs).
 #
-# Three jobs build the three CMake projects the way their READMEs say:
-#   bench  varjo-openxr/   the bench app (BenchHost-to-be), Release and Debug
-#   layer  src/varjo/      the API layer DLL and its manifest, Release and Debug,
-#                          then checks the export, the manifest and the static C++ runtime
-#   unit   tests/unit/     GoogleTest through CTest, Debug and Release
-# The run-log job then writes a run log ending with the run health summary
-# (plan: Proof of a working change), with n/a for what CI can't measure, and the
-# runner image, MSVC and CMake versions the unit job used.
+# Four jobs build the CMake projects the way their READMEs say:
+#   bench     varjo-openxr/   the bench app (BenchHost-to-be), Release and Debug
+#   layer     src/varjo/      the API layer DLL and its manifest, Release and Debug,
+#                             then checks the export, the manifest and the static C++ runtime
+#   launcher  src/frontend/   SimRacingXR_Launcher and srxr_runlog, Release, stamped with
+#                             the commit and branch; also builds src/openxr and
+#                             src/diagnostics with their Windows-only parts
+#   unit      tests/unit/     GoogleTest through CTest, Debug and Release
+# The rig-bundle job puts the Release bench, layer, launcher and the installer/dev
+# scripts into one artifact, simracingxr-rig, the download for the rig tests
+# (tests/integration/IT-01-bench-with-layer.md). The run-log job then writes a run
+# log ending with the run health summary (plan: Proof of a working change), with n/a
+# for what CI can't measure, and the runner image, MSVC and CMake versions the unit
+# job used.
 #
 # A branch in this repository is built on every push, and its pull request shows
 # that push run as its check; the pull_request event builds only fork pull
@@ -97,6 +103,46 @@ jobs:
             build/varjo/Release/SimRacingXR_Layer.pdb
           if-no-files-found: error
 
+  launcher:
+    name: Launcher (Windows x64, MSVC)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+
+      # The commit and branch go through the environment, not straight into the
+      # script: a fork's branch name is not ours to trust.
+      - name: Configure (fetches Dear ImGui)
+        env:
+          SRXR_COMMIT: ${{ github.sha }}
+          SRXR_BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          $commit = $env:SRXR_COMMIT.Substring(0, 7)
+          cmake -S src/frontend -B build/frontend -A x64 "-DSRXR_BUILD_COMMIT=$commit" "-DSRXR_BUILD_BRANCH=$env:SRXR_BRANCH"
+
+      # Release only: the rig bundle ships Release, and the unit job already builds
+      # the portable launcher logic and src/openxr in Debug and Release. A Debug
+      # build here would compile Dear ImGui a second time for an exe nobody runs.
+      - name: Build Release
+        run: cmake --build build/frontend --config Release --parallel --target SimRacingXR_Launcher srxr_runlog
+
+      # The two exes sit in different build folders; the artifact holds them side by side.
+      - name: Collect the Release exes
+        run: |
+          New-Item -ItemType Directory -Force launcher-out | Out-Null
+          Copy-Item -ErrorAction Stop build/frontend/Release/SimRacingXR_Launcher.exe, build/frontend/diagnostics/Release/srxr_runlog.exe launcher-out/
+
+      - name: Upload the Release launcher
+        uses: actions/upload-artifact@v7
+        with:
+          name: launcher-release
+          path: launcher-out/
+          if-no-files-found: error
+
   unit:
     name: Unit tests (Windows x64, MSVC)
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
@@ -153,9 +199,85 @@ jobs:
           path: unit-results/
           if-no-files-found: ignore
 
+  # Runs only when bench, layer and launcher all built (a skipped or failed one skips it).
+  rig-bundle:
+    name: Rig bundle (simracingxr-rig)
+    needs: [bench, layer, launcher]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            .github/rig
+            installer/dev
+
+      - name: Download the bench
+        uses: actions/download-artifact@v8
+        with:
+          name: bench-release
+          path: in/bench
+
+      - name: Download the layer
+        uses: actions/download-artifact@v8
+        with:
+          name: layer-release
+          path: in/layer
+
+      - name: Download the launcher
+        uses: actions/download-artifact@v8
+        with:
+          name: launcher-release
+          path: in/launcher
+
+      # The layout the launcher and the scripts expect relative to themselves
+      # (src/frontend/Launcher/README.md). LayerRegistration.ps1 is dot-sourced by the
+      # other scripts, so all of installer/dev/*.ps1 goes in. Text files get CRLF for Notepad.
+      - name: Assemble the bundle
+        env:
+          RUN_COMMIT: ${{ github.sha }}
+          RUN_BRANCH: ${{ github.head_ref || github.ref_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p rig/bench rig/layer rig/scripts
+          cp in/launcher/SimRacingXR_Launcher.exe in/launcher/srxr_runlog.exe rig/
+          cp in/bench/SimRacingXR.exe rig/bench/
+          cp in/layer/SimRacingXR_Layer.dll in/layer/SimRacingXR_Layer.json rig/layer/
+          # A Release build writes no .pdb unless the layer is built with debug info; ship it when there is one.
+          if [ -f in/layer/SimRacingXR_Layer.pdb ]; then cp in/layer/SimRacingXR_Layer.pdb rig/layer/; fi
+          cp installer/dev/*.ps1 rig/scripts/
+          test -f rig/scripts/LayerRegistration.ps1
+          python3 - <<'PY'
+          import datetime, os
+          env = os.environ
+          stamps = {"@COMMIT_FULL@": env["RUN_COMMIT"], "@COMMIT@": env["RUN_COMMIT"][:7],
+                    "@BRANCH@": env["RUN_BRANCH"], "@REPO_URL@": env["REPO_URL"]}
+          text = open(".github/rig/README-RIG.txt", encoding="utf-8").read()
+          for key, value in stamps.items():
+              text = text.replace(key, value)
+          date = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+          version = (f"commit={env['RUN_COMMIT']}\nbranch={env['RUN_BRANCH']}\n"
+                     f"run={env['RUN_URL']}\ndate={date}\n")
+          for name, body in (("README-RIG.txt", text), ("VERSION.txt", version)):
+              with open(f"rig/{name}", "w", encoding="utf-8", newline="\r\n") as f:
+                  f.write(body)
+          PY
+          find rig -type f | sort
+
+      # Retention: the repository's default for artifacts (90 days unless changed in
+      # the repository settings); a rig test downloads the bundle within days.
+      - name: Upload the rig bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: simracingxr-rig
+          path: rig/
+          if-no-files-found: error
+
   run-log:
     name: Run log and health summary
-    needs: [bench, layer, unit]
+    needs: [bench, layer, launcher, unit]
     if: ${{ !cancelled() && needs.unit.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -174,6 +296,7 @@ jobs:
         env:
           BENCH_RESULT: ${{ needs.bench.result }}
           LAYER_RESULT: ${{ needs.layer.result }}
+          LAUNCHER_RESULT: ${{ needs.launcher.result }}
           UNIT_RESULT: ${{ needs.unit.result }}
           # The commit that was built: the pushed commit, or a fork pull request's merge commit.
           RUN_COMMIT: ${{ github.sha }}
