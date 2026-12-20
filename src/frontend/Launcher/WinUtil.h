@@ -13,9 +13,16 @@
 
 namespace srxr::frontend::win {
 
+// Lenient: an invalid sequence becomes U+FFFD (for messages, titles and paths shown).
+
 std::wstring widen(const std::string& utf8);
 std::string narrow(const std::wstring& utf16);
 std::string narrow(const wchar_t* utf16, std::size_t length);
+
+// Strict (MB_ERR_INVALID_CHARS, WC_ERR_INVALID_CHARS): nullopt when the text isn't
+// valid UTF-8 or UTF-16, for what must reach a child process unchanged.
+std::optional<std::wstring> widenStrict(const std::string& utf8);
+std::optional<std::string> narrowStrict(const wchar_t* utf16, std::size_t length);
 
 // "<message> (error <code>)" for a Win32 error code.
 std::string errorText(unsigned long code);
@@ -24,10 +31,19 @@ std::filesystem::path launcherExePath();
 // %LOCALAPPDATA%, or the temp folder when it is unset (as the layer does). Empty if neither.
 std::filesystem::path dataRoot();
 
-// The launcher's environment, one "NAME=value" (UTF-8) per entry.
-std::vector<std::string> currentEnvironment();
-// A CREATE_UNICODE_ENVIRONMENT block: each entry, a NUL, and a final NUL.
-std::wstring environmentBlock(const std::vector<std::string>& entries);
+// The launcher's environment, one "NAME=value" (UTF-8) per entry. An entry that isn't
+// valid UTF-16 can't be passed on unchanged: it is left out, and its name (with U+FFFD
+// for the bad part) is added to invalidNames when given. A caller that starts a child
+// refuses the start when invalidNames isn't empty (invalidEnvironmentError).
+std::vector<std::string> currentEnvironment(std::vector<std::string>* invalidNames = nullptr);
+// The message for those names; empty when there are none.
+std::string invalidEnvironmentError(const std::vector<std::string>& invalidNames);
+// A CREATE_UNICODE_ENVIRONMENT block: each entry, a NUL, and a final NUL. Empty
+// entries are skipped (an empty one would end the block early). False, with error
+// naming the variable, when an entry isn't valid UTF-8: the child must never get a
+// cut or changed environment.
+bool environmentBlock(const std::vector<std::string>& entries, std::wstring& block, std::string& error);
+
 
 // Last write time of a file in Unix seconds; nullopt when it doesn't exist.
 std::optional<std::int64_t> fileWriteUnixS(const std::filesystem::path& file);

@@ -7,6 +7,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <system_error>
+#include <utility>
+
 
 namespace srxr::frontend::win {
 
@@ -42,6 +44,41 @@ std::string narrow(const std::wstring& utf16)
 {
     return narrow(utf16.data(), utf16.size());
 }
+
+std::optional<std::wstring> widenStrict(const std::string& utf8)
+{
+    if (utf8.empty()) {
+        return std::wstring();
+    }
+    const int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0);
+    if (n <= 0) {
+        return std::nullopt;
+    }
+    std::wstring out(static_cast<std::size_t>(n), L'\0');
+    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(), static_cast<int>(utf8.size()), out.data(), n) != n) {
+        return std::nullopt;
+    }
+    return out;
+}
+
+std::optional<std::string> narrowStrict(const wchar_t* utf16, std::size_t length)
+{
+    if (utf16 == nullptr || length == 0) {
+        return std::string();
+    }
+    const int n = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, utf16, static_cast<int>(length), nullptr, 0, nullptr,
+                                      nullptr);
+    if (n <= 0) {
+        return std::nullopt;
+    }
+    std::string out(static_cast<std::size_t>(n), '\0');
+    if (WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, utf16, static_cast<int>(length), out.data(), n, nullptr,
+                            nullptr) != n) {
+        return std::nullopt;
+    }
+    return out;
+}
+
 
 std::string errorText(unsigned long code)
 {
@@ -93,7 +130,8 @@ std::filesystem::path dataRoot()
     return root;
 }
 
-std::vector<std::string> currentEnvironment()
+std::vector<std::string> currentEnvironment(std::vector<std::string>* invalidNames)
+
 {
     std::vector<std::string> out;
     wchar_t* block = GetEnvironmentStringsW();
@@ -102,25 +140,55 @@ std::vector<std::string> currentEnvironment()
     }
     for (const wchar_t* p = block; *p != L'\0';) {
         const std::size_t length = std::wcslen(p);
-        out.push_back(narrow(p, length));
+        if (std::optional<std::string> entry = narrowStrict(p, length)) {
+            out.push_back(std::move(*entry));
+        } else if (invalidNames != nullptr) {
+            invalidNames->push_back(environmentName(narrow(p, length)));
+        }
+
         p += length + 1;
     }
     FreeEnvironmentStringsW(block);
     return out;
 }
 
-std::wstring environmentBlock(const std::vector<std::string>& entries)
+std::string invalidEnvironmentError(const std::vector<std::string>& invalidNames)
 {
-    std::wstring block;
+    if (invalidNames.empty()) {
+        return {};
+    }
+    std::string names;
+    for (const std::string& name : invalidNames) {
+        names += (names.empty() ? "" : ", ") + name;
+    }
+    return "The environment variable(s) " + names +
+           " are not valid UTF-16 and can't be passed on unchanged: fix or remove them, then start again.";
+}
+
+bool environmentBlock(const std::vector<std::string>& entries, std::wstring& block, std::string& error)
+{
+    block.clear();
     for (const std::string& entry : entries) {
-        block += widen(entry);
+        if (entry.empty()) {
+            continue;
+        }
+        const std::optional<std::wstring> wide = widenStrict(entry);
+        if (!wide) {
+            block.clear();
+            error = "The environment variable " + environmentName(entry) +
+                    " is not valid UTF-8 and can't be passed on unchanged: fix or remove it, then start again.";
+            return false;
+        }
+        block += *wide;
+
         block += L'\0';
     }
     if (block.empty()) {
         block += L'\0';  // an empty block still needs two NULs
     }
     block += L'\0';
-    return block;
+    return true;
+
 }
 
 std::optional<std::int64_t> fileWriteUnixS(const std::filesystem::path& file)

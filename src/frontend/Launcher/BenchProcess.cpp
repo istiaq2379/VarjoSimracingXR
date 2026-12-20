@@ -124,8 +124,18 @@ bool BenchProcess::start(const BenchStartRequest& r, std::string& error, std::ve
         variables.disableEnvironment = info.disableEnvironment;
     }
     const std::string loaderDebug = r.loaderDebug ? "info" : "";
-    const std::vector<std::string> childEnvironment = buildChildEnvironment(win::currentEnvironment(), variables, r.mode, loaderDebug);
-    std::wstring environment = win::environmentBlock(childEnvironment);
+    std::vector<std::string> invalidNames;
+    const std::vector<std::string> parentEnvironment = win::currentEnvironment(&invalidNames);
+    if (!invalidNames.empty()) {
+        error = win::invalidEnvironmentError(invalidNames);
+        return false;
+    }
+    const std::vector<std::string> childEnvironment = buildChildEnvironment(parentEnvironment, variables, r.mode, loaderDebug);
+    std::wstring environment;
+    if (!win::environmentBlock(childEnvironment, environment, error)) {
+        return false;
+    }
+
 
     std::filesystem::create_directories(r.workDir, ec);
     std::filesystem::create_directories(r.consoleLog.parent_path(), ec);

@@ -1,0 +1,317 @@
+SimRacingXR run log (SimRacingXR_Launcher 0.1.0)
+commit=b3b4b3d branch=frontend-dev/m2-iracing-launch date=2026-12-20T15:04:49Z target=bench
+layer_log=C:\Users\Gunner2379\AppData\Local\SimRacingXR\logs\SimRacingXR_Layer.log console=C:\Users\Gunner2379\AppData\Local\SimRacingXR\logs\bench-console.log
+varjo_base=4.16.0.15 (from uninstall entry)
+bench started with layer
+layer log: 122 lines, 1 session(s), 0 unparsed; last session: 120 windows, 116 after the warm-up
+layer XR_APILAYER_SIMRACINGXR_framehook in "SimRacingXR", OpenXR 1.0
+WARNING (confirmed): The bench is still running: the run log will be partial and clean_shutdown will fail. Quit the bench with Esc in its console window first.
+FAIL: clean_shutdown=no: no "OpenXR instance destroyed" line
+
+--- Bench console ---
+# bench-console.log 2026-12-20T15:02:46Z (SimRacingXR_Launcher)
+# bench E:\Users\Gunner\Downloads\simracingxr-rig\bench\SimRacingXR.exe
+# workdir C:\Users\Gunner2379\AppData\Local\SimRacingXR\bench
+# manifest E:\Users\Gunner\Downloads\simracingxr-rig\layer\SimRacingXR_Layer.json
+# layer on (XR_APILAYER_SIMRACINGXR_framehook; enable ENABLE_XR_APILAYER_SIMRACINGXR_FRAMEHOOK; disable DISABLE_XR_APILAYER_SIMRACINGXR_FRAMEHOOK)
+# XR_LOADER_DEBUG not set
+API layers reported by the loader: 6
+    XR_APILAYER_FREDEMMOTT_core_metrics, spec 1.0.0, layer version 768: XRFrameTools: core_metrics
+    XR_APILAYER_FREDEMMOTT_d3d11_metrics, spec 1.0.0, layer version 768: XRFrameTools: d3d11_metrics
+    XR_APILAYER_FREDEMMOTT_nvapi_metrics, spec 1.0.0, layer version 768: XRFrameTools: nvapi_metrics
+    XR_APILAYER_HORIZONLOCK_preview, spec 1.1.0, layer version 1: SteadyXR D3D11/D3D12 preview and OBS capture
+    XR_APILAYER_DIENERTECH_VECTORXR, spec 1.1.0, layer version 1: VectorXR OpenXR API layer
+    XR_APILAYER_SIMRACINGXR_framehook, spec 1.0.0, layer version 0: SimRacingXR frame hook: passes every OpenXR call through and logs frame timing
+SimRacingXR layer XR_APILAYER_SIMRACINGXR_framehook: found by the loader
+    ENABLE_XR_APILAYER_SIMRACINGXR_FRAMEHOOK: set ("1")
+    DISABLE_XR_APILAYER_SIMRACINGXR_FRAMEHOOK: not set
+Rig calibration file: C:\Users\Gunner2379\AppData\Local\SimRacingXR\bench\rig_calibration.txt
+Supported extensions:
+    XR_VARJO_quad_views, 2
+    XR_VARJO_foveated_rendering, 3
+    XR_KHR_composition_layer_depth, 6
+    XR_EXT_debug_utils, 5
+    XR_KHR_opengl_enable, 12
+    XR_KHR_vulkan_enable, 10
+    XR_KHR_D3D11_enable, 11
+    XR_KHR_D3D12_enable, 11
+    XR_EXT_eye_gaze_interaction, 2
+    XR_KHR_visibility_mask, 2
+    XR_KHR_win32_convert_performance_counter_time, 1
+    XR_EXT_hand_tracking, 4
+    XR_EXT_win32_appcontainer_compatible, 1
+    XR_KHR_vulkan_enable2, 4
+    XR_HTC_vive_cosmos_controller_interaction, 1
+    XR_HTCX_vive_tracker_interaction, 3
+    XR_VARJO_composition_layer_depth_test, 2
+    XR_VARJO_environment_depth_estimation, 1
+    XR_VARJO_marker_tracking, 1
+    XR_VARJO_view_offset, 1
+    XR_VARJO_xr4_controller_interaction, 2
+    XR_ML_ml2_controller_interaction, 1
+    XR_KHR_swapchain_usage_input_attachment_bit, 3
+    XR_FB_touch_controller_pro, 1
+    XR_EXT_palm_pose, 3
+    XR_META_touch_controller_plus, 1
+    XR_EXT_hand_interaction, 2
+    XR_BD_controller_interaction, 2
+    XR_EXT_future, 2
+    XR_EXT_user_presence, 1
+    XR_KHR_locate_spaces, 1
+    XR_KHR_maintenance1, 1
+    XR_EXT_spatial_entity, 1
+    XR_EXT_spatial_anchor, 1
+    XR_EXT_view_configuration_views_change, 1
+SimRacingXR layer: active
+Environment blend mode: not ALPHA_BLEND - passthrough cutout will NOT work
+Recommended view sizes: 3199x3165 3199x3165 3400x3400 3400x3400 
+Recommended foveated view sizes (foveation supported): 3009x2976 3009x2976 1724x1724 1724x1724 
+Created 4 color swapchains and 4 depth swapchains
+No rig calibration at C:\Users\Gunner2379\AppData\Local\SimRacingXR\bench\rig_calibration.txt, starting from defaults
+
+Rig calibration controls:
+  TAB    select next primitive
+  g/r/s  edit translate / rotate / size
+  x/y/z  choose axis
+  +/-    apply edit
+  [/]    halve / double the step size
+  n      enable or disable the selected primitive
+  k      toggle whether it follows the steering angle
+  m      toggle mask mode (passthrough cutout) vs solid shapes
+  v      toggle virtual environment (opaque void) on/off
+  j      toggle hand gesture editing
+  w      write calibration to disk
+  h      this help
+  ESC    quit
+
+Hand gestures (needs --use-hands):
+  pinch near a shape   grab and move it
+  pinch with both hands resize the grabbed shape
+  make a fist          cancel the current drag
+
+Keys: read from standard input (a console)
+Interaction profile changed, new profiles:
+Eye gaze direction 0.918659, 0.246485, 0.304290, -0.052149
+Eye gaze direction 0.844499, -0.525501, 0.094019, 0.042779
+Eye gaze direction 0.873935, -0.483151, -0.032698, 0.041628
+Eye gaze direction 0.968783, -0.245906, 0.021397, 0.023067
+Eye gaze direction 0.837797, -0.525146, -0.115284, -0.095018
+Eye gaze direction 0.861007, -0.496290, 0.012019, -0.110540
+Eye gaze direction 0.928677, -0.366540, -0.037277, -0.042640
+Eye gaze direction 0.980481, -0.192650, 0.038990, -0.004813
+Eye gaze direction 0.853356, -0.510553, 0.104182, 0.016325
+Eye gaze direction 0.792335, -0.581032, 0.186001, 0.003335
+Eye gaze direction 0.751615, -0.631797, 0.183551, 0.047073
+Eye gaze direction 0.772065, -0.624424, 0.102746, 0.058775
+Eye gaze direction 0.954163, -0.290016, 0.066392, 0.032492
+Eye gaze direction 0.941297, 0.322178, -0.096798, -0.028141
+Eye gaze direction 0.993882, 0.094638, -0.055726, -0.011683
+Eye gaze direction 0.996670, 0.002547, 0.079767, 0.016697
+Eye gaze direction 0.982278, 0.134282, 0.130676, 0.004800
+Eye gaze direction 0.992598, 0.040618, 0.113132, 0.017342
+Eye gaze direction 0.924654, 0.254156, 0.283510, 0.006521
+Eye gaze direction 0.804910, 0.496783, 0.323808, -0.021808
+Eye gaze direction 0.938094, -0.337432, -0.051032, 0.059285
+Eye gaze direction 0.977162, 0.211232, 0.021856, 0.007594
+Eye gaze direction 0.852144, 0.344899, 0.392735, 0.025591
+Eye gaze direction 0.964574, 0.185209, 0.186700, 0.020925
+Eye gaze direction 0.983776, -0.008039, -0.179158, 0.004700
+Eye gaze direction 0.997204, 0.015451, 0.068489, 0.025580
+Eye gaze direction 0.771178, -0.570103, 0.283069, -0.011756
+Eye gaze direction 0.854787, -0.517786, 0.034752, 0.005390
+Eye gaze direction 0.848531, -0.520032, 0.097761, -0.002132
+Eye gaze direction 0.981009, 0.087525, 0.111908, 0.132051
+Eye gaze direction 0.844615, 0.108297, -0.098375, 0.514994
+Eye gaze direction 0.874134, -0.482670, 0.046506, 0.027519
+Eye gaze direction 0.925518, -0.370337, 0.078318, 0.011543
+Eye gaze direction 0.923430, -0.368362, 0.107441, 0.006589
+Eye gaze direction 0.879547, -0.466280, 0.094109, 0.011133
+Eye gaze direction 0.859357, -0.490068, 0.146025, 0.003870
+Eye gaze direction 0.855028, -0.483457, 0.183647, -0.038347
+Eye gaze direction 0.980650, -0.188170, 0.052686, -0.011925
+Eye gaze direction 0.995759, -0.069200, 0.060523, -0.003600
+Eye gaze direction 0.998201, -0.037462, 0.046790, -0.001519
+Eye gaze direction 0.995943, -0.012849, 0.088893, -0.005594
+Eye gaze direction 0.996384, -0.013567, 0.083857, -0.001926
+Eye gaze direction 0.996169, -0.021032, 0.084829, -0.003063
+Eye gaze direction 0.998151, -0.021018, 0.057024, 0.000345
+Eye gaze direction 0.995940, -0.053218, 0.060309, -0.040413
+Eye gaze direction 0.997933, -0.040246, 0.043961, -0.024039
+Eye gaze direction 0.995492, -0.052704, 0.078483, -0.007656
+Eye gaze direction 0.993512, 0.000599, 0.110533, -0.026756
+Eye gaze direction 0.993478, 0.028759, 0.107374, -0.025422
+Eye gaze direction 0.989023, -0.014849, 0.141610, -0.039497
+Eye gaze direction 0.952697, -0.288292, 0.088232, -0.038368
+Eye gaze direction 0.879435, -0.474242, 0.041083, 0.000804
+Eye gaze direction 0.875399, -0.477685, 0.061597, 0.041223
+Eye gaze direction 0.977061, -0.081038, 0.188544, -0.056891
+Eye gaze direction 0.994686, -0.055578, 0.045907, -0.073512
+Eye gaze direction 0.995496, -0.072231, -0.001280, -0.061391
+Eye gaze direction 0.996156, 0.002287, 0.078921, -0.037939
+Eye gaze direction 0.993569, 0.044184, 0.098728, -0.033489
+Eye gaze direction 0.992083, -0.105007, 0.051122, -0.046167
+Eye gaze direction 0.994376, -0.080323, 0.062218, -0.029889
+Eye gaze direction 0.995751, -0.072027, 0.052414, -0.023335
+Eye gaze direction 0.992364, -0.069391, 0.098650, -0.025804
+Eye gaze direction 0.992817, -0.070085, 0.094009, -0.023745
+Eye gaze direction 0.994555, -0.100234, 0.019045, -0.021229
+Eye gaze direction 0.988427, -0.117632, 0.093713, -0.019815
+Eye gaze direction 0.986111, -0.136431, 0.093003, -0.017938
+Eye gaze direction 0.993804, -0.063045, 0.088539, -0.023232
+Eye gaze direction 0.994489, -0.055210, 0.085839, -0.023971
+Eye gaze direction 0.994030, -0.056467, 0.090123, -0.024382
+Eye gaze direction 0.997672, 0.000988, 0.052457, -0.043566
+Eye gaze direction 0.997259, 0.017497, 0.056849, -0.044016
+Eye gaze direction 0.996917, 0.004431, 0.066870, -0.040803
+Eye gaze direction 0.998852, 0.008861, 0.031736, -0.034782
+Eye gaze direction 0.996077, 0.016797, 0.077495, -0.039271
+Eye gaze direction 0.994724, 0.022119, 0.091636, -0.040470
+Eye gaze direction 0.990044, -0.135993, 0.025431, -0.025929
+Eye gaze direction 0.990407, -0.120963, 0.061838, -0.025266
+Eye gaze direction 0.995877, -0.087642, 0.012539, -0.019778
+Eye gaze direction 0.998257, -0.032944, 0.039581, -0.028840
+Eye gaze direction 0.988932, -0.073286, -0.127081, -0.022225
+Eye gaze direction 0.989267, -0.057540, -0.133704, -0.012786
+Eye gaze direction 0.987113, -0.128126, 0.093622, -0.020644
+Eye gaze direction 0.988628, -0.130294, 0.073372, -0.015970
+Eye gaze direction 0.986661, -0.130610, 0.095374, -0.018588
+Eye gaze direction 0.987445, -0.137153, 0.077234, -0.013269
+Eye gaze direction 0.985508, -0.141839, 0.091572, -0.016406
+
+--- Layer log ---
+[     0.000] SimRacingXR layer XR_APILAYER_SIMRACINGXR_framehook in "SimRacingXR" (engine ""), OpenXR 1.0 requested
+[     0.000] Hooks: xrWaitFrame on, xrEndFrame on, xrDestroyInstance on; every other call passes straight through
+[     1.429] frames 91 in 1000.0 ms | wait ms mean 9.807 p99 10.303 max 10.303 | end ms mean 0.219 p99 0.590 max 0.590 | layer ms per frame mean 0.0005 p99 0.0010 max 0.0010 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[     2.440] frames 91 in 1000.0 ms | wait ms mean 10.013 p99 10.310 max 10.310 | end ms mean 0.210 p99 0.337 max 0.337 | layer ms per frame mean 0.0006 p99 0.0173 max 0.0173 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[     3.451] frames 91 in 1000.0 ms | wait ms mean 10.001 p99 10.334 max 10.334 | end ms mean 0.208 p99 0.287 max 0.287 | layer ms per frame mean 0.0006 p99 0.0197 max 0.0197 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[     4.473] frames 92 in 1011.1 ms | wait ms mean 9.996 p99 10.324 max 10.324 | end ms mean 0.207 p99 0.269 max 0.269 | layer ms per frame mean 0.0006 p99 0.0174 max 0.0174 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[     5.484] frames 91 in 1000.0 ms | wait ms mean 9.972 p99 10.325 max 10.325 | end ms mean 0.212 p99 0.464 max 0.464 | layer ms per frame mean 0.0006 p99 0.0177 max 0.0177 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[     6.495] frames 91 in 1000.0 ms | wait ms mean 9.974 p99 10.285 max 10.285 | end ms mean 0.212 p99 0.373 max 0.373 | layer ms per frame mean 0.0006 p99 0.0176 max 0.0176 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[     7.507] frames 91 in 1000.0 ms | wait ms mean 9.996 p99 10.348 max 10.348 | end ms mean 0.201 p99 0.363 max 0.363 | layer ms per frame mean 0.0006 p99 0.0179 max 0.0179 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[     8.518] frames 91 in 1000.0 ms | wait ms mean 9.941 p99 10.345 max 10.345 | end ms mean 0.201 p99 0.436 max 0.436 | layer ms per frame mean 0.0006 p99 0.0184 max 0.0184 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[     9.529] frames 91 in 1000.0 ms | wait ms mean 10.007 p99 10.340 max 10.340 | end ms mean 0.208 p99 0.425 max 0.425 | layer ms per frame mean 0.0006 p99 0.0178 max 0.0178 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    10.540] frames 91 in 1000.0 ms | wait ms mean 9.977 p99 10.279 max 10.279 | end ms mean 0.208 p99 0.399 max 0.399 | layer ms per frame mean 0.0006 p99 0.0177 max 0.0177 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    11.551] frames 91 in 1000.0 ms | wait ms mean 10.009 p99 10.333 max 10.333 | end ms mean 0.206 p99 0.311 max 0.311 | layer ms per frame mean 0.0006 p99 0.0176 max 0.0176 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    12.562] frames 91 in 1000.0 ms | wait ms mean 10.008 p99 10.341 max 10.341 | end ms mean 0.205 p99 0.332 max 0.332 | layer ms per frame mean 0.0006 p99 0.0175 max 0.0175 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    13.584] frames 92 in 1011.1 ms | wait ms mean 9.969 p99 10.398 max 10.398 | end ms mean 0.205 p99 0.356 max 0.356 | layer ms per frame mean 0.0006 p99 0.0200 max 0.0200 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    14.596] frames 91 in 1000.0 ms | wait ms mean 9.993 p99 10.315 max 10.315 | end ms mean 0.206 p99 0.374 max 0.374 | layer ms per frame mean 0.0007 p99 0.0244 max 0.0244 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    15.607] frames 91 in 1000.0 ms | wait ms mean 9.999 p99 10.476 max 10.476 | end ms mean 0.202 p99 0.411 max 0.411 | layer ms per frame mean 0.0006 p99 0.0183 max 0.0183 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    16.617] frames 91 in 1000.0 ms | wait ms mean 9.973 p99 10.309 max 10.309 | end ms mean 0.210 p99 0.508 max 0.508 | layer ms per frame mean 0.0006 p99 0.0174 max 0.0174 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    17.629] frames 91 in 1000.0 ms | wait ms mean 10.019 p99 10.395 max 10.395 | end ms mean 0.204 p99 0.407 max 0.407 | layer ms per frame mean 0.0006 p99 0.0174 max 0.0174 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    18.640] frames 91 in 1000.0 ms | wait ms mean 10.035 p99 10.364 max 10.364 | end ms mean 0.213 p99 0.392 max 0.392 | layer ms per frame mean 0.0006 p99 0.0169 max 0.0169 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    19.651] frames 91 in 1000.0 ms | wait ms mean 9.957 p99 10.357 max 10.357 | end ms mean 0.219 p99 0.418 max 0.418 | layer ms per frame mean 0.0006 p99 0.0189 max 0.0189 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    20.663] frames 91 in 1000.0 ms | wait ms mean 9.966 p99 10.332 max 10.332 | end ms mean 0.204 p99 0.326 max 0.326 | layer ms per frame mean 0.0006 p99 0.0188 max 0.0188 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    21.674] frames 91 in 1000.0 ms | wait ms mean 9.970 p99 10.308 max 10.308 | end ms mean 0.205 p99 0.313 max 0.313 | layer ms per frame mean 0.0006 p99 0.0174 max 0.0174 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    22.684] frames 91 in 1000.0 ms | wait ms mean 9.946 p99 10.275 max 10.275 | end ms mean 0.209 p99 0.394 max 0.394 | layer ms per frame mean 0.0006 p99 0.0191 max 0.0191 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    23.695] frames 91 in 1000.0 ms | wait ms mean 9.994 p99 10.296 max 10.296 | end ms mean 0.200 p99 0.384 max 0.384 | layer ms per frame mean 0.0006 p99 0.0172 max 0.0172 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    24.707] frames 91 in 1000.0 ms | wait ms mean 10.001 p99 10.348 max 10.348 | end ms mean 0.198 p99 0.319 max 0.319 | layer ms per frame mean 0.0006 p99 0.0180 max 0.0180 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    25.718] frames 91 in 1000.0 ms | wait ms mean 10.002 p99 10.335 max 10.335 | end ms mean 0.208 p99 0.379 max 0.379 | layer ms per frame mean 0.0006 p99 0.0180 max 0.0180 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    26.729] frames 91 in 1000.0 ms | wait ms mean 10.030 p99 10.373 max 10.373 | end ms mean 0.205 p99 0.354 max 0.354 | layer ms per frame mean 0.0006 p99 0.0178 max 0.0178 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    27.740] frames 91 in 1000.0 ms | wait ms mean 9.999 p99 10.328 max 10.328 | end ms mean 0.211 p99 0.361 max 0.361 | layer ms per frame mean 0.0006 p99 0.0188 max 0.0188 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    28.751] frames 91 in 1000.0 ms | wait ms mean 9.989 p99 10.255 max 10.255 | end ms mean 0.207 p99 0.356 max 0.356 | layer ms per frame mean 0.0006 p99 0.0185 max 0.0185 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    29.762] frames 91 in 1000.0 ms | wait ms mean 10.005 p99 10.317 max 10.317 | end ms mean 0.204 p99 0.348 max 0.348 | layer ms per frame mean 0.0006 p99 0.0176 max 0.0176 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    30.773] frames 91 in 1000.0 ms | wait ms mean 9.972 p99 10.320 max 10.320 | end ms mean 0.202 p99 0.375 max 0.375 | layer ms per frame mean 0.0007 p99 0.0304 max 0.0304 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    31.784] frames 91 in 1000.0 ms | wait ms mean 10.011 p99 10.339 max 10.339 | end ms mean 0.210 p99 0.377 max 0.377 | layer ms per frame mean 0.0006 p99 0.0173 max 0.0173 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    32.796] frames 91 in 1000.0 ms | wait ms mean 10.001 p99 10.329 max 10.329 | end ms mean 0.205 p99 0.366 max 0.366 | layer ms per frame mean 0.0006 p99 0.0171 max 0.0171 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    33.807] frames 91 in 1000.0 ms | wait ms mean 10.007 p99 10.330 max 10.330 | end ms mean 0.202 p99 0.320 max 0.320 | layer ms per frame mean 0.0006 p99 0.0174 max 0.0174 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    34.818] frames 91 in 1000.0 ms | wait ms mean 10.019 p99 10.316 max 10.316 | end ms mean 0.199 p99 0.294 max 0.294 | layer ms per frame mean 0.0006 p99 0.0183 max 0.0183 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    35.829] frames 91 in 1000.0 ms | wait ms mean 10.042 p99 10.283 max 10.283 | end ms mean 0.203 p99 0.324 max 0.324 | layer ms per frame mean 0.0006 p99 0.0177 max 0.0177 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    36.840] frames 91 in 1000.0 ms | wait ms mean 10.031 p99 10.300 max 10.300 | end ms mean 0.206 p99 0.306 max 0.306 | layer ms per frame mean 0.0006 p99 0.0176 max 0.0176 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    37.851] frames 91 in 1000.0 ms | wait ms mean 10.018 p99 10.332 max 10.332 | end ms mean 0.201 p99 0.343 max 0.343 | layer ms per frame mean 0.0006 p99 0.0189 max 0.0189 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    38.873] frames 92 in 1011.1 ms | wait ms mean 10.032 p99 10.513 max 10.513 | end ms mean 0.204 p99 0.368 max 0.368 | layer ms per frame mean 0.0006 p99 0.0177 max 0.0177 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    39.885] frames 91 in 1000.0 ms | wait ms mean 10.036 p99 10.353 max 10.353 | end ms mean 0.205 p99 0.345 max 0.345 | layer ms per frame mean 0.0006 p99 0.0183 max 0.0183 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    40.896] frames 91 in 1000.0 ms | wait ms mean 10.029 p99 10.291 max 10.291 | end ms mean 0.203 p99 0.299 max 0.299 | layer ms per frame mean 0.0006 p99 0.0188 max 0.0188 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    41.907] frames 91 in 1000.0 ms | wait ms mean 9.997 p99 10.357 max 10.357 | end ms mean 0.211 p99 0.329 max 0.329 | layer ms per frame mean 0.0006 p99 0.0169 max 0.0169 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    42.918] frames 91 in 1000.0 ms | wait ms mean 10.011 p99 10.422 max 10.422 | end ms mean 0.204 p99 0.451 max 0.451 | layer ms per frame mean 0.0006 p99 0.0186 max 0.0186 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    43.940] frames 92 in 1011.1 ms | wait ms mean 10.033 p99 10.372 max 10.372 | end ms mean 0.201 p99 0.310 max 0.310 | layer ms per frame mean 0.0006 p99 0.0176 max 0.0176 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    44.951] frames 91 in 1000.0 ms | wait ms mean 10.048 p99 10.341 max 10.341 | end ms mean 0.205 p99 0.307 max 0.307 | layer ms per frame mean 0.0007 p99 0.0228 max 0.0228 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    45.963] frames 91 in 1000.1 ms | wait ms mean 10.019 p99 10.315 max 10.315 | end ms mean 0.204 p99 0.333 max 0.333 | layer ms per frame mean 0.0006 p99 0.0179 max 0.0179 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    46.975] frames 91 in 1000.7 ms | wait ms mean 10.050 p99 10.609 max 10.609 | end ms mean 0.205 p99 0.597 max 0.597 | layer ms per frame mean 0.0006 p99 0.0188 max 0.0188 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    47.985] frames 91 in 1000.0 ms | wait ms mean 10.039 p99 10.365 max 10.365 | end ms mean 0.199 p99 0.275 max 0.275 | layer ms per frame mean 0.0006 p99 0.0206 max 0.0206 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    48.996] frames 91 in 1000.0 ms | wait ms mean 10.053 p99 10.313 max 10.313 | end ms mean 0.199 p99 0.359 max 0.359 | layer ms per frame mean 0.0006 p99 0.0178 max 0.0178 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    50.007] frames 91 in 1000.0 ms | wait ms mean 10.026 p99 10.345 max 10.345 | end ms mean 0.203 p99 0.369 max 0.369 | layer ms per frame mean 0.0006 p99 0.0188 max 0.0188 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    51.018] frames 91 in 1000.0 ms | wait ms mean 10.039 p99 10.370 max 10.370 | end ms mean 0.205 p99 0.287 max 0.287 | layer ms per frame mean 0.0006 p99 0.0184 max 0.0184 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    52.029] frames 91 in 1000.0 ms | wait ms mean 10.045 p99 10.312 max 10.312 | end ms mean 0.202 p99 0.358 max 0.358 | layer ms per frame mean 0.0006 p99 0.0179 max 0.0179 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    53.040] frames 91 in 1000.0 ms | wait ms mean 9.970 p99 10.300 max 10.300 | end ms mean 0.214 p99 0.385 max 0.385 | layer ms per frame mean 0.0007 p99 0.0199 max 0.0199 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    54.052] frames 91 in 1000.0 ms | wait ms mean 10.070 p99 10.342 max 10.342 | end ms mean 0.199 p99 0.297 max 0.297 | layer ms per frame mean 0.0006 p99 0.0181 max 0.0181 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    55.063] frames 91 in 1000.0 ms | wait ms mean 10.059 p99 10.340 max 10.340 | end ms mean 0.207 p99 0.380 max 0.380 | layer ms per frame mean 0.0006 p99 0.0201 max 0.0201 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    56.085] frames 92 in 1011.1 ms | wait ms mean 10.037 p99 10.564 max 10.564 | end ms mean 0.202 p99 0.365 max 0.365 | layer ms per frame mean 0.0006 p99 0.0173 max 0.0173 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    57.096] frames 91 in 1000.0 ms | wait ms mean 10.013 p99 10.298 max 10.298 | end ms mean 0.209 p99 0.366 max 0.366 | layer ms per frame mean 0.0007 p99 0.0258 max 0.0258 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    58.107] frames 91 in 1000.0 ms | wait ms mean 10.041 p99 10.355 max 10.355 | end ms mean 0.207 p99 0.340 max 0.340 | layer ms per frame mean 0.0006 p99 0.0173 max 0.0173 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    59.118] frames 91 in 1000.0 ms | wait ms mean 10.036 p99 10.332 max 10.332 | end ms mean 0.204 p99 0.340 max 0.340 | layer ms per frame mean 0.0006 p99 0.0174 max 0.0174 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    60.129] frames 91 in 1000.0 ms | wait ms mean 10.033 p99 10.331 max 10.331 | end ms mean 0.203 p99 0.320 max 0.320 | layer ms per frame mean 0.0006 p99 0.0180 max 0.0180 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    61.140] frames 91 in 1000.0 ms | wait ms mean 10.026 p99 10.382 max 10.382 | end ms mean 0.207 p99 0.307 max 0.307 | layer ms per frame mean 0.0006 p99 0.0178 max 0.0178 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    62.163] frames 92 in 1011.1 ms | wait ms mean 10.008 p99 10.329 max 10.329 | end ms mean 0.205 p99 0.318 max 0.318 | layer ms per frame mean 0.0006 p99 0.0206 max 0.0206 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    63.174] frames 91 in 1000.0 ms | wait ms mean 9.997 p99 10.379 max 10.379 | end ms mean 0.206 p99 0.332 max 0.332 | layer ms per frame mean 0.0006 p99 0.0176 max 0.0176 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    64.185] frames 91 in 1000.0 ms | wait ms mean 10.052 p99 10.332 max 10.332 | end ms mean 0.203 p99 0.394 max 0.394 | layer ms per frame mean 0.0006 p99 0.0180 max 0.0180 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    65.196] frames 91 in 1000.0 ms | wait ms mean 10.064 p99 10.520 max 10.520 | end ms mean 0.197 p99 0.350 max 0.350 | layer ms per frame mean 0.0006 p99 0.0198 max 0.0198 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    66.207] frames 91 in 1000.0 ms | wait ms mean 10.042 p99 10.348 max 10.348 | end ms mean 0.208 p99 0.359 max 0.359 | layer ms per frame mean 0.0006 p99 0.0213 max 0.0213 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    67.218] frames 91 in 1000.0 ms | wait ms mean 10.035 p99 10.300 max 10.300 | end ms mean 0.204 p99 0.325 max 0.325 | layer ms per frame mean 0.0006 p99 0.0188 max 0.0188 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    68.229] frames 91 in 1000.0 ms | wait ms mean 10.058 p99 10.382 max 10.382 | end ms mean 0.201 p99 0.371 max 0.371 | layer ms per frame mean 0.0006 p99 0.0177 max 0.0177 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    69.240] frames 91 in 1000.0 ms | wait ms mean 10.068 p99 10.323 max 10.323 | end ms mean 0.198 p99 0.288 max 0.288 | layer ms per frame mean 0.0006 p99 0.0176 max 0.0176 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    70.252] frames 91 in 1000.0 ms | wait ms mean 10.011 p99 10.284 max 10.284 | end ms mean 0.207 p99 0.353 max 0.353 | layer ms per frame mean 0.0006 p99 0.0178 max 0.0178 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    71.263] frames 91 in 1000.0 ms | wait ms mean 9.860 p99 10.469 max 10.469 | end ms mean 0.229 p99 0.408 max 0.408 | layer ms per frame mean 0.0010 p99 0.0232 max 0.0232 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    72.278] frames 88 in 1004.0 ms | wait ms mean 10.334 p99 11.618 max 11.618 | end ms mean 0.219 p99 0.382 max 0.382 | layer ms per frame mean 0.0007 p99 0.0189 max 0.0189 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    73.289] frames 91 in 1000.0 ms | wait ms mean 10.044 p99 10.757 max 10.757 | end ms mean 0.216 p99 0.310 max 0.310 | layer ms per frame mean 0.0007 p99 0.0179 max 0.0179 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    74.311] frames 92 in 1010.7 ms | wait ms mean 10.049 p99 10.648 max 10.648 | end ms mean 0.216 p99 0.281 max 0.281 | layer ms per frame mean 0.0007 p99 0.0174 max 0.0174 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    75.323] frames 91 in 1000.5 ms | wait ms mean 10.044 p99 10.534 max 10.534 | end ms mean 0.211 p99 0.309 max 0.309 | layer ms per frame mean 0.0007 p99 0.0190 max 0.0190 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    76.335] frames 91 in 1001.2 ms | wait ms mean 10.038 p99 10.569 max 10.569 | end ms mean 0.219 p99 0.356 max 0.356 | layer ms per frame mean 0.0006 p99 0.0174 max 0.0174 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    77.353] frames 89 in 1006.7 ms | wait ms mean 10.209 p99 11.605 max 11.605 | end ms mean 0.241 p99 0.384 max 0.384 | layer ms per frame mean 0.0007 p99 0.0183 max 0.0183 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    78.374] frames 91 in 1010.1 ms | wait ms mean 10.000 p99 11.524 max 11.524 | end ms mean 0.220 p99 0.365 max 0.365 | layer ms per frame mean 0.0006 p99 0.0180 max 0.0180 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    79.394] frames 90 in 1008.0 ms | wait ms mean 10.139 p99 11.341 max 11.341 | end ms mean 0.223 p99 0.333 max 0.333 | layer ms per frame mean 0.0007 p99 0.0223 max 0.0223 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    80.414] frames 89 in 1008.5 ms | wait ms mean 10.347 p99 11.439 max 11.439 | end ms mean 0.213 p99 0.352 max 0.352 | layer ms per frame mean 0.0007 p99 0.0177 max 0.0177 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    81.426] frames 91 in 1000.1 ms | wait ms mean 10.086 p99 10.718 max 10.718 | end ms mean 0.210 p99 0.298 max 0.298 | layer ms per frame mean 0.0007 p99 0.0180 max 0.0180 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    82.447] frames 92 in 1011.1 ms | wait ms mean 10.035 p99 10.804 max 10.804 | end ms mean 0.199 p99 0.291 max 0.291 | layer ms per frame mean 0.0008 p99 0.0332 max 0.0332 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    83.459] frames 91 in 1000.0 ms | wait ms mean 10.098 p99 10.725 max 10.725 | end ms mean 0.206 p99 0.358 max 0.358 | layer ms per frame mean 0.0007 p99 0.0179 max 0.0179 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    84.481] frames 92 in 1010.6 ms | wait ms mean 10.054 p99 10.771 max 10.771 | end ms mean 0.201 p99 0.292 max 0.292 | layer ms per frame mean 0.0007 p99 0.0216 max 0.0216 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    85.492] frames 91 in 1000.0 ms | wait ms mean 10.108 p99 10.868 max 10.868 | end ms mean 0.201 p99 0.346 max 0.346 | layer ms per frame mean 0.0007 p99 0.0185 max 0.0185 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    86.503] frames 91 in 1000.0 ms | wait ms mean 10.109 p99 10.667 max 10.667 | end ms mean 0.200 p99 0.314 max 0.314 | layer ms per frame mean 0.0007 p99 0.0239 max 0.0239 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    87.514] frames 91 in 1000.0 ms | wait ms mean 10.103 p99 10.793 max 10.793 | end ms mean 0.193 p99 0.255 max 0.255 | layer ms per frame mean 0.0007 p99 0.0175 max 0.0175 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    88.526] frames 91 in 1000.0 ms | wait ms mean 10.118 p99 10.715 max 10.715 | end ms mean 0.201 p99 0.395 max 0.395 | layer ms per frame mean 0.0007 p99 0.0180 max 0.0180 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    89.536] frames 91 in 1000.0 ms | wait ms mean 10.091 p99 10.799 max 10.799 | end ms mean 0.198 p99 0.273 max 0.273 | layer ms per frame mean 0.0007 p99 0.0181 max 0.0181 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    90.548] frames 91 in 1000.0 ms | wait ms mean 10.053 p99 10.811 max 10.811 | end ms mean 0.199 p99 0.326 max 0.326 | layer ms per frame mean 0.0007 p99 0.0215 max 0.0215 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    91.559] frames 91 in 1000.0 ms | wait ms mean 10.069 p99 10.727 max 10.727 | end ms mean 0.202 p99 0.321 max 0.321 | layer ms per frame mean 0.0011 p99 0.0320 max 0.0320 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    92.570] frames 91 in 1000.0 ms | wait ms mean 10.133 p99 10.771 max 10.771 | end ms mean 0.200 p99 0.331 max 0.331 | layer ms per frame mean 0.0006 p99 0.0180 max 0.0180 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    93.581] frames 91 in 1000.0 ms | wait ms mean 10.070 p99 10.554 max 10.554 | end ms mean 0.204 p99 0.298 max 0.298 | layer ms per frame mean 0.0007 p99 0.0183 max 0.0183 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    94.592] frames 91 in 1000.0 ms | wait ms mean 10.088 p99 10.489 max 10.489 | end ms mean 0.205 p99 0.342 max 0.342 | layer ms per frame mean 0.0007 p99 0.0181 max 0.0181 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    95.603] frames 91 in 1000.0 ms | wait ms mean 10.065 p99 10.553 max 10.553 | end ms mean 0.195 p99 0.263 max 0.263 | layer ms per frame mean 0.0007 p99 0.0181 max 0.0181 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    96.614] frames 91 in 1000.0 ms | wait ms mean 10.054 p99 10.426 max 10.426 | end ms mean 0.202 p99 0.317 max 0.317 | layer ms per frame mean 0.0008 p99 0.0179 max 0.0179 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    97.626] frames 91 in 1000.0 ms | wait ms mean 10.124 p99 10.598 max 10.598 | end ms mean 0.196 p99 0.268 max 0.268 | layer ms per frame mean 0.0007 p99 0.0183 max 0.0183 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    98.637] frames 91 in 1000.0 ms | wait ms mean 10.112 p99 10.845 max 10.845 | end ms mean 0.201 p99 0.306 max 0.306 | layer ms per frame mean 0.0007 p99 0.0180 max 0.0180 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[    99.648] frames 91 in 1000.0 ms | wait ms mean 10.116 p99 10.638 max 10.638 | end ms mean 0.200 p99 0.279 max 0.279 | layer ms per frame mean 0.0007 p99 0.0191 max 0.0191 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[   100.659] frames 91 in 1000.0 ms | wait ms mean 10.106 p99 10.482 max 10.482 | end ms mean 0.206 p99 0.326 max 0.326 | layer ms per frame mean 0.0007 p99 0.0186 max 0.0186 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[   101.670] frames 91 in 1000.0 ms | wait ms mean 10.102 p99 10.415 max 10.415 | end ms mean 0.201 p99 0.286 max 0.286 | layer ms per frame mean 0.0007 p99 0.0177 max 0.0177 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[   102.681] frames 91 in 1000.0 ms | wait ms mean 10.131 p99 10.597 max 10.597 | end ms mean 0.200 p99 0.307 max 0.307 | layer ms per frame mean 0.0007 p99 0.0186 max 0.0186 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[   103.692] frames 91 in 1000.0 ms | wait ms mean 10.098 p99 10.447 max 10.447 | end ms mean 0.204 p99 0.290 max 0.290 | layer ms per frame mean 0.0007 p99 0.0183 max 0.0183 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[   104.703] frames 91 in 1000.0 ms | wait ms mean 10.131 p99 10.556 max 10.556 | end ms mean 0.201 p99 0.329 max 0.329 | layer ms per frame mean 0.0007 p99 0.0176 max 0.0176 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[   105.714] frames 91 in 1000.0 ms | wait ms mean 10.078 p99 10.377 max 10.377 | end ms mean 0.203 p99 0.276 max 0.276 | layer ms per frame mean 0.0007 p99 0.0181 max 0.0181 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[   106.737] frames 92 in 1011.1 ms | wait ms mean 10.136 p99 10.438 max 10.438 | end ms mean 0.195 p99 0.285 max 0.285 | layer ms per frame mean 0.0007 p99 0.0177 max 0.0177 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[   107.760] frames 92 in 1011.8 ms | wait ms mean 10.143 p99 10.868 max 10.868 | end ms mean 0.196 p99 0.280 max 0.280 | layer ms per frame mean 0.0006 p99 0.0190 max 0.0190 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[   108.770] frames 91 in 1000.0 ms | wait ms mean 10.131 p99 10.593 max 10.593 | end ms mean 0.192 p99 0.274 max 0.274 | layer ms per frame mean 0.0007 p99 0.0183 max 0.0183 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[   109.781] frames 91 in 1000.0 ms | wait ms mean 10.148 p99 10.552 max 10.552 | end ms mean 0.194 p99 0.296 max 0.296 | layer ms per frame mean 0.0007 p99 0.0181 max 0.0181 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[   110.792] frames 91 in 1000.0 ms | wait ms mean 10.163 p99 10.658 max 10.658 | end ms mean 0.192 p99 0.299 max 0.299 | layer ms per frame mean 0.0007 p99 0.0182 max 0.0182 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[   111.804] frames 91 in 1000.0 ms | wait ms mean 10.150 p99 10.461 max 10.461 | end ms mean 0.191 p99 0.248 max 0.248 | layer ms per frame mean 0.0007 p99 0.0188 max 0.0188 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[   112.815] frames 91 in 1000.0 ms | wait ms mean 10.151 p99 10.496 max 10.496 | end ms mean 0.195 p99 0.305 max 0.305 | layer ms per frame mean 0.0007 p99 0.0177 max 0.0177 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[   113.837] frames 92 in 1011.0 ms | wait ms mean 10.103 p99 10.529 max 10.529 | end ms mean 0.195 p99 0.276 max 0.276 | layer ms per frame mean 0.0007 p99 0.0207 max 0.0207 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[   114.848] frames 91 in 1000.0 ms | wait ms mean 10.052 p99 10.324 max 10.324 | end ms mean 0.195 p99 0.267 max 0.267 | layer ms per frame mean 0.0008 p99 0.0255 max 0.0255 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[   115.859] frames 91 in 1000.0 ms | wait ms mean 10.124 p99 10.422 max 10.422 | end ms mean 0.197 p99 0.294 max 0.294 | layer ms per frame mean 0.0007 p99 0.0191 max 0.0191 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[   116.870] frames 91 in 1000.0 ms | wait ms mean 10.138 p99 10.306 max 10.306 | end ms mean 0.195 p99 0.255 max 0.255 | layer ms per frame mean 0.0007 p99 0.0194 max 0.0194 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[   117.881] frames 91 in 1000.0 ms | wait ms mean 10.131 p99 10.342 max 10.342 | end ms mean 0.199 p99 0.279 max 0.279 | layer ms per frame mean 0.0008 p99 0.0300 max 0.0300 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[   118.893] frames 91 in 1000.0 ms | wait ms mean 10.105 p99 11.056 max 11.056 | end ms mean 0.208 p99 0.301 max 0.301 | layer ms per frame mean 0.0007 p99 0.0181 max 0.0181 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[   119.904] frames 91 in 1000.0 ms | wait ms mean 10.109 p99 10.380 max 10.380 | end ms mean 0.200 p99 0.282 max 0.282 | layer ms per frame mean 0.0007 p99 0.0185 max 0.0185 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[   120.915] frames 91 in 1000.0 ms | wait ms mean 10.130 p99 10.610 max 10.610 | end ms mean 0.200 p99 0.291 max 0.291 | layer ms per frame mean 0.0007 p99 0.0182 max 0.0182 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+[   121.937] frames 92 in 1011.1 ms | wait ms mean 10.118 p99 10.325 max 10.325 | end ms mean 0.202 p99 0.275 max 0.275 | layer ms per frame mean 0.0007 p99 0.0185 max 0.0185 | missed 0 | dropped 0, lock misses 0, log lines 0, exceptions 0
+
+=== SimRacingXR run health ===
+commit=b3b4b3d branch=frontend-dev/m2-iracing-launch date=2026-12-20T15:04:49Z
+target=bench varjo_base=4.16.0.15 duration_s=122 warmup_s=5
+layer_loaded=yes state=passthrough
+errors=0 passthrough_fallbacks=n/a crash=n/a clean_shutdown=no
+hook_cpu_ms_p99=0.0332 budget=0.30 PASS
+mask_gpu_ms_p99=n/a budget=0.50 n/a
+missed_frames=0 baseline=n/a n/a
+cpu_private_growth_mb_per_h=n/a budget=2 n/a
+gpu_dedicated_growth_mb=n/a budget=0 n/a
+csv_rows=n/a expected=n/a gaps=n/a n/a
+openxr_validation_errors=n/a
+result=FAIL
