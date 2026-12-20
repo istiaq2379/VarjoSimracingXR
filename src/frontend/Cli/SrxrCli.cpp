@@ -9,6 +9,8 @@
 
 namespace srxr::frontend::cli {
 
+namespace json = srxr::config::json;  // the reader moved to src/config (srxr_config)
+
 namespace {
 
 constexpr const char* kLayerFolder = "layer";

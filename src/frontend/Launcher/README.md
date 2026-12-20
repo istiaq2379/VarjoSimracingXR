@@ -115,7 +115,7 @@ For a pull request, copy the run log to `tests/results/runs/<branch with / as ->
 | --- | --- | --- |
 | `LauncherLogic.{h,cpp}` | Bundle paths, the bench's environment block, command line and console header, headlines, run log checks and header | Portable C++17, unit-testable (`srxr_launcher_logic`) |
 | `TestMaskFile.{h,cpp}` | test-mask.cfg: parse, merge, serialise, atomic write (replace behind a seam), the write throttle, the hole size model | Portable C++17, unit-testable (`srxr_test_mask_logic`) |
-| `TestMaskPanelConfig.{h,cpp}` | The `testMaskPanel` section of launcher.json: checks and the lookup | Portable C++17, unit-testable (`srxr_test_mask_logic`, uses `JsonValue` from `srxr_cli_logic`) |
+| `TestMaskPanelConfig.{h,cpp}` | The `testMaskPanel` section of launcher.json: checks and the lookup | Portable C++17, unit-testable (`srxr_test_mask_logic`, uses `JsonValue` from `srxr_config` through `srxr_cli_logic`) |
 | `StatusWorker.{h,cpp}` | The once-a-second status query on its own thread | Windows |
 | `BenchProcess.{h,cpp}` | Starting, quitting and force-stopping the bench | Windows |
 | `WinUtil.{h,cpp}` | UTF-8/UTF-16, environment, file times, atomic file replace, Explorer, clipboard | Windows |

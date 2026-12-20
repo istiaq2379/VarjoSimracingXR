@@ -15,9 +15,8 @@ cmake_minimum_required(VERSION 3.20)  # sets CMP0091 NEW, so CMAKE_MSVC_RUNTIME_
 project(SimRacingXRFrontend VERSION 0.1.0 LANGUAGES CXX)
 
 # Static C++ runtime (/MT, /MTd in Debug) for every target of a standalone build:
-# srxr_openxr, srxr_diagnostics, srxr_diagnostics_win, srxr_runlog, srxr_launcher_logic,
-# srxr_cli_logic, srxr_test_mask_logic, srxr_imgui, SimRacingXR_Launcher and srxr. A launcher built with VS 17.10 or later against
-
+# srxr_openxr, srxr_diagnostics, srxr_diagnostics_win, srxr_runlog, srxr_config, srxr_detection,
+# srxr_launcher_logic, srxr_cli_logic, srxr_test_mask_logic, srxr_imgui, SimRacingXR_Launcher and srxr. A launcher built with VS 17.10 or later against
 # the DLL runtime crashes in std::mutex when the rig has an older msvcp140.dll. Set
 # before any add_subdirectory or FetchContent, since each target takes the value it
 # sees when it is created. Left alone when a parent project (tests/unit, whose
@@ -46,6 +45,11 @@ endif()
 if(NOT TARGET srxr_diagnostics)
     add_subdirectory("${SRXR_SRC_DIR}/diagnostics" "${CMAKE_CURRENT_BINARY_DIR}/diagnostics")
 endif()
+# srxr_config (src/config): the JSON reader srxr uses for launcher.json, and
+# ConfigLoader, ConfigStore and RigConfig.
+if(NOT TARGET srxr_config)
+    add_subdirectory("${SRXR_SRC_DIR}/config" "${CMAKE_CURRENT_BINARY_DIR}/config")
+endif()
 
 function(srxr_frontend_warnings target)
     if(MSVC)
@@ -64,18 +68,18 @@ target_compile_features(srxr_launcher_logic PUBLIC cxx_std_17)
 srxr_frontend_warnings(srxr_launcher_logic)
 
 # Portable: srxr's decisions (arguments, the game list from launcher.json, the launch
-# plan and the whole program behind a platform interface) and the small JSON reader.
-# Builds anywhere, so unit tests (proposed UT-34) link it on any platform.
-add_library(srxr_cli_logic STATIC Cli/SrxrCli.cpp Cli/JsonValue.cpp)
+# plan and the whole program behind a platform interface). The JSON reader comes from
+# srxr_config. Builds anywhere, so unit tests (proposed UT-34) link it on any platform.
+add_library(srxr_cli_logic STATIC Cli/SrxrCli.cpp)
 target_include_directories(srxr_cli_logic PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/Cli")
-target_link_libraries(srxr_cli_logic PUBLIC srxr_launcher_logic srxr_openxr)
+target_link_libraries(srxr_cli_logic PUBLIC srxr_launcher_logic srxr_openxr srxr_config)
 target_compile_features(srxr_cli_logic PUBLIC cxx_std_17)
 srxr_frontend_warnings(srxr_cli_logic)
 
 # Portable: the launcher's Test mask (M3) panel without its UI: reading, merging and
 # atomically writing the layer's test-mask.cfg, the write throttle, the hole size
 # model, and the panel's ranges and defaults from launcher.json's testMaskPanel
-# section (JsonValue and the launcher.json lookup come from srxr_cli_logic). Builds
+# section (JsonValue from srxr_config, the launcher.json lookup from srxr_cli_logic). Builds
 # anywhere, so unit tests link it on any platform.
 add_library(srxr_test_mask_logic STATIC Launcher/TestMaskFile.cpp Launcher/TestMaskPanelConfig.cpp)
 target_include_directories(srxr_test_mask_logic PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/Launcher")
