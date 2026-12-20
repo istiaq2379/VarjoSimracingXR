@@ -3,8 +3,10 @@
 // these hooks is handed out, and the layer behaves exactly as in M2.
 //
 // Route: alpha in the game frame (pipeline.json "alpha_in_game_frame", the plan's first
-// route to try). One box from the mask settings is cut into the game's own swapchain
-// images: alpha 0 inside it, colour untouched; the frame goes to the runtime with
+// route to try). The session's masks (LayerMasks.h; M4: the M3 test box from the mask
+// settings until rig.json drives the list) are cut into the game's own swapchain
+// images as one mesh: alpha 1 - real_world inside each, ramping to 1 across its soft
+// rings, colour untouched; the frame goes to the runtime with
 // XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND and the projection layer flagged
 // BLEND_TEXTURE_SOURCE_ALPHA | UNPREMULTIPLIED_ALPHA, so the compositor shows the
 // passthrough camera where alpha is 0 and the game where it is 1.
@@ -522,15 +524,20 @@ void FrameHookLayer::startMaskSession(XrInstance instance, const XrSessionCreate
         return;
     }
 
-    // The box, in anchor space (MaskSettings: pose and size, never numbers in code).
+    // The masks, in anchor space, as one mesh with one alpha per vertex (LayerMasks.h).
+    // The list is the M3 test box from the mask settings until rig.json drives it.
     const MaskSettings& s = m_maskSettings;
-    detection::Box box;
-    box.pose.orientation = mask::fromYawPitchRollDeg(s.boxRotationDeg[0], s.boxRotationDeg[1], s.boxRotationDeg[2]);
-    box.pose.position = {s.boxCenterM[0], s.boxCenterM[1], s.boxCenterM[2]};
-    box.halfExtents = {0.5f * s.boxSizeM[0], 0.5f * s.boxSizeM[1], 0.5f * s.boxSizeM[2]};
-    detection::reserve(m.mesh, detection::boxMeshSize());
-    if (!detection::appendBox(m.mesh, box)) {
-        maskFallback("the box in the mask settings is not a valid box", false);
+    m.masks = layerMasksFromSettings(s);
+    MaskMeshReport report;
+    const bool anyMask = buildMaskMesh(m.masks, MaskMeshLimits{}, m.mesh, m.alphas, report);
+    for (const std::string& line : report.lines) {
+        m_log.writeOutsideFrame("%s", line.c_str());
+    }
+    if (!anyMask) {
+        char cause[160];
+        std::snprintf(cause, sizeof(cause), "no mask could be drawn (%u refused of %u; the log names each and why)", report.refused,
+            static_cast<unsigned>(m.masks.size()));
+        maskFallback(cause, false);
         return;
     }
     m.anchor = detection::identityPose();
@@ -548,6 +555,7 @@ void FrameHookLayer::startMaskSession(XrInstance instance, const XrSessionCreate
     desc.vertexCount = static_cast<uint32_t>(m.mesh.positions.size());
     desc.indices = m.mesh.indices.data();
     desc.indexCount = static_cast<uint32_t>(m.mesh.indices.size());
+    desc.alphas = m.alphas.data();
     desc.forceAlphaOne = s.forceAlphaOne;
     MaskRendererError error;
     if (!m.renderer->startSession(desc, error)) {
@@ -556,8 +564,10 @@ void FrameHookLayer::startMaskSession(XrInstance instance, const XrSessionCreate
         maskFallback(cause, false);
         return;
     }
-    m_log.writeOutsideFrame("Masking armed: D3D11 session, ALPHA_BLEND offered, box mesh %u vertices %u indices, anchor %s, force_alpha_one %s",
-        desc.vertexCount, desc.indexCount, toString(s.anchor), s.forceAlphaOne ? "true" : "false");
+    m_log.writeOutsideFrame(
+        "Masking armed: D3D11 session, ALPHA_BLEND offered, %u masks drawn (%u refused), %u shells, mesh %u vertices %u indices (cap %zu, %zu), anchor %s, force_alpha_one %s",
+        report.drawn, report.refused, report.shells, desc.vertexCount, desc.indexCount, kMaxMaskVertices, kMaxMaskIndices, toString(s.anchor),
+        s.forceAlphaOne ? "true" : "false");
 }
 
 XrResult FrameHookLayer::destroySession(XrSession session)

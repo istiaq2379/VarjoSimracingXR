@@ -1,9 +1,11 @@
 #pragma once
 
 // MaskRenderer: the interface FrameHook draws masks through (plan Module design,
-// MaskRenderer; SR-01, UT-14, UT-15). Route "alpha_in_game_frame": write alpha 0
-// inside the mask mesh into the game's own swapchain image, leaving its colour as it
-// is, optionally after writing alpha 1 everywhere else in the eye's rectangle.
+// MaskRenderer; SR-01, UT-14, UT-15). Route "alpha_in_game_frame": write each mesh
+// vertex's alpha (0 by default) inside the mask mesh into the game's own swapchain
+// image with blend op MIN, leaving its colour as it is, optionally after writing alpha
+// 1 everywhere in the eye's rectangle. M4: the mesh holds every mask and its soft-edge
+// rings (LayerMasks.h), each shell with its own alpha.
 //
 // Plain C++ with no OpenXR, D3D or platform headers, so FrameHook stays portable and a
 // unit test can hand FrameHook a fake renderer (UT-15: inject a renderer error). The
@@ -49,7 +51,16 @@ struct MaskSessionDesc {
     uint32_t vertexCount = 0;
     const uint32_t* indices = nullptr;
     uint32_t indexCount = 0;
-    bool forceAlphaOne = true;  // write alpha 1 in the eye rectangle before cutting the mask
+    // The alpha each vertex writes, one float in 0..1 per vertex (vertexCount of them),
+    // interpolated across each triangle. nullptr: every vertex writes alpha 0 (the M3 hole).
+    // The renderer blends alpha with MIN (src and dest factor ONE, colour not written), so
+    // where shells or masks overlap the smallest alpha wins, in any draw order, and a mask
+    // only ever lowers the alpha already in the image.
+    const float* alphas = nullptr;
+    // Write alpha 1 in the eye rectangle before cutting the mask, so the MIN above starts
+    // from 1. Without it the mask still only lowers alpha: a game pixel whose alpha is
+    // already below a mask's keeps its own, and outside the masks the game's alpha stands.
+    bool forceAlphaOne = true;
 };
 
 // One swapchain the game created, as the game asked for it (XrSwapchainCreateInfo).
