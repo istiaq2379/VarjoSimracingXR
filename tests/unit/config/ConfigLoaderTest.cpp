@@ -364,6 +364,30 @@ TEST_F(ConfigLoaderRig, UT18_CrossFieldChecksNameTheFieldTheSameWay)
     expectRefused(t7, "/rigs/0/active_button_box", positionOf(t7, "\"box_9\""), "unknown active_button_box");
 }
 
+TEST_F(ConfigLoaderRig, UT18_CrlfFileNamesTheSameLineAndColumn)
+{
+    // A file with Windows line endings: lines count CRLF once and columns don't count the CR,
+    // so the position is the one of the same file with LF.
+    const std::string lf = replaceOnce(m_shipped, "\"size_m\": [0.6, 0.35, 0.4]", "\"size_m\": [0.6, 0.35, 0]");
+    const srxr_config_test::TextPosition at = positionAfter(lf, "\"size_m\": [0.6, 0.35, ");
+    ASSERT_EQ(std::string::npos, lf.find('\r'));
+    expectRefused(srxr_config_test::toCrlf(lf), "/rigs/0/masks/0/size_m/2", at, "CRLF, size 0");
+    // A missing field: the object's position.
+    const std::string lf2 = replaceOnce(m_shipped, "\"edges\": { \"soft_m\": 0.02, \"steps\": 4 }", "\"edges\": { \"soft_m\": 0.02 }");
+    expectRefused(srxr_config_test::toCrlf(lf2), "/rigs/0/edges/steps", positionOf(lf2, "{ \"soft_m\""), "CRLF, edges without steps");
+    // Not JSON: the line of the LF file.
+    const std::string lf3 = replaceOnce(m_shipped, "\"version\": 1,", "\"version\": 1");
+    putFile(srxr_config_test::toCrlf(lf3));
+    const cfg::LoadResult r = m_loader.load(cfg::kRigFileName);
+    EXPECT_FALSE(r.accepted);
+    EXPECT_NE(std::string::npos, r.error.find("line " + std::to_string(positionOf(lf3, "\"active_rig\"").line) + " column ")) << r.error;
+    // And a good CRLF file is taken.
+    putFile(srxr_config_test::toCrlf(goodEditedFile()));
+    const cfg::LoadResult good = m_loader.load(cfg::kRigFileName);
+    EXPECT_TRUE(good.accepted) << good.error;
+    EXPECT_DOUBLE_EQ(0.7, firstBoxWidth(good.config));
+}
+
 TEST_F(ConfigLoaderRig, UT18_TorusWhoseTubeAndMarginReachTheAxisIsRefusedNamingTheMask)
 {
     // minor 0.14 + margin 0.01 = major 0.15: refused (must be below).
@@ -507,8 +531,9 @@ TEST(JsonSchemaErrors, UT18_ErrorsComeInDocumentOrderUpToTheLimit)
 
 TEST(EmbeddedConfig, UT18_EmbeddedSchemaAndDefaultAreTheFilesInTheRepository)
 {
-    const std::string schema = srxr_config_test::shippedRigSchema();
-    const std::string def = srxr_config_test::shippedRigJson();
+    // Byte for byte as checked out (CRLF on a Windows checkout): the build embeds the file as it is.
+    const std::string schema = srxr_config_test::shippedRigSchemaRaw();
+    const std::string def = srxr_config_test::shippedRigJsonRaw();
     ASSERT_FALSE(schema.empty());
     ASSERT_FALSE(def.empty());
     EXPECT_TRUE(cfg::embeddedSchema("rig.json") == schema) << "the build's copy of schemas/rig.schema.json is stale";

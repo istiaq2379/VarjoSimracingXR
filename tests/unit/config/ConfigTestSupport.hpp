@@ -27,7 +27,7 @@ namespace srxr_config_test
 inline std::filesystem::path repoRoot() { return std::filesystem::path(SRXR_CONFIG_TEST_REPO_ROOT); }
 
 // A whole file, byte for byte; empty when it can't be read (the caller asserts).
-inline std::string readRepoFile(const std::filesystem::path& relative)
+inline std::string readRepoFileRaw(const std::filesystem::path& relative)
 {
     std::ifstream in(repoRoot() / relative, std::ios::binary);
     std::ostringstream out;
@@ -35,8 +35,38 @@ inline std::string readRepoFile(const std::filesystem::path& relative)
     return out.str();
 }
 
+// CRLF -> LF, so the tests' multi-line edits and positions don't depend on how git
+// checked the file out (CRLF on Windows).
+inline std::string toLf(std::string text)
+{
+    std::string out;
+    out.reserve(text.size());
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        if (text[i] == '\r' && i + 1 < text.size() && text[i + 1] == '\n') continue;
+        out += text[i];
+    }
+    return out;
+}
+
+// LF -> CRLF (a file as Notepad or a Windows checkout writes it).
+inline std::string toCrlf(const std::string& lf)
+{
+    std::string out;
+    for (char c : lf) {
+        if (c == '\n') out += '\r';
+        out += c;
+    }
+    return out;
+}
+
+// The repository files as the tests' starting point, with LF line endings.
+inline std::string readRepoFile(const std::filesystem::path& relative) { return toLf(readRepoFileRaw(relative)); }
+
 inline std::string shippedRigJson() { return readRepoFile("config/rig.json"); }
 inline std::string shippedRigSchema() { return readRepoFile("schemas/rig.schema.json"); }
+// Byte for byte as checked out: what the build embeds.
+inline std::string shippedRigJsonRaw() { return readRepoFileRaw("config/rig.json"); }
+inline std::string shippedRigSchemaRaw() { return readRepoFileRaw("schemas/rig.schema.json"); }
 
 // text with the first occurrence of from replaced by to. Fails the test when from isn't there.
 inline std::string replaceOnce(std::string text, const std::string& from, const std::string& to)
