@@ -656,6 +656,7 @@ void FrameHookLayer::startMaskSession(XrInstance instance, const XrSessionCreate
         desc.indices = view.indices;
         desc.indexCount = view.indexCount;
         desc.alphas = view.alphas;
+        desc.coreIndexCount = view.counts.coreIndices;
         started = m.renderer->startSession(desc, error);
     });
     if (generation == 0 || (empty && !m_rigMasks)) {
@@ -746,6 +747,7 @@ FrameHookLayer::MaskStatus FrameHookLayer::maskStatus()
     status.unmaskedReasons = m_mask->sessionReasons.load();
     std::snprintf(status.cause, sizeof(status.cause), "%s", m_mask->cause);
     status.meshUploads = m_mask->meshUploads;
+    status.meshUploadRestarts = m_mask->uploadRestarts;
     status.meshVertices = m_mask->meshVertices;
     status.meshIndices = m_mask->meshIndices;
     lock.unlock();
@@ -1040,34 +1042,74 @@ bool FrameHookLayer::maskBeforeRelease(XrSwapchain swapchain)
         return true;
     }
 
-    // A newer mesh (rig.json changed), taken by the first draw of each frame so both eyes
-    // of a frame use the same mesh. The store's lock is only tried: when the watcher holds
-    // it, this frame keeps the mesh in use and the next frame tries again. The upload
-    // runs here, on the render thread, into buffers made at session start: no allocation.
+    // A newer mesh (rig.json changed), uploaded in steps by the first draw of each frame
+    // (at most maskUploadBytesPerFrame a frame, into GPU buffers the draws don't use) and
+    // switched to by the first draw of the frame its last step runs in, so both eyes of
+    // a frame use the same mesh. Each step runs under the store's lock, which is only
+    // tried: when the watcher holds it, this frame keeps the mesh in use and does no
+    // step. A mesh published between two steps starts the upload again. The store
+    // checked the mesh in full when it was published; here only counts are checked.
+    // No allocation, no waiting.
     if (m.meshSerial != frame) {
         m.meshSerial = frame;
-        bool uploadFailed = false;
-        MaskRendererError meshError;
-        m_meshStore->tryTakeNewer(m.meshGeneration, [&](const MaskMeshView& view) {
-            MaskMeshData data;
-            data.positions = view.positions;
-            data.vertexCount = view.vertexCount;
-            data.indices = view.indices;
-            data.indexCount = view.indexCount;
-            data.alphas = view.alphas;
-            if (m.renderer->updateMesh(data, meshError)) {
-                m.meshVertices = view.vertexCount;
-                m.meshIndices = view.indexCount;
-                ++m.meshUploads;
-            } else {
-                uploadFailed = true;
+        if (m.uploadGeneration != 0 || m_meshStore->latestGeneration() != m.meshGeneration) {
+            bool uploadFailed = false;
+            bool stepped = false;
+            MaskRendererError meshError;
+            const int64_t uploadStart = m_clock();
+            m_meshStore->tryUse([&](const MaskMeshView& view, uint64_t generation) {
+                if (generation == m.meshGeneration) {
+                    m.uploadGeneration = 0;  // back to the mesh in use: nothing to upload
+                    return;
+                }
+                stepped = true;
+                if (generation != m.uploadGeneration) {
+                    if (m.uploadGeneration != 0) {
+                        ++m.uploadRestarts;
+                        ++m.windowUploadRestarts;
+                    }
+                    m.uploadGeneration = 0;
+                    MaskMeshData data;
+                    data.positions = view.positions;
+                    data.vertexCount = view.vertexCount;
+                    data.indices = view.indices;
+                    data.indexCount = view.indexCount;
+                    data.alphas = view.alphas;
+                    data.coreIndexCount = view.counts.coreIndices;
+                    if (!m.renderer->beginMeshUpload(data, meshError)) {
+                        uploadFailed = true;
+                        return;
+                    }
+                    m.uploadGeneration = generation;
+                }
+                const MaskUploadStep step = m.renderer->stepMeshUpload(m_settings.maskUploadBytesPerFrame, meshError);
+                if (step == MaskUploadStep::Failed) {
+                    uploadFailed = true;
+                } else if (step == MaskUploadStep::Ready) {
+                    if (m.renderer->finishMeshUpload(meshError)) {
+                        m.meshGeneration = generation;
+                        m.meshVertices = view.vertexCount;
+                        m.meshIndices = view.indexCount;
+                        ++m.meshUploads;
+                    } else {
+                        uploadFailed = true;
+                    }
+                    m.uploadGeneration = 0;
+                }
+            });
+            if (stepped) {
+                const int64_t took = m_clock() - uploadStart;
+                ++m.windowUploadSteps;
+                m.windowUploadNsSum += took;
+                m.windowUploadNsMax = took > m.windowUploadNsMax ? took : m.windowUploadNsMax;
             }
-        });
-        if (uploadFailed) {
-            char cause[224];
-            std::snprintf(cause, sizeof(cause), "the new mask mesh could not be uploaded: %s", meshError.text);
-            maskFallback(cause, true);
-            return true;
+            if (uploadFailed) {
+                m.uploadGeneration = 0;
+                char cause[224];
+                std::snprintf(cause, sizeof(cause), "the new mask mesh could not be uploaded: %s", meshError.text);
+                maskFallback(cause, true);
+                return true;
+            }
         }
     }
     if (m.meshIndices == 0) {
@@ -1448,15 +1490,28 @@ void FrameHookLayer::writeMaskSummary()
     char reasons[160];
     formatReasons(m.windowReasons.exchange(0, std::memory_order_relaxed), reasons, sizeof(reasons));
     const double drawMeanMs = m.windowDraws > 0 ? static_cast<double>(m.windowDrawNsSum) / m.windowDraws / 1.0e6 : 0.0;
+    // The mesh upload's own part, only in windows that had one (rig.json changed): its
+    // CPU time is on top of the draw's in those frames (SR-07 counts both).
+    char upload[200] = "";
+    if (m.windowUploadSteps > 0 || gpu.uploadGpuSamples > 0) {
+        std::snprintf(upload, sizeof(upload), " | mesh upload steps %u restarts %u cpu ms mean %.4f max %.4f gpu ms mean %.4f max %.4f (%u)",
+            m.windowUploadSteps, m.windowUploadRestarts,
+            m.windowUploadSteps > 0 ? static_cast<double>(m.windowUploadNsSum) / m.windowUploadSteps / 1.0e6 : 0.0,
+            static_cast<double>(m.windowUploadNsMax) / 1.0e6, gpu.uploadGpuMeanMs, gpu.uploadGpuMaxMs, gpu.uploadGpuSamples);
+    }
     m_log.write("mask %s | masked %u of %u frames | unmasked because %s | draw cpu ms mean %.4f max %.4f | gpu ms mean %.4f max %.4f (%u) | "
-                "pose mismatch %u | lock misses %u%s%s",
+                "pose mismatch %u | lock misses %u%s%s%s",
         stateName(m.state), m.windowMasked, m.windowFrames + lockMissFrames, reasons, drawMeanMs, static_cast<double>(m.windowDrawNsMax) / 1.0e6,
-        gpu.gpuMeanMs, gpu.gpuMaxMs, gpu.gpuSamples, m.windowPoseMismatch, lockMisses, m.cause[0] != '\0' ? " | cause: " : "", m.cause);
+        gpu.gpuMeanMs, gpu.gpuMaxMs, gpu.gpuSamples, m.windowPoseMismatch, lockMisses, upload, m.cause[0] != '\0' ? " | cause: " : "", m.cause);
     m.windowFrames = 0;
     m.windowMasked = 0;
     m.windowDraws = 0;
     m.windowPoseMismatch = 0;
     m.windowDrawNsSum = 0;
     m.windowDrawNsMax = 0;
+    m.windowUploadSteps = 0;
+    m.windowUploadRestarts = 0;
+    m.windowUploadNsSum = 0;
+    m.windowUploadNsMax = 0;
 }
 }  // namespace srxr

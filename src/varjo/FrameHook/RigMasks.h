@@ -16,10 +16,12 @@
 // stats rig.json; when the stamp changed it reads the file (a file still being written
 // is left for the next check), loads it through the same ConfigLoader, rebuilds the
 // LayerMask list and the mesh with its alphas (buildMaskMesh) in its own storage, and
-// publishes the mesh to the layer's MaskMeshStore. The release hook picks it up on the
-// render thread at the first draw of a frame (MaskRenderer::updateMesh). A refused file
-// is logged once per distinct error and the masks in use stay; so do they when the file
-// goes away or is empty. Applied changes are logged at most once per logIntervalNs
+// publishes the mesh to the layer's MaskMeshStore (which checks it in full). The release
+// hook uploads it on the render thread in steps, one at the first draw of each frame
+// (MaskRenderer::beginMeshUpload and stepMeshUpload), and switches to it when it is all
+// in. A refused file is logged once per distinct error and the masks in use stay; so do
+// they when the file goes away or is empty. A file that can't be read is treated as not
+// yet seen: read again at the next check, its cause logged once. Applied changes are logged at most once per logIntervalNs
 // (plus the settled state once it has been steady that long), as M3's box watcher does.
 //
 // Threading and allocation as MaskSettingsWatcher: the thread touches only the file

@@ -145,14 +145,20 @@ MaskMeshCounts buildLayerMesh(const std::vector<LayerMask>& masks, const MaskMes
     MaskMeshReport report;
     buildMaskMesh(masks, limits, mesh, alphas, report);
     lines.insert(lines.end(), report.lines.begin(), report.lines.end());
-    char text[256];
-    std::snprintf(text, sizeof(text), "%s: %u masks drawn (%u refused), %u shells, mesh %zu vertices %zu indices (cap %zu, %zu)", summaryPrefix, report.drawn,
-        report.refused, report.shells, mesh.positions.size(), mesh.indices.size(), limits.maxVertices, limits.maxIndices);
+    char skipped[48] = "";
+    if (report.skipped > 0) {
+        std::snprintf(skipped, sizeof(skipped), ", %u skipped (real_world 0)", report.skipped);
+    }
+    char text[288];
+    std::snprintf(text, sizeof(text), "%s: %u masks drawn (%u refused%s), %u shells, mesh %zu vertices %zu indices (cap %zu, %zu)", summaryPrefix,
+        report.drawn, report.refused, skipped, report.shells, mesh.positions.size(), mesh.indices.size(), limits.maxVertices, limits.maxIndices);
     lines.emplace_back(text);
     MaskMeshCounts counts;
     counts.masks = report.drawn;
     counts.refused = report.refused;
     counts.shells = report.shells;
+    counts.coreIndices = report.coreIndices;
+    counts.skipped = report.skipped;
     return counts;
 }
 
@@ -213,6 +219,17 @@ void RigMaskWatcher::pollLocked(int64_t nowNs, std::vector<std::string>& logLine
     if (text.status == config::FileRead::Status::Missing || !after.has_value() || *after != *stamp) {
         return;  // gone again, or still being written: the next check tries again
     }
+    if (text.status == config::FileRead::Status::Failed) {
+        // Like a file not yet seen: the stamp is not recorded, so the next check reads it
+        // again (a sharing violation or a file still locked by the editor clears by itself).
+        // Logged once per distinct cause.
+        const std::string error = "could not be read (" + (text.error.empty() ? std::string("no cause given") : text.error) + ")";
+        if (error != m_lastError) {
+            logLines.push_back("rig.json: " + source.pathForLog + " " + error + "; the masks in use stay, it is read again at the next check");
+            m_lastError = error;
+        }
+        return;
+    }
     m_lastStamp = stamp;
     if (text.status == config::FileRead::Status::Ok && blank(text.text)) {
         if (!m_reportedEmpty) {
@@ -239,8 +256,9 @@ void RigMaskWatcher::pollLocked(int64_t nowNs, std::vector<std::string>& logLine
 
     std::vector<std::string> lines = load.logLines;
     const MaskMeshCounts counts = buildLayerMesh(load.masks, m_limits, m_mesh, m_alphas, lines, "Rig masks now (live)");
-    if (!m_store.publish(m_mesh, m_alphas, counts)) {
-        logLines.push_back("rig.json: the new mesh could not be handed to the renderer; the masks in use stay");
+    std::string why;
+    if (!m_store.publish(m_mesh, m_alphas, counts, &why)) {
+        logLines.push_back("rig.json: the new mesh could not be handed to the renderer (" + why + "); the masks in use stay");
         return;
     }
     ++m_applied;

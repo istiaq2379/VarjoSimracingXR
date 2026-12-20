@@ -1,5 +1,7 @@
 #include "LayerMasks.h"
 
+#include "MaskRenderer.h"
+
 #include "MaskMath.h"
 #include "MaskSettings.h"
 
@@ -133,6 +135,7 @@ bool buildMaskMesh(const std::vector<LayerMask>& masks, const MaskMeshLimits& li
     // Pass 1: which masks go in, and how much room they take.
     std::vector<uint32_t> rings(masks.size(), 0);
     std::vector<bool> accepted(masks.size(), false);
+    std::vector<bool> skipped(masks.size(), false);
     std::vector<std::string> refusedWhy(masks.size());
     uint64_t totalVertices = 0;
     uint64_t totalIndices = 0;
@@ -140,6 +143,12 @@ bool buildMaskMesh(const std::vector<LayerMask>& masks, const MaskMeshLimits& li
         const LayerMask& mask = masks[k];
         if (const char* why = badValue(mask)) {
             refusedWhy[k] = why;
+            continue;
+        }
+        if (mask.realWorld == 0.0f) {
+            // Every shell would write alpha 1: the MIN blend leaves the image as it is, so
+            // the mask would cost vertices and GPU time and show nothing.
+            skipped[k] = true;
             continue;
         }
         const uint32_t ringCount = mask.softM > 0.0f ? mask.softSteps : 0;
@@ -171,12 +180,22 @@ bool buildMaskMesh(const std::vector<LayerMask>& masks, const MaskMeshLimits& li
         totalIndices += indices;
     }
 
-    // Pass 2: the mesh, reserved once.
+    // Pass 2: the mesh, reserved once. The soft rings' indices are set aside and appended
+    // after every core shell's, so the renderer draws the cores (both faces) and the rings
+    // (front faces only) as two index ranges (MaskSessionDesc::coreIndexCount).
     detection::reserve(mesh, {static_cast<std::size_t>(totalVertices), static_cast<std::size_t>(totalIndices)});
     alphas.reserve(static_cast<std::size_t>(totalVertices));
+    std::vector<uint32_t> ringIndices;
+    ringIndices.reserve(static_cast<std::size_t>(totalIndices));
     for (std::size_t k = 0; k < masks.size(); ++k) {
         const LayerMask& mask = masks[k];
         const unsigned number = static_cast<unsigned>(k + 1);
+        if (skipped[k]) {
+            ++report.skipped;
+            report.lines.push_back(format("Mask %u '%s' (%s) skipped: real_world is 0, so it would show no real world", number, mask.name.c_str(),
+                shapeName(mask.primitive)));
+            continue;
+        }
         if (!accepted[k]) {
             ++report.refused;
             report.lines.push_back(format("Mask %u '%s' (%s) refused: %s", number, mask.name.c_str(), shapeName(mask.primitive), refusedWhy[k].c_str()));
@@ -184,19 +203,26 @@ bool buildMaskMesh(const std::vector<LayerMask>& masks, const MaskMeshLimits& li
         }
         const std::size_t firstVertex = mesh.positions.size();
         const std::size_t firstIndex = mesh.indices.size();
+        const std::size_t firstRingIndex = ringIndices.size();
         const float a0 = 1.0f - mask.realWorld;
         bool appended = true;
         for (uint32_t i = 0; appended && i <= rings[k]; ++i) {
             const float grow = i == 0 ? mask.marginM : mask.marginM + mask.softM * static_cast<float>(i) / static_cast<float>(rings[k]);
             const float alpha = a0 + (1.0f - a0) * static_cast<float>(i) / static_cast<float>(rings[k] + 1);
             const std::optional<MaskPrimitive> shell = inflated(mask.primitive, grow);
+            const std::size_t shellFirstIndex = mesh.indices.size();
             appended = shell.has_value() && appendShell(mesh, mask, *shell);
             alphas.resize(mesh.positions.size(), alpha);
+            if (appended && i > 0) {  // a ring: its indices go after all the cores
+                ringIndices.insert(ringIndices.end(), mesh.indices.begin() + static_cast<std::ptrdiff_t>(shellFirstIndex), mesh.indices.end());
+                mesh.indices.resize(shellFirstIndex);
+            }
         }
         if (!appended) {
             // Unreachable after pass 1; kept so a mesh never carries half a mask.
             mesh.positions.resize(firstVertex);
             mesh.indices.resize(firstIndex);
+            ringIndices.resize(firstRingIndex);
             alphas.resize(firstVertex);
             ++report.refused;
             report.lines.push_back(format("Mask %u '%s' (%s) refused: MaskGeometry did not build its mesh", number, mask.name.c_str(), shapeName(mask.primitive)));
@@ -206,8 +232,10 @@ bool buildMaskMesh(const std::vector<LayerMask>& masks, const MaskMeshLimits& li
         report.shells += 1 + rings[k];
         report.lines.push_back(format("Mask %u '%s': %s, margin %.4f m, soft %.4f m in %u rings, real_world %.2f (alpha %.2f), %zu vertices %zu indices", number,
             mask.name.c_str(), describeShape(mask.primitive).c_str(), mask.marginM, mask.softM, rings[k], mask.realWorld, a0,
-            mesh.positions.size() - firstVertex, mesh.indices.size() - firstIndex));
+            mesh.positions.size() - firstVertex, mesh.indices.size() - firstIndex + ringIndices.size() - firstRingIndex));
     }
+    report.coreIndices = static_cast<uint32_t>(mesh.indices.size());
+    mesh.indices.insert(mesh.indices.end(), ringIndices.begin(), ringIndices.end());  // within the reserve
     return report.drawn > 0;
 }
 
@@ -219,9 +247,29 @@ void MaskMeshStore::reserve(std::size_t vertices, std::size_t indices)
     m_alphas.reserve(vertices);
 }
 
-bool MaskMeshStore::publish(const detection::Mesh& mesh, const std::vector<float>& alphas, const MaskMeshCounts& counts)
+bool MaskMeshStore::publish(const detection::Mesh& mesh, const std::vector<float>& alphas, const MaskMeshCounts& counts, std::string* why)
 {
     if (alphas.size() != mesh.positions.size() || mesh.positions.size() > UINT32_MAX || mesh.indices.size() > UINT32_MAX) {
+        if (why != nullptr) {
+            *why = "the alphas don't match the vertices, or the mesh is past 32-bit counts";
+        }
+        return false;
+    }
+    // The full check (every alpha in 0..1, every index below the vertex count), here on
+    // the writer thread, so the render thread only checks counts when it uploads (SR-07).
+    static_assert(sizeof(detection::Vec3) == 3 * sizeof(float), "the mesh positions are packed floats");
+    MaskMeshData data;
+    data.positions = mesh.positions.empty() ? nullptr : reinterpret_cast<const float*>(mesh.positions.data());
+    data.vertexCount = static_cast<uint32_t>(mesh.positions.size());
+    data.indices = mesh.indices.empty() ? nullptr : mesh.indices.data();
+    data.indexCount = static_cast<uint32_t>(mesh.indices.size());
+    data.alphas = alphas.empty() ? nullptr : alphas.data();
+    data.coreIndexCount = counts.coreIndices;
+    MaskRendererError error;
+    if (!checkMaskMesh(data, error)) {
+        if (why != nullptr) {
+            *why = error.text;
+        }
         return false;
     }
     std::lock_guard<std::mutex> lock(m_mutex);
@@ -230,6 +278,7 @@ bool MaskMeshStore::publish(const detection::Mesh& mesh, const std::vector<float
     m_alphas.assign(alphas.begin(), alphas.end());
     m_counts = counts;
     ++m_generation;
+    m_latest.store(m_generation, std::memory_order_release);
     return true;
 }
 

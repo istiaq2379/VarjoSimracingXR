@@ -77,9 +77,11 @@
 // rigMaskSource), the masks come from rig.json through srxr_config at instance creation
 // (RigMasks.h) and the test box's box_* keys are ignored; the live box above then stays
 // off. A RigMaskWatcher thread reloads rig.json every live_reload_ms and publishes the
-// rebuilt mesh to a MaskMeshStore (LayerMasks.h); the release hook takes a newer mesh at
-// the first draw of a frame with a try-lock and uploads it with MaskRenderer::updateMesh
-// into buffers made at session start at the mesh cap, so nothing is allocated per frame.
+// rebuilt mesh to a MaskMeshStore (LayerMasks.h), which checks it in full. The release
+// hook uploads a newer mesh in steps of at most maskUploadBytesPerFrame, one per frame at
+// its first draw under a try-lock, into the renderer's second set of buffers (both made at
+// session start at the mesh cap), and the draws switch to it at the first draw of the
+// frame its last step runs in; nothing is allocated or waited for per frame.
 // An empty mesh (every mask off) leaves frames unmasked with reason no_masks. Without a
 // config folder (or in unit tests that set no source) the M3 test box and its live box
 // are used as before.
@@ -195,12 +197,13 @@ public:
         uint64_t boxReloads = 0;
         // The masks (M4): from rig.json (else the M3 test box), meshes published to the
         // renderer's hand-over store (the first at instance creation counts as 1), rig.json
-        // changes applied by the watcher, mesh uploads in this session (updateMesh), and the
-        // mesh the session draws now.
+        // changes applied by the watcher, new meshes switched to in this session, uploads
+        // dropped part way for a newer mesh, and the mesh the session draws now.
         bool rigMasks = false;
         uint64_t meshPublishes = 0;
         uint64_t rigReloads = 0;
         uint64_t meshUploads = 0;
+        uint64_t meshUploadRestarts = 0;
         uint32_t meshVertices = 0;
         uint32_t meshIndices = 0;
     };
