@@ -1,7 +1,9 @@
 # FrameHook: the OpenXR API layer in src/varjo/FrameHook (LayerDispatch and FrameHook in
 # one class for now) and MaskRenderer in src/varjo/MaskRenderer (M3). UT-24, UT-15,
 # UT-14 (Windows only, WARP), and the proposed UT-25 to UT-28 and UT-35 (the live box
-# watcher and math from 0e7fb01 included; FakeMaskFile in FrameHookTestSupport).
+# watcher and math from 0e7fb01 included; FakeMaskFile in FrameHookTestSupport), and
+# M4's masks from rig.json (RigMasksTest.cpp, FakeRigFile; links srxr_config through
+# srxr_framehook).
 #
 # The code under test is src/varjo's own srxr_framehook static library, the same code
 # the layer DLL links; the DLL itself isn't built here. No OpenXR loader or runtime:
@@ -12,6 +14,7 @@ add_subdirectory("${SRXR_REPO_ROOT}/src/varjo" "${CMAKE_CURRENT_BINARY_DIR}/src-
 
 add_executable(ut_varjo_framehook
     "${CMAKE_CURRENT_LIST_DIR}/FrameHookLayerTest.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/RigMasksTest.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/FrameTimerTest.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/LayerLogTest.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/MaskSettingsTest.cpp"
