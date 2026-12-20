@@ -176,7 +176,16 @@ LoadResult ConfigLoader::load(std::string_view name)
     }
     const fs::path path = folder_ / fs::path(std::string(name));
     const std::string where = pathToUtf8(path);
-    const FileRead read = reader_(path);
+    // Never the working directory: without an absolute folder (ConfigStore couldn't
+    // resolve one) nothing is read and the file counts as missing.
+    FileRead read;
+    if (folder_.is_absolute()) {
+        read = reader_(path);
+    } else {
+        read.status = FileRead::Status::Missing;
+        result.logLines.push_back("config: no config folder (LOCALAPPDATA unset?), so " + entry->name +
+                                  " is not read from disk");
+    }
 
     auto fallBack = [&](const std::string& why) {
         if (entry->lastGood) {
@@ -194,17 +203,18 @@ LoadResult ConfigLoader::load(std::string_view name)
     };
 
     if (read.status == FileRead::Status::Missing) {
-        result.error = entry->name + ": not found at " + where;
+        const std::string notFound =
+            folder_.is_absolute() ? entry->name + " not found at " + where : entry->name + " not read (no config folder)";
+        result.error = entry->name + ": " + (folder_.is_absolute() ? "not found at " + where : "not read (no config folder)");
         // No file means "use the default": a fresh install, or the person deleted their
         // copy to go back to it. Without a default, the last good copy (if any) stays.
         if (entry->builtInDefault) {
             result.source = Source::BuiltInDefault;
             result.config = entry->builtInDefault;
-            result.logLines.push_back("config: " + entry->name + " not found at " + where +
-                                      "; using the built-in default (copy config\\" + entry->name +
-                                      " there to change it)");
+            result.logLines.push_back("config: " + notFound + "; using the built-in default (copy config\\" +
+                                      entry->name + " into the config folder to change it)");
         } else {
-            fallBack(entry->name + " not found at " + where);
+            fallBack(notFound);
         }
         return result;
     }

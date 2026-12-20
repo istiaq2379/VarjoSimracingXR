@@ -76,7 +76,9 @@ struct LoadResult {
 
 class ConfigLoader {
 public:
-    // folder: ConfigStore's folder (resolveConfigFolder*().path).
+    // folder: ConfigStore's folder (resolveConfigFolder*().path). A folder that is not
+    // absolute (empty, when ConfigStore failed) is never read: every file counts as
+    // missing, so the built-in defaults apply, and nothing comes from the working directory.
     explicit ConfigLoader(std::filesystem::path folder, FileReader reader = readFileFromDisk);
 
     // Registers <name> (e.g. "rig.json"). The schema must load and the default, when
