@@ -281,6 +281,9 @@ XrResult FrameHookLayer::createApiLayerInstance(const XrInstanceCreateInfo* info
             m_log.writeOutsideFrame("Mode off: the layer steps aside for this instance; every call passes straight through");
             m_log.stop();
             stepAside("SimRacingXR layer: mode off in the mask settings; stepping aside, every call passes straight through\n");
+            // stepAside clears the mask hooks and with them the mode; record that this
+            // instance runs in mode off (maskStatus). No hook reads Off: only Mask hooks anything.
+            m_mode.store(LayerMode::Off, std::memory_order_release);
             return result;
         }
         m_instance.store(*instance, std::memory_order_release);
