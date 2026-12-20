@@ -136,6 +136,7 @@ bool BenchProcess::start(const BenchStartRequest& r, std::string& error, std::ve
         return false;
     }
 
+
     std::filesystem::create_directories(r.workDir, ec);
     std::filesystem::create_directories(r.consoleLog.parent_path(), ec);
     if (!r.consolePrevLog.empty()) {

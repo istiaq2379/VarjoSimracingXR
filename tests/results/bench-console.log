@@ -1,0 +1,131 @@
+# bench-console.log 2026-12-20T14:22:59Z (SimRacingXR_Launcher)
+# bench E:\Users\Gunner\Downloads\bench-release\SimRacingXR.exe
+# workdir C:\Users\Gunner2379\AppData\Local\SimRacingXR\bench
+# manifest E:\Users\Gunner\Downloads\layer-release\SimRacingXR_Layer.json
+# layer on (XR_APILAYER_SIMRACINGXR_framehook; enable ENABLE_XR_APILAYER_SIMRACINGXR_FRAMEHOOK; disable DISABLE_XR_APILAYER_SIMRACINGXR_FRAMEHOOK)
+# XR_LOADER_DEBUG not set
+API layers reported by the loader: 6
+    XR_APILAYER_FREDEMMOTT_core_metrics, spec 1.0.0, layer version 768: XRFrameTools: core_metrics
+    XR_APILAYER_FREDEMMOTT_d3d11_metrics, spec 1.0.0, layer version 768: XRFrameTools: d3d11_metrics
+    XR_APILAYER_FREDEMMOTT_nvapi_metrics, spec 1.0.0, layer version 768: XRFrameTools: nvapi_metrics
+    XR_APILAYER_HORIZONLOCK_preview, spec 1.1.0, layer version 1: SteadyXR D3D11/D3D12 preview and OBS capture
+    XR_APILAYER_DIENERTECH_VECTORXR, spec 1.1.0, layer version 1: VectorXR OpenXR API layer
+    XR_APILAYER_SIMRACINGXR_framehook, spec 1.0.0, layer version 0: SimRacingXR frame hook: passes every OpenXR call through and logs frame timing
+SimRacingXR layer XR_APILAYER_SIMRACINGXR_framehook: found by the loader
+    ENABLE_XR_APILAYER_SIMRACINGXR_FRAMEHOOK: set ("1")
+    DISABLE_XR_APILAYER_SIMRACINGXR_FRAMEHOOK: not set
+Rig calibration file: C:\Users\Gunner2379\AppData\Local\SimRacingXR\bench\rig_calibration.txt
+Supported extensions:
+    XR_VARJO_quad_views, 2
+    XR_VARJO_foveated_rendering, 3
+    XR_KHR_composition_layer_depth, 6
+    XR_EXT_debug_utils, 5
+    XR_KHR_opengl_enable, 12
+    XR_KHR_vulkan_enable, 10
+    XR_KHR_D3D11_enable, 11
+    XR_KHR_D3D12_enable, 11
+    XR_EXT_eye_gaze_interaction, 2
+    XR_KHR_visibility_mask, 2
+    XR_KHR_win32_convert_performance_counter_time, 1
+    XR_EXT_hand_tracking, 4
+    XR_EXT_win32_appcontainer_compatible, 1
+    XR_KHR_vulkan_enable2, 4
+    XR_HTC_vive_cosmos_controller_interaction, 1
+    XR_HTCX_vive_tracker_interaction, 3
+    XR_VARJO_composition_layer_depth_test, 2
+    XR_VARJO_environment_depth_estimation, 1
+    XR_VARJO_marker_tracking, 1
+    XR_VARJO_view_offset, 1
+    XR_VARJO_xr4_controller_interaction, 2
+    XR_ML_ml2_controller_interaction, 1
+    XR_KHR_swapchain_usage_input_attachment_bit, 3
+    XR_FB_touch_controller_pro, 1
+    XR_EXT_palm_pose, 3
+    XR_META_touch_controller_plus, 1
+    XR_EXT_hand_interaction, 2
+    XR_BD_controller_interaction, 2
+    XR_EXT_future, 2
+    XR_EXT_user_presence, 1
+    XR_KHR_locate_spaces, 1
+    XR_KHR_maintenance1, 1
+    XR_EXT_spatial_entity, 1
+    XR_EXT_spatial_anchor, 1
+    XR_EXT_view_configuration_views_change, 1
+SimRacingXR layer: active
+Environment blend mode: not ALPHA_BLEND - passthrough cutout will NOT work
+Recommended view sizes: 3199x3165 3199x3165 3400x3400 3400x3400 
+Recommended foveated view sizes (foveation supported): 3009x2976 3009x2976 1724x1724 1724x1724 
+Created 4 color swapchains and 4 depth swapchains
+No rig calibration at C:\Users\Gunner2379\AppData\Local\SimRacingXR\bench\rig_calibration.txt, starting from defaults
+
+Rig calibration controls:
+  TAB    select next primitive
+  g/r/s  edit translate / rotate / size
+  x/y/z  choose axis
+  +/-    apply edit
+  [/]    halve / double the step size
+  n      enable or disable the selected primitive
+  k      toggle whether it follows the steering angle
+  m      toggle mask mode (passthrough cutout) vs solid shapes
+  v      toggle virtual environment (opaque void) on/off
+  j      toggle hand gesture editing
+  w      write calibration to disk
+  h      this help
+  ESC    quit
+
+Hand gestures (needs --use-hands):
+  pinch near a shape   grab and move it
+  pinch with both hands resize the grabbed shape
+  make a fist          cancel the current drag
+
+Keys: read from standard input (a console)
+Interaction profile changed, new profiles:
+Eye gaze direction 0.934483, -0.346100, -0.068916, -0.046975
+Eye gaze direction 0.817364, -0.563303, 0.119957, 0.014743
+Eye gaze direction 0.996718, -0.079408, 0.010079, -0.012111
+Eye gaze direction 0.870714, -0.488218, 0.058013, 0.011575
+Eye gaze direction 0.842716, -0.534371, 0.057733, 0.030744
+Eye gaze direction 0.833490, -0.532989, -0.139753, -0.041067
+Eye gaze direction 0.977038, -0.195209, 0.085362, 0.001626
+Eye gaze direction 0.942525, -0.330220, 0.050923, -0.002857
+Eye gaze direction 0.981408, -0.191508, 0.012671, 0.001559
+Eye gaze direction 0.912480, 0.307088, -0.268302, -0.033022
+Eye gaze direction 0.829763, 0.377496, 0.410298, 0.025401
+Eye gaze direction 0.848092, 0.466656, -0.245776, -0.050660
+Eye gaze direction 0.824722, 0.481675, 0.296183, 0.009945
+Eye gaze direction 0.827590, 0.374823, 0.416926, 0.027824
+Eye gaze direction 0.839612, 0.353221, 0.411654, 0.028780
+Eye gaze direction 0.839396, 0.352849, 0.412409, 0.028827
+Eye gaze direction 0.840710, 0.344095, 0.416925, 0.031277
+Eye gaze direction 0.841107, 0.380277, 0.383903, 0.023370
+Eye gaze direction 0.965055, -0.189940, 0.177039, -0.035335
+Eye gaze direction 0.953732, -0.295492, 0.049464, -0.025152
+Eye gaze direction 0.793914, -0.601387, -0.068158, -0.058205
+Eye gaze direction 0.972733, -0.230168, 0.021830, -0.018347
+Eye gaze direction 0.849166, 0.451479, -0.270137, -0.045931
+Eye gaze direction 0.823299, 0.544107, -0.154692, -0.046871
+Eye gaze direction 0.837092, 0.476036, -0.261685, -0.064717
+Eye gaze direction 0.852826, 0.437044, -0.278080, -0.065976
+Eye gaze direction 0.863498, 0.416838, -0.275373, -0.069182
+Eye gaze direction 0.918518, 0.226747, -0.308931, -0.097325
+Eye gaze direction 0.981865, -0.125239, 0.141408, -0.016139
+Eye gaze direction 0.902454, -0.422345, 0.083131, 0.017054
+Eye gaze direction 0.984166, -0.164399, 0.060916, 0.026067
+Eye gaze direction 0.862359, -0.492920, 0.099175, 0.059421
+Eye gaze direction 0.975533, -0.191020, 0.106431, 0.022802
+Eye gaze direction 0.979394, -0.186967, 0.075431, 0.011880
+Eye gaze direction 0.779272, -0.575971, 0.107188, 0.222494
+Eye gaze direction 0.819049, -0.557237, -0.130823, -0.039134
+Eye gaze direction 0.669115, -0.622985, -0.306745, -0.264730
+Eye gaze direction 0.846286, -0.478045, -0.096760, -0.214267
+Eye gaze direction 0.982156, -0.170424, 0.079461, -0.003303
+Eye gaze direction 0.991786, -0.113611, 0.058267, -0.007600
+Eye gaze direction 0.991908, -0.122138, 0.034060, -0.006390
+Eye gaze direction 0.999500, 0.007862, 0.028131, -0.012089
+Eye gaze direction 0.949203, -0.233546, -0.204526, -0.051366
+Eye gaze direction 0.821413, -0.292304, -0.464089, 0.156399
+Virtual environment: ON (opaque void)
+Virtual environment: OFF (full passthrough)
+Virtual environment: ON (opaque void)
+Quit requested.
+# exit code 0 (0x00000000)

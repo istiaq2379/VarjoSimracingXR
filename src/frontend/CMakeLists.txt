@@ -8,6 +8,7 @@
 # Standalone (Windows, x64 MSVC):
 #   cmake -S src/frontend -B build/frontend -A x64 -DSRXR_BUILD_COMMIT=<sha> -DSRXR_BUILD_BRANCH=<branch>
 #   cmake --build build/frontend --config Release --target SimRacingXR_Launcher srxr
+
 # Dear ImGui is fetched at configure time; offline, pass
 #   -DFETCHCONTENT_SOURCE_DIR_IMGUI=<path to a Dear ImGui v1.91.8 checkout>.
 cmake_minimum_required(VERSION 3.20)  # sets CMP0091 NEW, so CMAKE_MSVC_RUNTIME_LIBRARY applies
@@ -16,6 +17,7 @@ project(SimRacingXRFrontend VERSION 0.1.0 LANGUAGES CXX)
 # Static C++ runtime (/MT, /MTd in Debug) for every target of a standalone build:
 # srxr_openxr, srxr_diagnostics, srxr_diagnostics_win, srxr_runlog, srxr_launcher_logic,
 # srxr_cli_logic, srxr_imgui, SimRacingXR_Launcher and srxr. A launcher built with VS 17.10 or later against
+
 # the DLL runtime crashes in std::mutex when the rig has an older msvcp140.dll. Set
 # before any add_subdirectory or FetchContent, since each target takes the value it
 # sees when it is created. Left alone when a parent project (tests/unit, whose
@@ -33,6 +35,7 @@ endif()
 option(SRXR_FRONTEND_BUILD_APP "Build SimRacingXR_Launcher and srxr and fetch Dear ImGui (Windows); OFF builds only the portable logic libraries" ON)
 set(SRXR_BUILD_COMMIT "local" CACHE STRING "Commit shown by the launcher and srxr and written into their logs")
 set(SRXR_BUILD_BRANCH "local" CACHE STRING "Branch shown by the launcher and srxr and written into their logs")
+
 
 # The code the launcher uses, each in its own binary folder. Skipped when a parent
 # project (e.g. tests/unit) already added it.
@@ -98,6 +101,7 @@ add_custom_command(TARGET srxr POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:srxr>/schemas"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${SRXR_REPO_DIR}/schemas/launcher.schema.json" "$<TARGET_FILE_DIR:srxr>/schemas/launcher.schema.json"
     VERBATIM)
+
 
 # Dear ImGui v1.91.8 (MIT), Win32 and DirectX 11 backends. It has no CMake project,
 # so FetchContent only downloads it and the library is defined here.

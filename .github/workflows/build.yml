@@ -7,6 +7,7 @@
 #                             then checks the export, the manifest and the static C++ runtime
 #   launcher  src/frontend/   SimRacingXR_Launcher, srxr (the command-line launcher, with
 #                             its config/launcher.json) and srxr_runlog, Release, stamped with
+
 #                             the commit and branch; also builds src/openxr and
 #                             src/diagnostics with their Windows-only parts
 #   unit      tests/unit/     GoogleTest through CTest, Debug and Release
@@ -250,6 +251,7 @@ jobs:
           cp in/launcher/SimRacingXR_Launcher.exe in/launcher/srxr.exe in/launcher/srxr_runlog.exe rig/
           cp in/launcher/config/launcher.json rig/config/
           cp in/launcher/schemas/launcher.schema.json rig/schemas/
+
           cp in/bench/SimRacingXR.exe rig/bench/
           cp in/layer/SimRacingXR_Layer.dll in/layer/SimRacingXR_Layer.json rig/layer/
           # A Release build writes no .pdb unless the layer is built with debug info; ship it when there is one.
