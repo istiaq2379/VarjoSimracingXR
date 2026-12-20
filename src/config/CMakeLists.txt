@@ -3,7 +3,9 @@
 # the JSON Schema checker (Json/JsonSchema, UT-18) and ConfigStore, the config folder
 # %LOCALAPPDATA%\SimRacingXR\config (UT-03), and ConfigLoader, which loads each file,
 # checks it against its schema and keeps the last good one (UT-02, UT-18), and
-# EmbeddedConfig, the copies of the schemas and default files built into the library.
+# EmbeddedConfig, the copies of the schemas and default files built into the library,
+# and RigConfig, the mask primitives of rig.json (UT-01). Links srxr_detection
+# (src/detection) for MaskGeometry's primitive types.
 #
 # Plain C++17 with no OpenXR, Varjo, D3D or third-party headers, so CI unit-tests it
 # without a headset. Builds on its own (cmake -S src/config -B build/config) or through
@@ -41,17 +43,43 @@ srxr_config_embed_bytes("${SRXR_CONFIG_REPO_DIR}/config/rig.json" SRXR_RIG_DEFAU
 set(SRXR_CONFIG_GENERATED "${CMAKE_CURRENT_BINARY_DIR}/generated/EmbeddedConfigData.cpp")
 configure_file("${CMAKE_CURRENT_SOURCE_DIR}/EmbeddedConfig/EmbeddedConfigData.cpp.in" "${SRXR_CONFIG_GENERATED}" @ONLY)
 
+# srxr_detection (model-algorithm-dev's src/detection): RigConfig hands out masks as
+# MaskGeometry primitives. Built on its own, this project adds it. Under a parent
+# project the parent may add src/detection itself, possibly after this folder (tests/unit
+# adds its subsystems in its own order), so the add waits for the end of the parent's
+# top-level folder and happens only if nobody added it by then (as src/varjo does).
+# target_link_libraries below names the target before it exists; CMake resolves the
+# name at generate time.
+get_filename_component(_srxr_config_src_dir "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+function(_srxr_config_ensure_detection)
+    if(NOT TARGET srxr_detection)
+        get_property(_dir GLOBAL PROPERTY SRXR_CONFIG_DETECTION_DIR)
+        add_subdirectory("${_dir}" "${CMAKE_BINARY_DIR}/srxr-config-detection" EXCLUDE_FROM_ALL)
+    endif()
+endfunction()
+if(NOT TARGET srxr_detection)
+    if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+        add_subdirectory("${_srxr_config_src_dir}/detection" "${CMAKE_CURRENT_BINARY_DIR}/detection" EXCLUDE_FROM_ALL)
+    else()
+        set_property(GLOBAL PROPERTY SRXR_CONFIG_DETECTION_DIR "${_srxr_config_src_dir}/detection")
+        cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _srxr_config_ensure_detection)
+    endif()
+endif()
+
 add_library(srxr_config STATIC
     Json/JsonValue.cpp
     Json/JsonSchema.cpp
     ConfigStore/ConfigStore.cpp
     ConfigLoader/ConfigLoader.cpp
+    RigConfig/RigConfig.cpp
     "${SRXR_CONFIG_GENERATED}")
 target_include_directories(srxr_config PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/Json"
     "${CMAKE_CURRENT_SOURCE_DIR}/ConfigStore"
     "${CMAKE_CURRENT_SOURCE_DIR}/ConfigLoader"
-    "${CMAKE_CURRENT_SOURCE_DIR}/EmbeddedConfig")
+    "${CMAKE_CURRENT_SOURCE_DIR}/EmbeddedConfig"
+    "${CMAKE_CURRENT_SOURCE_DIR}/RigConfig")
+target_link_libraries(srxr_config PUBLIC srxr_detection)
 target_compile_features(srxr_config PUBLIC cxx_std_17)
 
 if(MSVC)
