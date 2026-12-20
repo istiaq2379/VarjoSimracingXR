@@ -1,7 +1,7 @@
-# bench-console.log 2026-12-20T14:22:59Z (SimRacingXR_Launcher)
-# bench E:\Users\Gunner\Downloads\bench-release\SimRacingXR.exe
+# bench-console.log 2026-12-20T15:02:46Z (SimRacingXR_Launcher)
+# bench E:\Users\Gunner\Downloads\simracingxr-rig\bench\SimRacingXR.exe
 # workdir C:\Users\Gunner2379\AppData\Local\SimRacingXR\bench
-# manifest E:\Users\Gunner\Downloads\layer-release\SimRacingXR_Layer.json
+# manifest E:\Users\Gunner\Downloads\simracingxr-rig\layer\SimRacingXR_Layer.json
 # layer on (XR_APILAYER_SIMRACINGXR_framehook; enable ENABLE_XR_APILAYER_SIMRACINGXR_FRAMEHOOK; disable DISABLE_XR_APILAYER_SIMRACINGXR_FRAMEHOOK)
 # XR_LOADER_DEBUG not set
 API layers reported by the loader: 6
@@ -80,52 +80,121 @@ Hand gestures (needs --use-hands):
 
 Keys: read from standard input (a console)
 Interaction profile changed, new profiles:
-Eye gaze direction 0.934483, -0.346100, -0.068916, -0.046975
-Eye gaze direction 0.817364, -0.563303, 0.119957, 0.014743
-Eye gaze direction 0.996718, -0.079408, 0.010079, -0.012111
-Eye gaze direction 0.870714, -0.488218, 0.058013, 0.011575
-Eye gaze direction 0.842716, -0.534371, 0.057733, 0.030744
-Eye gaze direction 0.833490, -0.532989, -0.139753, -0.041067
-Eye gaze direction 0.977038, -0.195209, 0.085362, 0.001626
-Eye gaze direction 0.942525, -0.330220, 0.050923, -0.002857
-Eye gaze direction 0.981408, -0.191508, 0.012671, 0.001559
-Eye gaze direction 0.912480, 0.307088, -0.268302, -0.033022
-Eye gaze direction 0.829763, 0.377496, 0.410298, 0.025401
-Eye gaze direction 0.848092, 0.466656, -0.245776, -0.050660
-Eye gaze direction 0.824722, 0.481675, 0.296183, 0.009945
-Eye gaze direction 0.827590, 0.374823, 0.416926, 0.027824
-Eye gaze direction 0.839612, 0.353221, 0.411654, 0.028780
-Eye gaze direction 0.839396, 0.352849, 0.412409, 0.028827
-Eye gaze direction 0.840710, 0.344095, 0.416925, 0.031277
-Eye gaze direction 0.841107, 0.380277, 0.383903, 0.023370
-Eye gaze direction 0.965055, -0.189940, 0.177039, -0.035335
-Eye gaze direction 0.953732, -0.295492, 0.049464, -0.025152
-Eye gaze direction 0.793914, -0.601387, -0.068158, -0.058205
-Eye gaze direction 0.972733, -0.230168, 0.021830, -0.018347
-Eye gaze direction 0.849166, 0.451479, -0.270137, -0.045931
-Eye gaze direction 0.823299, 0.544107, -0.154692, -0.046871
-Eye gaze direction 0.837092, 0.476036, -0.261685, -0.064717
-Eye gaze direction 0.852826, 0.437044, -0.278080, -0.065976
-Eye gaze direction 0.863498, 0.416838, -0.275373, -0.069182
-Eye gaze direction 0.918518, 0.226747, -0.308931, -0.097325
-Eye gaze direction 0.981865, -0.125239, 0.141408, -0.016139
-Eye gaze direction 0.902454, -0.422345, 0.083131, 0.017054
-Eye gaze direction 0.984166, -0.164399, 0.060916, 0.026067
-Eye gaze direction 0.862359, -0.492920, 0.099175, 0.059421
-Eye gaze direction 0.975533, -0.191020, 0.106431, 0.022802
-Eye gaze direction 0.979394, -0.186967, 0.075431, 0.011880
-Eye gaze direction 0.779272, -0.575971, 0.107188, 0.222494
-Eye gaze direction 0.819049, -0.557237, -0.130823, -0.039134
-Eye gaze direction 0.669115, -0.622985, -0.306745, -0.264730
-Eye gaze direction 0.846286, -0.478045, -0.096760, -0.214267
-Eye gaze direction 0.982156, -0.170424, 0.079461, -0.003303
-Eye gaze direction 0.991786, -0.113611, 0.058267, -0.007600
-Eye gaze direction 0.991908, -0.122138, 0.034060, -0.006390
-Eye gaze direction 0.999500, 0.007862, 0.028131, -0.012089
-Eye gaze direction 0.949203, -0.233546, -0.204526, -0.051366
-Eye gaze direction 0.821413, -0.292304, -0.464089, 0.156399
-Virtual environment: ON (opaque void)
-Virtual environment: OFF (full passthrough)
-Virtual environment: ON (opaque void)
+Eye gaze direction 0.918659, 0.246485, 0.304290, -0.052149
+Eye gaze direction 0.844499, -0.525501, 0.094019, 0.042779
+Eye gaze direction 0.873935, -0.483151, -0.032698, 0.041628
+Eye gaze direction 0.968783, -0.245906, 0.021397, 0.023067
+Eye gaze direction 0.837797, -0.525146, -0.115284, -0.095018
+Eye gaze direction 0.861007, -0.496290, 0.012019, -0.110540
+Eye gaze direction 0.928677, -0.366540, -0.037277, -0.042640
+Eye gaze direction 0.980481, -0.192650, 0.038990, -0.004813
+Eye gaze direction 0.853356, -0.510553, 0.104182, 0.016325
+Eye gaze direction 0.792335, -0.581032, 0.186001, 0.003335
+Eye gaze direction 0.751615, -0.631797, 0.183551, 0.047073
+Eye gaze direction 0.772065, -0.624424, 0.102746, 0.058775
+Eye gaze direction 0.954163, -0.290016, 0.066392, 0.032492
+Eye gaze direction 0.941297, 0.322178, -0.096798, -0.028141
+Eye gaze direction 0.993882, 0.094638, -0.055726, -0.011683
+Eye gaze direction 0.996670, 0.002547, 0.079767, 0.016697
+Eye gaze direction 0.982278, 0.134282, 0.130676, 0.004800
+Eye gaze direction 0.992598, 0.040618, 0.113132, 0.017342
+Eye gaze direction 0.924654, 0.254156, 0.283510, 0.006521
+Eye gaze direction 0.804910, 0.496783, 0.323808, -0.021808
+Eye gaze direction 0.938094, -0.337432, -0.051032, 0.059285
+Eye gaze direction 0.977162, 0.211232, 0.021856, 0.007594
+Eye gaze direction 0.852144, 0.344899, 0.392735, 0.025591
+Eye gaze direction 0.964574, 0.185209, 0.186700, 0.020925
+Eye gaze direction 0.983776, -0.008039, -0.179158, 0.004700
+Eye gaze direction 0.997204, 0.015451, 0.068489, 0.025580
+Eye gaze direction 0.771178, -0.570103, 0.283069, -0.011756
+Eye gaze direction 0.854787, -0.517786, 0.034752, 0.005390
+Eye gaze direction 0.848531, -0.520032, 0.097761, -0.002132
+Eye gaze direction 0.981009, 0.087525, 0.111908, 0.132051
+Eye gaze direction 0.844615, 0.108297, -0.098375, 0.514994
+Eye gaze direction 0.874134, -0.482670, 0.046506, 0.027519
+Eye gaze direction 0.925518, -0.370337, 0.078318, 0.011543
+Eye gaze direction 0.923430, -0.368362, 0.107441, 0.006589
+Eye gaze direction 0.879547, -0.466280, 0.094109, 0.011133
+Eye gaze direction 0.859357, -0.490068, 0.146025, 0.003870
+Eye gaze direction 0.855028, -0.483457, 0.183647, -0.038347
+Eye gaze direction 0.980650, -0.188170, 0.052686, -0.011925
+Eye gaze direction 0.995759, -0.069200, 0.060523, -0.003600
+Eye gaze direction 0.998201, -0.037462, 0.046790, -0.001519
+Eye gaze direction 0.995943, -0.012849, 0.088893, -0.005594
+Eye gaze direction 0.996384, -0.013567, 0.083857, -0.001926
+Eye gaze direction 0.996169, -0.021032, 0.084829, -0.003063
+Eye gaze direction 0.998151, -0.021018, 0.057024, 0.000345
+Eye gaze direction 0.995940, -0.053218, 0.060309, -0.040413
+Eye gaze direction 0.997933, -0.040246, 0.043961, -0.024039
+Eye gaze direction 0.995492, -0.052704, 0.078483, -0.007656
+Eye gaze direction 0.993512, 0.000599, 0.110533, -0.026756
+Eye gaze direction 0.993478, 0.028759, 0.107374, -0.025422
+Eye gaze direction 0.989023, -0.014849, 0.141610, -0.039497
+Eye gaze direction 0.952697, -0.288292, 0.088232, -0.038368
+Eye gaze direction 0.879435, -0.474242, 0.041083, 0.000804
+Eye gaze direction 0.875399, -0.477685, 0.061597, 0.041223
+Eye gaze direction 0.977061, -0.081038, 0.188544, -0.056891
+Eye gaze direction 0.994686, -0.055578, 0.045907, -0.073512
+Eye gaze direction 0.995496, -0.072231, -0.001280, -0.061391
+Eye gaze direction 0.996156, 0.002287, 0.078921, -0.037939
+Eye gaze direction 0.993569, 0.044184, 0.098728, -0.033489
+Eye gaze direction 0.992083, -0.105007, 0.051122, -0.046167
+Eye gaze direction 0.994376, -0.080323, 0.062218, -0.029889
+Eye gaze direction 0.995751, -0.072027, 0.052414, -0.023335
+Eye gaze direction 0.992364, -0.069391, 0.098650, -0.025804
+Eye gaze direction 0.992817, -0.070085, 0.094009, -0.023745
+Eye gaze direction 0.994555, -0.100234, 0.019045, -0.021229
+Eye gaze direction 0.988427, -0.117632, 0.093713, -0.019815
+Eye gaze direction 0.986111, -0.136431, 0.093003, -0.017938
+Eye gaze direction 0.993804, -0.063045, 0.088539, -0.023232
+Eye gaze direction 0.994489, -0.055210, 0.085839, -0.023971
+Eye gaze direction 0.994030, -0.056467, 0.090123, -0.024382
+Eye gaze direction 0.997672, 0.000988, 0.052457, -0.043566
+Eye gaze direction 0.997259, 0.017497, 0.056849, -0.044016
+Eye gaze direction 0.996917, 0.004431, 0.066870, -0.040803
+Eye gaze direction 0.998852, 0.008861, 0.031736, -0.034782
+Eye gaze direction 0.996077, 0.016797, 0.077495, -0.039271
+Eye gaze direction 0.994724, 0.022119, 0.091636, -0.040470
+Eye gaze direction 0.990044, -0.135993, 0.025431, -0.025929
+Eye gaze direction 0.990407, -0.120963, 0.061838, -0.025266
+Eye gaze direction 0.995877, -0.087642, 0.012539, -0.019778
+Eye gaze direction 0.998257, -0.032944, 0.039581, -0.028840
+Eye gaze direction 0.988932, -0.073286, -0.127081, -0.022225
+Eye gaze direction 0.989267, -0.057540, -0.133704, -0.012786
+Eye gaze direction 0.987113, -0.128126, 0.093622, -0.020644
+Eye gaze direction 0.988628, -0.130294, 0.073372, -0.015970
+Eye gaze direction 0.986661, -0.130610, 0.095374, -0.018588
+Eye gaze direction 0.987445, -0.137153, 0.077234, -0.013269
+Eye gaze direction 0.985508, -0.141839, 0.091572, -0.016406
+Eye gaze direction 0.986021, -0.139543, 0.089611, -0.016147
+Eye gaze direction 0.989733, -0.129484, 0.059281, -0.012199
+Eye gaze direction 0.991633, -0.114399, 0.058423, -0.012763
+Eye gaze direction 0.990331, -0.117273, 0.072523, -0.015197
+Eye gaze direction 0.992311, -0.117378, 0.006508, -0.038723
+Eye gaze direction 0.992119, -0.121901, -0.004008, -0.028714
+Eye gaze direction 0.991755, -0.124451, -0.025732, -0.016474
+Eye gaze direction 0.991760, -0.125291, 0.013802, -0.022892
+Eye gaze direction 0.990675, -0.112862, 0.069269, -0.032045
+Eye gaze direction 0.992581, -0.103992, 0.059585, -0.020442
+Eye gaze direction 0.991691, -0.101167, 0.074690, -0.027116
+Eye gaze direction 0.993837, 0.034485, 0.096171, -0.043022
+Eye gaze direction 0.985674, 0.089403, 0.133567, -0.051128
+Eye gaze direction 0.986959, 0.068497, 0.142335, -0.030992
+Eye gaze direction 0.985770, 0.080472, 0.142774, -0.037388
+Eye gaze direction 0.987946, 0.087766, 0.122407, -0.035714
+Eye gaze direction 0.988149, 0.079146, 0.126606, -0.035603
+Eye gaze direction 0.989004, 0.066638, 0.127016, -0.036010
+Eye gaze direction 0.987601, 0.059151, 0.141031, -0.035433
+Eye gaze direction 0.988287, 0.075634, 0.129017, -0.030393
+Eye gaze direction 0.994789, 0.078408, 0.057325, -0.030982
+Eye gaze direction 0.994795, -0.061509, 0.059337, -0.055486
+Eye gaze direction 0.995927, -0.011594, 0.072079, -0.052904
+Eye gaze direction 0.995009, -0.074948, 0.065822, -0.002596
+Eye gaze direction 0.990452, -0.094555, 0.098650, -0.018215
+Eye gaze direction 0.999178, 0.006122, 0.035738, -0.018139
+Eye gaze direction 0.992017, 0.073394, 0.098603, -0.028152
+Eye gaze direction 0.993001, 0.073548, 0.085977, -0.033885
+Eye gaze direction 0.992300, 0.080875, 0.087634, -0.033461
+Eye gaze direction 0.991888, 0.066182, 0.103548, -0.032493
 Quit requested.
 # exit code 0 (0x00000000)
