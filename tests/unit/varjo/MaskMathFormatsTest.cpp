@@ -9,13 +9,22 @@
 // MaskFormats: the render target format for typed, TYPELESS, sRGB and alpha-less
 // swapchain textures, by DXGI_FORMAT number (stable values, from dxgiformat.h).
 // Written from the headers, 9ce8187.
+// Live box (0e7fb01): boxModel, inverseBoxModel and clipFromMeshMatrix (MaskMath.h) and
+// maskBoxValues (MaskSettingsWatcher.h, LiveMaskBox.h), checked against a yaw * pitch *
+// roll rotation written out here as three axis matrices: liveFromStart takes each corner
+// of the start box to the same corner of the live box, and is exactly the identity when
+// the two boxes are the same.
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
+#include <cstring>
 
 #include "MaskFormats.h"
 #include "MaskMath.h"
+#include "MaskSettings.h"
+#include "MaskSettingsWatcher.h"
 
 namespace
 {
@@ -270,4 +279,200 @@ TEST(MaskFormatsRtv, UT35_FormatsWithoutAlphaCantBeMasked)
     EXPECT_EQ(0, srxr::mask::renderTargetFormatFor(B8G8R8X8_UNORM, B8G8R8X8_TYPELESS));
     EXPECT_EQ(0, srxr::mask::renderTargetFormatFor(0, 0));
     EXPECT_FALSE(srxr::mask::isSupportedTypedFormat(0));
+}
+
+// --- UT-35, the live box (0e7fb01) ------------------------------------------------
+
+namespace
+{
+// 3 x 3 rotation, row-major: yaw about +Y, then pitch about +X, then roll about +Z,
+// applied as R = Ry(yaw) * Rx(pitch) * Rz(roll) (MaskSettings.h), written out by hand.
+struct Rot3 {
+    float m[9];
+    Vec3 operator*(Vec3 v) const
+    {
+        return {m[0] * v.x + m[1] * v.y + m[2] * v.z, m[3] * v.x + m[4] * v.y + m[5] * v.z, m[6] * v.x + m[7] * v.y + m[8] * v.z};
+    }
+};
+Rot3 mul3(const Rot3& a, const Rot3& b)
+{
+    Rot3 o{};
+    for (int r = 0; r < 3; ++r)
+        for (int c = 0; c < 3; ++c)
+            for (int k = 0; k < 3; ++k) o.m[3 * r + c] += a.m[3 * r + k] * b.m[3 * k + c];
+    return o;
+}
+Rot3 yawPitchRollByHand(float yawDeg, float pitchDeg, float rollDeg)
+{
+    const float y = yawDeg * kPi / 180.0f, p = pitchDeg * kPi / 180.0f, r = rollDeg * kPi / 180.0f;
+    const Rot3 ry{{std::cos(y), 0, std::sin(y), 0, 1, 0, -std::sin(y), 0, std::cos(y)}};
+    const Rot3 rx{{1, 0, 0, 0, std::cos(p), -std::sin(p), 0, std::sin(p), std::cos(p)}};
+    const Rot3 rz{{std::cos(r), -std::sin(r), 0, std::sin(r), std::cos(r), 0, 0, 0, 1}};
+    return mul3(ry, mul3(rx, rz));
+}
+
+// A corner of a box: centre + R * (unit corner x size), unit corner coordinates +-0.5.
+Vec3 boxCorner(const float (&c)[3], const float (&s)[3], const float (&ypr)[3], Vec3 unit)
+{
+    const Vec3 local{unit.x * s[0], unit.y * s[1], unit.z * s[2]};
+    const Vec3 r = yawPitchRollByHand(ypr[0], ypr[1], ypr[2]) * local;
+    return {c[0] + r.x, c[1] + r.y, c[2] + r.z};
+}
+
+Clip applyRowMajor(const float (&m)[16], Vec3 p)
+{
+    Mat4 a;
+    for (int i = 0; i < 16; ++i) a.m[i] = m[i];
+    return apply(a, p);
+}
+
+srxr::MaskSettings box(float cx, float cy, float cz, float sx, float sy, float sz, float yaw, float pitch, float roll)
+{
+    srxr::MaskSettings s = srxr::defaultMaskSettings();
+    s.mode = srxr::LayerMode::Mask;
+    const float c[3] = {cx, cy, cz}, sz3[3] = {sx, sy, sz}, r[3] = {yaw, pitch, roll};
+    for (int i = 0; i < 3; ++i) {
+        s.boxCenterM[i] = c[i];
+        s.boxSizeM[i] = sz3[i];
+        s.boxRotationDeg[i] = r[i];
+    }
+    return s;
+}
+
+const Vec3 kUnitCorners[8] = {{-0.5f, -0.5f, -0.5f}, {0.5f, -0.5f, -0.5f}, {-0.5f, 0.5f, -0.5f}, {0.5f, 0.5f, -0.5f},
+    {-0.5f, -0.5f, 0.5f}, {0.5f, -0.5f, 0.5f}, {-0.5f, 0.5f, 0.5f}, {0.5f, 0.5f, 0.5f}};
+
+void expectNearVec(Vec3 expected, Clip got, float tolerance)
+{
+    EXPECT_NEAR(expected.x, got.x, tolerance);
+    EXPECT_NEAR(expected.y, got.y, tolerance);
+    EXPECT_NEAR(expected.z, got.z, tolerance);
+    EXPECT_NEAR(1.0f, got.w, tolerance);
+}
+}  // namespace
+
+TEST(MaskMathBox, UT35_BoxModelPutsUnitCornersOnTheBoxCorners)
+{
+    const float c[3] = {0.1f, -0.3f, -0.6f}, s[3] = {0.8f, 0.5f, 0.3f}, r[3] = {30.0f, 15.0f, -10.0f};
+    const Mat4 model = srxr::mask::boxModel({c[0], c[1], c[2]}, srxr::mask::fromYawPitchRollDeg(r[0], r[1], r[2]), {s[0], s[1], s[2]});
+    for (const Vec3& u : kUnitCorners) {
+        SCOPED_TRACE(testing::Message() << u.x << " " << u.y << " " << u.z);
+        expectNearVec(boxCorner(c, s, r, u), apply(model, u), 1e-5f);
+    }
+    // The centre of the unit box is the box centre; the last row keeps w = 1.
+    expectNearVec({c[0], c[1], c[2]}, apply(model, {0, 0, 0}), 1e-6f);
+    EXPECT_EQ(0.0f, model.at(3, 0));
+    EXPECT_EQ(0.0f, model.at(3, 1));
+    EXPECT_EQ(0.0f, model.at(3, 2));
+    EXPECT_EQ(1.0f, model.at(3, 3));
+}
+
+TEST(MaskMathBox, UT35_InverseBoxModelUndoesBoxModel)
+{
+    const Vec3 c{-0.2f, 0.4f, -1.1f}, s{0.25f, 1.5f, 0.05f};
+    const Quat q = srxr::mask::fromYawPitchRollDeg(-120.0f, 40.0f, 75.0f);
+    const Mat4 model = srxr::mask::boxModel(c, q, s);
+    const Mat4 inverse = srxr::mask::inverseBoxModel(c, q, s);
+    const Mat4 a = srxr::mask::multiply(inverse, model), b = srxr::mask::multiply(model, inverse);
+    for (int r = 0; r < 4; ++r) {
+        for (int k = 0; k < 4; ++k) {
+            const float id = r == k ? 1.0f : 0.0f;
+            EXPECT_NEAR(id, a.at(r, k), 1e-5f) << "inverse * model " << r << "," << k;
+            EXPECT_NEAR(id, b.at(r, k), 1e-5f) << "model * inverse " << r << "," << k;
+        }
+    }
+    // A box corner goes back to its unit corner.
+    const float cf[3] = {c.x, c.y, c.z}, sf[3] = {s.x, s.y, s.z}, rf[3] = {-120.0f, 40.0f, 75.0f};
+    for (const Vec3& u : kUnitCorners) expectNearVec(u, apply(inverse, boxCorner(cf, sf, rf, u)), 1e-4f);
+}
+
+TEST(MaskMathBox, UT35_ClipFromMeshMatrixMatchesClipFromMeshAndScales)
+{
+    Pose eye;
+    eye.orientation = yawQuat(0.3f);
+    eye.position = {0.03f, 1.2f, 0.1f};
+    // With an identity mesh matrix: bit for bit the matrix clipFromMesh gives with the identity pose.
+    const Mat4 a = srxr::mask::clipFromMeshMatrix(kAsymmetric, eye, Mat4{}, 0.05f, 100.0f);
+    const Mat4 b = srxr::mask::clipFromMesh(kAsymmetric, eye, srxr::detection::identityPose(), 0.05f, 100.0f);
+    for (int k = 0; k < 16; ++k) EXPECT_EQ(b.m[k], a.m[k]) << "element " << k;
+    // With a pose matrix: the same as clipFromMesh with that pose.
+    Pose place;
+    place.orientation = yawQuat(-0.7f);
+    place.position = {0.2f, 0.9f, -0.8f};
+    const Mat4 c = srxr::mask::clipFromMeshMatrix(kAsymmetric, eye, srxr::mask::fromPose(place), 0.05f, 100.0f);
+    const Mat4 d = srxr::mask::clipFromMesh(kAsymmetric, eye, place, 0.05f, 100.0f);
+    for (int k = 0; k < 16; ++k) EXPECT_NEAR(d.m[k], c.m[k], 1e-5f * std::max(1.0f, std::fabs(d.m[k]))) << "element " << k;
+    // With a scaling box model: a unit corner projects where the box corner does (independent projection).
+    const float cf[3] = {0.05f, 1.0f, -0.9f}, sf[3] = {0.4f, 0.2f, 0.3f}, rf[3] = {10.0f, -20.0f, 5.0f};
+    const Mat4 m = srxr::mask::boxModel({cf[0], cf[1], cf[2]}, srxr::mask::fromYawPitchRollDeg(rf[0], rf[1], rf[2]), {sf[0], sf[1], sf[2]});
+    const Mat4 clip = srxr::mask::clipFromMeshMatrix(kAsymmetric, eye, m, 0.05f, 100.0f);
+    for (const Vec3& u : kUnitCorners) {
+        float nx, ny, depth;
+        expectedNdc(kAsymmetric, eye, boxCorner(cf, sf, rf, u), nx, ny, depth);
+        const Clip got = apply(clip, u);
+        EXPECT_NEAR(depth, got.w, 1e-4f);
+        EXPECT_NEAR(nx, got.ndcX(), 1e-4f);
+        EXPECT_NEAR(ny, got.ndcY(), 1e-4f);
+    }
+}
+
+TEST(MaskMathBox, UT35_MaskBoxValuesCarriesTheLiveBoxAndMapsStartCornersToLiveCorners)
+{
+    // A start box that is itself rotated, so the inverse has to use the start rotation.
+    const srxr::MaskSettings start = box(0.0f, -0.35f, -0.5f, 0.6f, 0.35f, 0.4f, 20.0f, -5.0f, 3.0f);
+    const srxr::MaskSettings live = box(0.1f, -0.3f, -0.6f, 0.8f, 0.5f, 0.3f, 30.0f, 15.0f, -10.0f);
+    const srxr::MaskBoxValues v = srxr::maskBoxValues(live, start);
+    for (int i = 0; i < 3; ++i) {
+        EXPECT_EQ(live.boxCenterM[i], v.centerM[i]);
+        EXPECT_EQ(live.boxSizeM[i], v.sizeM[i]);
+        EXPECT_EQ(live.boxRotationDeg[i], v.rotationDeg[i]);
+    }
+    for (const Vec3& u : kUnitCorners) {
+        SCOPED_TRACE(testing::Message() << u.x << " " << u.y << " " << u.z);
+        const Vec3 from = boxCorner(start.boxCenterM, start.boxSizeM, start.boxRotationDeg, u);
+        const Vec3 to = boxCorner(live.boxCenterM, live.boxSizeM, live.boxRotationDeg, u);
+        expectNearVec(to, applyRowMajor(v.liveFromStart, from), 1e-4f);
+    }
+    // A point inside the start box lands inside the live box at the same box coordinates.
+    const Vec3 inside{0.2f, -0.1f, 0.3f};
+    const Vec3 from = boxCorner(start.boxCenterM, start.boxSizeM, start.boxRotationDeg, inside);
+    expectNearVec(boxCorner(live.boxCenterM, live.boxSizeM, live.boxRotationDeg, inside), applyRowMajor(v.liveFromStart, from), 1e-4f);
+}
+
+TEST(MaskMathBox, UT35_MaskBoxValuesIsExactlyIdentityForAnUnchangedBox)
+{
+    // LiveMaskBox.h: exactly the identity while the live box is the start box, so an
+    // unchanged box draws with exactly the matrices it drew with before live reload.
+    const float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    const srxr::MaskSettings boxes[] = {srxr::defaultMaskSettings(), box(0.1f, -0.3f, -0.6f, 0.8f, 0.5f, 0.3f, 30.0f, 15.0f, -10.0f),
+        box(-1.0f, 2.0f, 0.3f, 4.9f, 0.01f, 5.0f, 179.0f, -89.0f, 45.0f)};
+    for (const srxr::MaskSettings& s : boxes) {
+        SCOPED_TRACE(srxr::describeMaskSettings(s));
+        srxr::MaskSettings other = s;
+        other.mode = srxr::LayerMode::PassThrough;  // a restart-only key differs: not part of the box
+        other.nearM = 0.2f;
+        for (const srxr::MaskSettings* live : {&s, static_cast<const srxr::MaskSettings*>(&other)}) {
+            const srxr::MaskBoxValues v = srxr::maskBoxValues(*live, s);
+            for (int k = 0; k < 16; ++k) EXPECT_EQ(identity[k], v.liveFromStart[k]) << "element " << k;
+        }
+    }
+}
+
+TEST(MaskMathBox, UT35_LiveMaskBoxHandsOverTheLatestPublish)
+{
+    srxr::LiveMaskBox liveBox;
+    srxr::MaskBoxValues out;
+    out.centerM[0] = 42.0f;
+    EXPECT_FALSE(liveBox.tryRead(out));  // nothing published yet: out unchanged
+    EXPECT_EQ(42.0f, out.centerM[0]);
+    EXPECT_EQ(0u, liveBox.publishes());
+    srxr::MaskBoxValues a = srxr::maskBoxValues(box(0.1f, 0.2f, 0.3f, 1, 2, 3, 4, 5, 6), srxr::defaultMaskSettings());
+    liveBox.publish(a);
+    ASSERT_TRUE(liveBox.tryRead(out));
+    EXPECT_EQ(0, std::memcmp(&a, &out, sizeof(a)));
+    srxr::MaskBoxValues b = srxr::maskBoxValues(srxr::defaultMaskSettings(), srxr::defaultMaskSettings());
+    liveBox.publish(b);
+    ASSERT_TRUE(liveBox.tryRead(out));
+    EXPECT_EQ(0, std::memcmp(&b, &out, sizeof(b)));
+    EXPECT_EQ(2u, liveBox.publishes());
 }
