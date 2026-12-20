@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://simracingxr.local/schemas/launcher.schema.json",
   "title": "SimRacingXR launcher settings and game list (launcher.json)",
-  "description": "The games srxr can start with the SimRacingXR OpenXR layer (milestone M2, M8d; SR-14). Read from %LOCALAPPDATA%\\SimRacingXR\\config\\launcher.json, else from config\\launcher.json beside srxr.exe. games.json and GameProfiles (M13, UT-17) replace this list later. testMaskPanel holds the slider ranges and defaults of SimRacingXR_Launcher's Test mask (M3) panel, read from the first of the same two files that has the section.",
+  "description": "The games srxr can start with the SimRacingXR OpenXR layer (milestone M2, M8d; SR-14). Read from %LOCALAPPDATA%\\SimRacingXR\\config\\launcher.json, else from config\\launcher.json beside srxr.exe. games.json and GameProfiles (M13, UT-17) replace this list later. testMaskPanel holds the slider ranges and defaults of SimRacingXR_Launcher's Test mask (M3) panel and rigMaskPanel those of its Masks (rig.json) panel (M4), each read from the first of the same two files that has the section.",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "games"],
@@ -25,6 +25,10 @@
     "testMaskPanel": {
       "$ref": "#/$defs/testMaskPanel",
       "description": "SimRacingXR_Launcher's Test mask (M3) panel, which writes %LOCALAPPDATA%\\SimRacingXR\\config\\test-mask.cfg for the layer. Ignored by srxr. When the person's copy of launcher.json lacks it, the launcher takes it from the bundled config\\launcher.json."
+    },
+    "rigMaskPanel": {
+      "$ref": "#/$defs/rigMaskPanel",
+      "description": "SimRacingXR_Launcher's Masks (rig.json) panel (M4), which writes %LOCALAPPDATA%\\SimRacingXR\\config\\rig.json for the layer. Ignored by srxr. When the person's copy of launcher.json lacks it, the launcher takes it from the bundled config\\launcher.json."
     }
   },
   "$defs": {
@@ -100,6 +104,35 @@
             "boxCenterCm": { "$ref": "#/$defs/range", "description": "Each centre slider (x, y, z), centimetres." },
             "pitchRollDeg": { "$ref": "#/$defs/range", "description": "Pitch (tilt forward/back) and roll (tilt sideways) sliders, degrees." },
             "yawDeg": { "$ref": "#/$defs/range", "description": "Yaw (turn) slider, degrees." }
+          }
+        }
+      }
+    },
+    "rigMaskPanel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["writeIntervalMs", "ranges"],
+      "description": "The write interval and slider ranges of the Masks (rig.json) panel. The hard limits of every value (position, rotation, sizes, margin, soft edge, steps, real-world blend, facets) come from schemas/rig.schema.json, not from here; each range must lie inside them (the launcher checks this; JSON Schema can't). Soft edge (0 to soft_m's maximum), steps and real-world blend (0 to 100 %) use the schema's limits as their slider ranges.",
+      "properties": {
+        "writeIntervalMs": {
+          "type": "integer",
+          "minimum": 10,
+          "maximum": 2000,
+          "default": 100,
+          "description": "While a slider is dragged, rig.json is written at most once per this many milliseconds, and once more when it is released. A failed write is tried again after this long."
+        },
+        "ranges": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["holeScalePercent", "positionCm", "pitchRollDeg", "yawDeg", "sizeCm", "radiusCm", "marginCm"],
+          "properties": {
+            "holeScalePercent": { "$ref": "#/$defs/range", "description": "Hole size: the uniform factor on the selected mask's base sizes, percent. min > 0, must include 100; sizeCm.max and radiusCm.max times its max must stay within rig.schema.json's size_m maximum." },
+            "positionCm": { "$ref": "#/$defs/range", "description": "Each position slider (x, y, z), centimetres; within rig.schema.json's position_m limits x 100." },
+            "pitchRollDeg": { "$ref": "#/$defs/range", "description": "Pitch (tilt forward/back) and roll (tilt sideways) sliders, degrees; within rotation_deg's limits." },
+            "yawDeg": { "$ref": "#/$defs/range", "description": "Yaw (turn) slider, degrees; within rotation_deg's limits." },
+            "sizeCm": { "$ref": "#/$defs/range", "description": "Box width, height, depth and cylinder length (base sizes), centimetres. min > 0; max within size_m's maximum x 100." },
+            "radiusCm": { "$ref": "#/$defs/range", "description": "Cylinder radius and torus major and minor radius (base sizes), centimetres. min > 0; max within size_m's maximum x 100." },
+            "marginCm": { "$ref": "#/$defs/range", "description": "Margin slider, centimetres; within margin_m's limits x 100." }
           }
         }
       }

@@ -12,7 +12,7 @@
 // switch. What the schema can't say, checkRigDocument checks after it: ids unique in
 // their list, active ids that exist, and a torus that stays a ring after its margin.
 //
-// For the layer (IF-06): loadRigConfig(loader) once at game start, then
+// For the layer (IF-06): loadRigConfig(loader) at game start (and on each change of the file), then
 // activeMasks(config) gives the masks to draw, already in MaskGeometry's types
 // (src/detection) and inflated by their margin. Portable C++17, never throws; nothing
 // here runs per frame.

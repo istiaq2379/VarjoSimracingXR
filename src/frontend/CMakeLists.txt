@@ -83,9 +83,13 @@ srxr_frontend_warnings(srxr_cli_logic)
 # Portable: the launcher's Test mask (M3) panel without its UI: reading, merging and
 # atomically writing the layer's test-mask.cfg, the write throttle, the hole size
 # model, and the panel's ranges and defaults from launcher.json's testMaskPanel
-# section (JsonValue from srxr_config, the launcher.json lookup from srxr_cli_logic). Builds
-# anywhere, so unit tests link it on any platform.
-add_library(srxr_test_mask_logic STATIC Launcher/TestMaskFile.cpp Launcher/TestMaskPanelConfig.cpp)
+# section (JsonValue from srxr_config, the launcher.json lookup from srxr_cli_logic), and
+# since M4 the Masks (rig.json) panel without its UI: RigMaskEditor (read, edit, clamp to
+# rig.schema.json, check as the layer does, write rig.json) and RigMaskPanelConfig (the
+# schema's limits and launcher.json's rigMaskPanel section). Builds anywhere, so unit
+# tests link it on any platform.
+add_library(srxr_test_mask_logic STATIC Launcher/TestMaskFile.cpp Launcher/TestMaskPanelConfig.cpp
+    Launcher/RigMaskEditor.cpp Launcher/RigMaskPanelConfig.cpp)
 target_include_directories(srxr_test_mask_logic PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/Launcher")
 target_link_libraries(srxr_test_mask_logic PUBLIC srxr_cli_logic srxr_launcher_logic)
 target_compile_features(srxr_test_mask_logic PUBLIC cxx_std_17)
