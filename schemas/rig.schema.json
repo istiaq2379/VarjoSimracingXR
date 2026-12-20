@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://simracingxr.local/schemas/rig.schema.json",
   "title": "SimRacingXR rig profile (rig.json)",
-  "description": "The mask volumes of each rig, wheel and button box (milestone M4; SR-01, SR-14, IF-06). Read from %LOCALAPPDATA%\\SimRacingXR\\config\\rig.json by the layer when the game starts and again whenever it changes while the game runs (every live_reload_ms); SimRacingXR_Launcher's Masks panel edits it and rewrites the whole file, so comments in it are lost. Without that file the layer uses the copy of config/rig.json built into it. Positions are in rig space, metres: +X right, +Y up, -Z forward (OpenXR axes). Until Anchoring arrives, rig space is the game's reference space, as for the M3 test box. Keys carry their unit: _m metres, _deg degrees. Ids are unique within their list and the active ids must exist (srxr_config checks this; JSON Schema can't).",
+  "description": "The mask volumes of each rig, wheel and button box (milestone M4; SR-01, SR-14, IF-06). Read from %LOCALAPPDATA%\\SimRacingXR\\config\\rig.json by the layer when the game starts and again whenever it changes while the game runs (every live_reload_ms); SimRacingXR_Launcher's Masks panel edits it and rewrites the whole file, so comments in it are lost. Without that file the layer uses the copy of config/rig.json built into it. Positions are in rig space, metres: +X right, +Y up, -Z forward (OpenXR axes). Until Anchoring arrives, rig space is the game's reference space, as for the M3 test box. Keys carry their unit: _m metres, _deg degrees. Ids are unique within their list, the active ids must exist, a torus stays a ring after its margin and soft edge, and a rig's enabled masks fit the layer's mesh cap (srxr_config checks these; JSON Schema can't).",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "active_rig", "rigs"],
@@ -14,7 +14,7 @@
     "version": {
       "type": "integer",
       "const": 1,
-      "description": "File format version. A newer version is refused; older versions are migrated on load."
+      "description": "File format version. 1 is the only format so far; any other value is refused."
     },
     "active_rig": {
       "$ref": "#/$defs/id",
@@ -23,6 +23,7 @@
     "rigs": {
       "type": "array",
       "minItems": 1,
+      "maxItems": 16,
       "items": { "$ref": "#/$defs/rig" },
       "description": "One entry per physical rig (cockpit). Ids must be unique."
     }
@@ -75,7 +76,7 @@
       "type": "number",
       "minimum": 0,
       "maximum": 0.5,
-      "description": "Soft edge width in metres: the mask fades out over this distance from its edge outwards. 0 is a hard edge."
+      "description": "Soft edge width in metres: the mask fades out over this distance from its edge outwards, in edges.steps rings. 0 is a hard edge (the default, as the M3 test box). A torus needs minor_radius_m + margin_m + this below major_radius_m."
     },
     "real_world": {
       "type": "number",
@@ -129,7 +130,7 @@
         "segments": { "$ref": "#/$defs/segments", "description": "Cylinder only: facets around the axis." },
         "major_radius_m": {
           "$ref": "#/$defs/size_m",
-          "description": "Torus only: radius from the axis to the middle of the tube in metres (a wheel rim: to the middle of the grip). Must be larger than minor_radius_m + margin_m."
+          "description": "Torus only: radius from the axis to the middle of the tube in metres (a wheel rim: to the middle of the grip). Must be larger than minor_radius_m + margin_m, plus the mask's soft edge (its soft_m, else the rig's edges.soft_m) when that is above 0, since the outermost soft ring grows the tube by margin_m + soft edge (srxr_config checks this; JSON Schema can't)."
         },
         "minor_radius_m": {
           "$ref": "#/$defs/size_m",
@@ -180,8 +181,9 @@
     },
     "masks": {
       "type": "array",
+      "maxItems": 64,
       "items": { "$ref": "#/$defs/mask" },
-      "description": "Mask volumes. Ids must be unique within this list."
+      "description": "Mask volumes. Ids must be unique within this list. At most 64, a sanity bound: what really limits the masks is the layer's mesh cap of 65536 vertices for the enabled masks of a rig, its active wheel and its active button box, with their soft rings (box 8 vertices a shell, cylinder 2 x segments + 2, torus major_segments x minor_segments; one shell plus edges.steps rings when the soft edge is above 0). srxr_config refuses a file beyond it, naming the mask where the count passes the cap."
     },
     "device": {
       "type": "object",
@@ -221,11 +223,13 @@
         },
         "wheels": {
           "type": "array",
+          "maxItems": 32,
           "items": { "$ref": "#/$defs/device" },
           "description": "The wheels (rims) that fit this rig. Optional; none when missing."
         },
         "button_boxes": {
           "type": "array",
+          "maxItems": 32,
           "items": { "$ref": "#/$defs/device" },
           "description": "The button boxes that fit this rig. Optional; none when missing."
         }

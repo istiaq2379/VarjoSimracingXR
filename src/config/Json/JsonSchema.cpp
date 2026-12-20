@@ -173,6 +173,14 @@ public:
                 return -1;
             }
         }
+        // "then" or "else" without "if" would check nothing: refuse it, like an unknown keyword.
+        if (v.find("if") == nullptr) {
+            for (const char* name : {"then", "else"}) {
+                if (const Value* lonely = v.find(name)) {
+                    return fail(*lonely, appendPointer(where, name), std::string(name) + " without if checks nothing (a missing \"if\"?)");
+                }
+            }
+        }
         return index;
     }
 
@@ -484,6 +492,7 @@ public:
 
 private:
     static constexpr int kMaxCheckDepth = 512;
+    static constexpr std::size_t kMaxPatternBytes = 1024;
     struct DepthGuard {
         explicit DepthGuard(int& depth) : depth_(depth) { ++depth_; }
         ~DepthGuard() { --depth_; }
@@ -543,10 +552,17 @@ private:
             ok = report(v, ptr, *n.minLength == 1 ? std::string("must not be empty")
                                                   : "must be at least " + std::to_string(*n.minLength) + " characters") && ok;
         }
+        bool tooLong = false;
         if (n.maxLength && length > *n.maxLength) {
+            tooLong = true;
             ok = report(v, ptr, "must be at most " + std::to_string(*n.maxLength) + " characters") && ok;
         }
-        if (n.pattern) {
+        // std::regex is recursive in MSVC's library and can overflow the stack on a long
+        // string, inside the game process: no pattern on a string that already failed
+        // maxLength or is longer than kMaxPatternBytes; such a string fails the pattern.
+        if (n.pattern && !tooLong && v.text.size() > kMaxPatternBytes) {
+            ok = report(v, ptr, "is longer than " + std::to_string(kMaxPatternBytes) + " bytes, the most a pattern is checked on") && ok;
+        } else if (n.pattern && !tooLong) {
             bool match = false;
             try {
                 match = std::regex_search(v.text, *n.pattern);

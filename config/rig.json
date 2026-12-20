@@ -8,7 +8,7 @@
       "name": "Rig A",
       "active_wheel": "wheel_1",
       "active_button_box": "box_1",
-      "edges": { "soft_m": 0.02, "steps": 4 },
+      "edges": { "soft_m": 0.0, "steps": 4 },
       "real_world": 1.0,
       "masks": [
         {

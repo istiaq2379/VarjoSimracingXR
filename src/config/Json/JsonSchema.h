@@ -10,8 +10,11 @@
 //   properties, required, additionalProperties (true, false or a schema),
 //   items, minItems, maxItems, minLength, maxLength, pattern (ECMAScript, searched,
 //   not anchored), enum, const, minimum, maximum, exclusiveMinimum, exclusiveMaximum,
-//   allOf, if / then / else, $ref to "#/$defs/<name>", $defs, and the schemas true and
-//   false (false: the field is not allowed there).
+//   allOf, if / then / else ("then" or "else" without "if" is refused), $ref to
+//   "#/$defs/<name>", $defs, and the schemas true and false (false: the field is not
+//   allowed there).
+//   pattern is not run on a string that failed maxLength, and a string over 1024 bytes
+//   fails a pattern without running it (std::regex recurses; this runs inside the game).
 //   Ignored (documentation only): $schema, $id, $comment, title, description,
 //   default, examples.
 //

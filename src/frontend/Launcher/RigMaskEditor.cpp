@@ -289,7 +289,8 @@ public:
         }
     }
 
-    void mask(MaskConfig& m, const std::string& ptr)
+    // rigSoft, rigSteps: the rig's edges, for a torus's soft ring.
+    void mask(MaskConfig& m, const std::string& ptr, double rigSoft, int rigSteps)
     {
         for (std::size_t k = 0; k < 3; ++k) {
             value(m.positionM[k], l_.positionM, json::appendPointer(json::appendPointer(ptr, "position_m"), k));
@@ -321,52 +322,58 @@ public:
             value(*m.realWorld, l_.realWorld, json::appendPointer(ptr, "real_world"));
         }
         if (m.shape == MaskShape::Torus) {
-            ring(m, ptr);
+            ring(m, ptr, rigSteps > 0 ? std::max(0.0, m.softM.value_or(rigSoft)) : 0.0);
         }
     }
 
-    // checkRigDocument: minor_radius_m + margin_m below major_radius_m.
-    void ring(MaskConfig& m, const std::string& ptr)
+    // checkRigDocument: minor_radius_m + margin_m (+ the soft edge, when above 0) below
+    // major_radius_m. Fixed margin first, then the minor radius, then the major radius;
+    // the soft edge is never changed here (RigMaskEditor limits it when it is edited).
+    void ring(MaskConfig& m, const std::string& ptr, double soft)
     {
-        if (m.minorRadiusM + m.marginM < m.majorRadiusM) {
+        if (m.minorRadiusM + m.marginM + soft < m.majorRadiusM) {
             return;
         }
         const double minorWas = m.minorRadiusM;
         const double marginWas = m.marginM;
         const double majorWas = m.majorRadiusM;
-        // The margin first (the shape's own sizes stay), then the tube, then the axis radius.
-        m.marginM = std::max(0.0, roundTo(m.majorRadiusM - m.minorRadiusM - kInsideStepM, kMetreStep));
-        if (!(m.minorRadiusM + m.marginM < m.majorRadiusM)) {
+        m.marginM = std::max(0.0, roundTo(m.majorRadiusM - m.minorRadiusM - soft - kInsideStepM, kMetreStep));
+        if (!(m.minorRadiusM + m.marginM + soft < m.majorRadiusM)) {
             m.marginM = 0.0;
-            m.minorRadiusM = std::max(kInsideStepM, roundTo(m.majorRadiusM - kInsideStepM, kMetreStep));
+            m.minorRadiusM = std::max(kInsideStepM, roundTo(m.majorRadiusM - soft - kInsideStepM, kMetreStep));
         }
-        if (!(m.minorRadiusM + m.marginM < m.majorRadiusM)) {
-            m.majorRadiusM = roundTo(m.minorRadiusM + m.marginM + kInsideStepM, kMetreStep);
+        if (!(m.minorRadiusM + m.marginM + soft < m.majorRadiusM)) {
+            m.majorRadiusM = roundTo(m.minorRadiusM + m.marginM + soft + kInsideStepM, kMetreStep);
         }
-        std::string what = ptr + ": minor_radius_m + margin_m must be below major_radius_m (" + num(minorWas) + " + " + num(marginWas) +
-                           " >= " + num(majorWas) + "); written as margin_m " + num(m.marginM);
+        const std::string why = " (minor_radius_m + margin_m" + std::string(soft > 0.0 ? " + soft edge " + num(soft) : std::string()) +
+                                " must stay below major_radius_m: " + num(minorWas) + " + " + num(marginWas) +
+                                (soft > 0.0 ? " + " + num(soft) : std::string()) + " >= " + num(majorWas) + ")";
+        if (m.marginM != marginWas) {
+            notices_.push_back(json::appendPointer(ptr, "margin_m") + ": " + num(marginWas) + why + "; written as " + num(m.marginM));
+        }
         if (m.minorRadiusM != minorWas) {
-            what += ", minor_radius_m " + num(m.minorRadiusM);
+            notices_.push_back(json::appendPointer(ptr, "minor_radius_m") + ": " + num(minorWas) + why + "; written as " +
+                               num(m.minorRadiusM));
         }
         if (m.majorRadiusM != majorWas) {
-            what += ", major_radius_m " + num(m.majorRadiusM);
+            notices_.push_back(json::appendPointer(ptr, "major_radius_m") + ": " + num(majorWas) + why + "; written as " +
+                               num(m.majorRadiusM));
         }
-        notices_.push_back(what);
     }
 
-    void masks(std::vector<MaskConfig>& list, const std::string& ownerPtr)
+    void masks(std::vector<MaskConfig>& list, const std::string& ownerPtr, const RigProfile& r)
     {
         const std::string ptr = json::appendPointer(ownerPtr, "masks");
         for (std::size_t i = 0; i < list.size(); ++i) {
-            mask(list[i], json::appendPointer(ptr, i));
+            mask(list[i], json::appendPointer(ptr, i), r.edges.softM, r.edges.steps);
         }
     }
 
-    void devices(std::vector<DeviceConfig>& list, const std::string& rigPtr, const char* name)
+    void devices(std::vector<DeviceConfig>& list, const std::string& rigPtr, const char* name, const RigProfile& r)
     {
         const std::string ptr = json::appendPointer(rigPtr, name);
         for (std::size_t i = 0; i < list.size(); ++i) {
-            masks(list[i].masks, json::appendPointer(ptr, i));
+            masks(list[i].masks, json::appendPointer(ptr, i), r);
         }
     }
 
@@ -375,9 +382,9 @@ public:
         value(r.edges.softM, l_.softM, json::appendPointer(json::appendPointer(ptr, "edges"), "soft_m"));
         integer(r.edges.steps, l_.steps, json::appendPointer(json::appendPointer(ptr, "edges"), "steps"));
         value(r.realWorld, l_.realWorld, json::appendPointer(ptr, "real_world"));
-        masks(r.masks, ptr);
-        devices(r.wheels, ptr, "wheels");
-        devices(r.buttonBoxes, ptr, "button_boxes");
+        masks(r.masks, ptr, r);
+        devices(r.wheels, ptr, "wheels", r);
+        devices(r.buttonBoxes, ptr, "button_boxes", r);
     }
 
 private:
@@ -470,8 +477,64 @@ void RigMaskEditor::applySizes(MaskConfig& mask) const
 bool RigMaskEditor::finish(const RigConfig& before)
 {
     notices_ = clampToLimits(config_, limits_);
+    // The layer's mesh cap (checkRigDocument refuses a file beyond it): such an edit is undone.
+    for (const RigProfile& rig : config_.rigs) {
+        const std::uint64_t vertices = config::maskMeshVertices(rig);
+        if (vertices > config::kMaxMaskMeshVertices) {
+            notices_.assign(1, "not changed: rig " + rig.id + "'s enabled masks would need " + std::to_string(vertices) +
+                                   " mesh vertices with their soft rings, more than the layer's cap of " +
+                                   std::to_string(config::kMaxMaskMeshVertices) +
+                                   "; turn a mask off, or lower its facets or the soft edge steps");
+            const std::optional<MaskRef> keep = selected_;
+            config_ = before;
+            if (keep && findMask(config_, *keep) == nullptr) {
+                selectFirst();
+                resetSizeModel();
+            }
+            return false;
+        }
+    }
     return !(config_ == before);
 }
+
+namespace {
+
+// The largest soft edge every torus that uses it allows (minor_radius_m + margin_m + soft
+// below major_radius_m, kInsideStepM inside), rounded down to kMetreStep; nullopt when
+// no torus limits it. rigLevel: the tori without their own soft_m; else only `only`.
+std::optional<double> torusSoftLimit(const RigProfile& rig, const MaskConfig* only)
+{
+    std::optional<double> limit;
+    auto consider = [&](const MaskConfig& m) {
+        if (m.shape != MaskShape::Torus) {
+            return;
+        }
+        const double room = std::floor((m.majorRadiusM - m.minorRadiusM - m.marginM - kInsideStepM) / kMetreStep) * kMetreStep;
+        const double r = roundTo(std::max(0.0, room), kMetreStep);
+        limit = limit ? std::min(*limit, r) : r;
+    };
+    if (only != nullptr) {
+        consider(*only);
+        return limit;
+    }
+    auto all = [&](const std::vector<MaskConfig>& masks) {
+        for (const MaskConfig& m : masks) {
+            if (!m.softM) {
+                consider(m);
+            }
+        }
+    };
+    all(rig.masks);
+    for (const DeviceConfig& d : rig.wheels) {
+        all(d.masks);
+    }
+    for (const DeviceConfig& d : rig.buttonBoxes) {
+        all(d.masks);
+    }
+    return limit;
+}
+
+}  // namespace
 
 bool RigMaskEditor::setActiveWheel(const std::optional<std::string>& id)
 {
@@ -623,7 +686,19 @@ bool RigMaskEditor::setSoftOverrideCm(std::optional<double> cm)
     }
     const RigConfig before = config_;
     m->softM = cm ? std::optional<double>(roundTo(*cm / 100.0, kMetreStep)) : std::nullopt;
-    return finish(before);
+    std::string limited;
+    if (m->softM && m->shape == MaskShape::Torus) {
+        const std::optional<double> limit = torusSoftLimit(*activeRig(), m);
+        if (limit && *m->softM > *limit) {
+            limited = "soft edge limited to " + num(*limit) + " m: a wider one would close this torus's ring";
+            m->softM = *limit;
+        }
+    }
+    const bool changed = finish(before);
+    if (!limited.empty()) {
+        notices_.push_back(limited);
+    }
+    return changed;
 }
 
 bool RigMaskEditor::setBlendOverridePercent(std::optional<double> percent)
@@ -647,7 +722,17 @@ bool RigMaskEditor::setRigSoftCm(double cm)
     }
     const RigConfig before = config_;
     rig->edges.softM = roundTo(cm / 100.0, kMetreStep);
-    return finish(before);
+    std::string limited;
+    const std::optional<double> limit = torusSoftLimit(*rig, nullptr);
+    if (limit && rig->edges.softM > *limit) {
+        limited = "soft edge limited to " + num(*limit) + " m: a wider one would close the ring of a torus that uses the rig's soft edge";
+        rig->edges.softM = *limit;
+    }
+    const bool changed = finish(before);
+    if (!limited.empty()) {
+        notices_.push_back(limited);
+    }
+    return changed;
 }
 
 bool RigMaskEditor::setRigSteps(int steps)
@@ -767,31 +852,6 @@ std::vector<std::string> layerWarnings(const RigConfig& config)
     const config::ActiveMasks active = config::activeMasks(config);
     for (const std::string& p : active.problems) {
         out.push_back(p);
-    }
-    const RigProfile* rig = config.activeRigProfile();
-    if (rig == nullptr) {
-        return out;
-    }
-    auto tori = [&](MaskOwner owner, const std::string& ownerId, const std::vector<MaskConfig>& masks) {
-        for (const MaskConfig& m : masks) {
-            if (!m.enabled || m.shape != MaskShape::Torus) {
-                continue;
-            }
-            const double soft = m.softM.value_or(rig->edges.softM);
-            if (soft > 0.0 && m.minorRadiusM + m.marginM + soft >= m.majorRadiusM) {
-                out.push_back(std::string(config::toString(owner)) + " " + ownerId + " mask " + m.id +
-                              ": its soft edge reaches the torus axis (minor radius " + num(m.minorRadiusM) + " + margin " +
-                              num(m.marginM) + " + soft edge " + num(soft) + " m >= major radius " + num(m.majorRadiusM) +
-                              " m); the layer leaves this mask out. Lower the soft edge, margin or minor radius.");
-            }
-        }
-    };
-    tori(MaskOwner::Rig, rig->id, rig->masks);
-    if (const DeviceConfig* w = findDevice(rig->wheels, rig->activeWheel)) {
-        tori(MaskOwner::Wheel, w->id, w->masks);
-    }
-    if (const DeviceConfig* b = findDevice(rig->buttonBoxes, rig->activeButtonBox)) {
-        tori(MaskOwner::ButtonBox, b->id, b->masks);
     }
     return out;
 }

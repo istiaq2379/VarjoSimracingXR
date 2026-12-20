@@ -68,7 +68,8 @@ ParseResult parse(std::string_view text);
 std::string write(const Value& value);
 
 // The shortest text that reads back as exactly `number` (classic locale), e.g. 0.35,
-// -0.5, 1e-07. Not finite numbers give "null" (JSON has no inf or nan).
+// -0.5, 1e-07. From 0.0001 up to 1e15 it never uses an exponent (100, not 1e+02), so a
+// file stays readable in Notepad. Not finite numbers give "null" (JSON has no inf or nan).
 std::string formatNumber(double number);
 
 }  // namespace srxr::config::json

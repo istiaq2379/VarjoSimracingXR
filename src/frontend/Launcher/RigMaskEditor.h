@@ -104,12 +104,14 @@ void setSegmentSlot(config::MaskConfig& mask, int slot, int count);  // nothing 
 // Clamps every value of every rig to the schema's limits (position_m, rotation_deg, the
 // sizes of each mask's shape, segments, margin_m, soft_m, real_world, edges.soft_m,
 // edges.steps, the rig's real_world). A size at or below its exclusive minimum becomes
-// min + kInsideStepM. A torus whose minor_radius_m + margin_m is not below its
-// major_radius_m (checkRigDocument would refuse it) gets the margin first:
-// margin_m = major - minor - kInsideStepM (at least 0); if that is still no ring, margin
-// 0 and minor_radius_m = major - kInsideStepM (at least kInsideStepM); if still none,
-// major_radius_m = minor + margin + kInsideStepM. Returns one notice per value changed, naming the field as a JSON
-// pointer, e.g.
+// min + kInsideStepM. A torus whose minor_radius_m + margin_m + soft edge (its soft_m,
+// else the rig's edges.soft_m; 0 when edges.steps is 0) is not below its major_radius_m
+// (checkRigDocument would refuse it) gets the margin first: margin_m = major - minor -
+// soft - kInsideStepM (at least 0); if that is still no ring, margin 0 and
+// minor_radius_m = major - soft - kInsideStepM (at least kInsideStepM); if still none,
+// major_radius_m = minor + margin + soft + kInsideStepM. The soft edge itself is not
+// changed here. Returns one notice per value changed, naming the field as a JSON
+// pointer (for a torus: .../margin_m, .../minor_radius_m, .../major_radius_m), e.g.
 //   "/rigs/0/masks/0/size_m/0: 6 is above rig.schema.json's maximum 5; written as 5"
 std::vector<std::string> clampToLimits(config::RigConfig& config, const RigLimits& limits);
 
@@ -124,6 +126,14 @@ std::vector<std::string> clampToLimits(config::RigConfig& config, const RigLimit
 // clamps the whole config with clampToLimits (notices() then holds that edit's notices)
 // and returns true when the config changed. A setter for the selected mask does nothing
 // (false) with no selection; an axis or slot outside its range likewise.
+//
+// An edit after which a rig's enabled masks would need more mesh vertices than the
+// layer's cap (config::maskMeshVertices > config::kMaxMaskMeshVertices; checkRigDocument
+// refuses such a file) is undone: the setter returns false and notices() says why. The
+// soft edge setters limit the value so no torus that uses it closes its ring (minor +
+// margin + soft stays kInsideStepM below major), with a notice; setRigSoftCm counts
+// every torus of the active rig, its wheels and button boxes without its own soft_m,
+// setSoftOverrideCm the selected torus.
 class RigMaskEditor {
 public:
     explicit RigMaskEditor(const RigLimits& limits);
@@ -228,9 +238,8 @@ Serialised serialiseRig(const config::RigConfig& config, const RigFileChecker& c
 bool hasJsonComments(std::string_view text);
 
 // What the layer will make of the config, as warnings for the panel: activeMasks'
-// problems (a mask left out after its margin), and each enabled torus of the active rig,
-// wheel or button box whose soft edge makes its tube reach the axis (minor_radius_m +
-// margin_m + its soft edge at least major_radius_m), which the layer leaves out.
+// problems (a mask left out after its margin). A torus whose soft edge would close its
+// ring can't occur any more: checkRigDocument refuses it and the editor prevents it.
 std::vector<std::string> layerWarnings(const config::RigConfig& config);
 
 // ---- Files ---------------------------------------------------------------------------------

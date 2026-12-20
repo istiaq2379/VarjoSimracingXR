@@ -31,7 +31,16 @@
 namespace srxr::config {
 
 inline constexpr const char* kRigFileName = "rig.json";
-inline constexpr long long kRigFileVersion = 1;  // the newest "version" this code reads
+inline constexpr long long kRigFileVersion = 1;  // the only "version" this code reads (no older format exists)
+
+// The most mesh vertices the masks the layer draws for one rig may need: every enabled
+// mask of the rig, its active wheel and its active button box, each a core shell plus
+// edges.steps soft rings when its soft edge is above 0 (box 8 vertices a shell, cylinder
+// 2 x segments + 2, torus major_segments x minor_segments). The same value as the layer's
+// fixed mesh cap, kMaxMaskVertices in src/varjo/FrameHook/LayerMasks.h (whose index cap,
+// 6 per vertex, no shape exceeds), so checkRigDocument refuses a file the layer could
+// only draw in part, and the launcher never writes one.
+inline constexpr unsigned long long kMaxMaskMeshVertices = 65536;
 
 enum class MaskShape { Box, Cylinder, Torus };
 const char* toString(MaskShape shape);  // "box", "cylinder", "torus", as in the file
@@ -111,7 +120,10 @@ inline bool operator!=(const RigConfig& a, const RigConfig& b) { return !(a == b
 // The checks after the schema: rig ids unique, active_rig names a rig; per rig, wheel
 // ids and button box ids unique, active_wheel and active_button_box name one (or are
 // null); mask ids unique per rig, wheel and button box; a torus's minor_radius_m +
-// margin_m below its major_radius_m. False with the field named in error, e.g.
+// margin_m below its major_radius_m, and, when its soft edge (its soft_m, else the rig's
+// edges.soft_m) is above 0, minor_radius_m + margin_m + soft edge below it too (the
+// layer's outermost soft ring); per rig, the enabled masks of the rig, its active wheel
+// and its active button box within kMaxMaskMeshVertices. False with the field named in error, e.g.
 //   /rigs/0/wheels/1/id (line 30 column 17): "wheel_1" is used twice (first at /rigs/0/wheels/0/id)
 // Registered with ConfigLoader as rig.json's extra check.
 bool checkRigDocument(const json::Value& document, std::string& error);
@@ -176,6 +188,12 @@ struct ActiveMasks {
 
 // The enabled masks of the active rig, its active wheel and its active button box.
 ActiveMasks activeMasks(const RigConfig& config);
+
+// The mesh vertices the layer needs for a rig when it is active: every enabled mask of the
+// rig, its active wheel and its active button box, a core shell plus edges.steps soft
+// rings each when its soft edge (its soft_m, else edges.soft_m) is above 0. The count
+// checkRigDocument holds to kMaxMaskMeshVertices; the launcher refuses an edit beyond it.
+std::uint64_t maskMeshVertices(const RigProfile& rig);
 
 // One line for the log, e.g. "rig rig_a/test_box box centre (0, -0.35, -0.5) m ...".
 std::string describe(const ActiveMask& mask);
