@@ -26,7 +26,9 @@ public:
             r.meshPositions[i] = desc.positions[i];
         }
         for (uint32_t i = 0; desc.indices != nullptr && i < desc.indexCount && i < kMaxRecordedMeshIndices; ++i) r.meshIndices[i] = desc.indices[i];
+        for (uint32_t i = 0; desc.alphas != nullptr && i < desc.vertexCount && i < kMaxRecordedMeshVertices; ++i) r.meshAlphas[i] = desc.alphas[i];
         r.startDesc.positions = r.meshPositions;
+        if (desc.alphas != nullptr) r.startDesc.alphas = r.meshAlphas;
         r.startDesc.indices = r.meshIndices;
         if (!r.startResult) {
             error.set("%s (startSession)", r.errorText);

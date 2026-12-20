@@ -7,12 +7,14 @@
 // swapchains are created; the per-frame hooks only read and write fixed fields.
 
 #include "FrameHookLayer.h"
+#include "LayerMasks.h"
 #include "MaskGeometry.h"
 #include "MaskMath.h"
 #include "MaskRenderer.h"
 
 #include <atomic>
 #include <memory>
+#include <vector>
 
 namespace srxr
 {
@@ -55,7 +57,9 @@ struct FrameHookLayer::MaskSession {
     MaskState state = MaskState::Inactive;
     char cause[192] = {};
     std::unique_ptr<MaskRenderer> renderer;
-    detection::Mesh mesh;  // the box, in anchor space
+    std::vector<LayerMask> masks;  // the session's masks, in anchor space (layerMasksFromSettings; rig.json in M4 part 2)
+    detection::Mesh mesh;          // every drawn mask's core shell and soft rings, in anchor space (buildMaskMesh)
+    std::vector<float> alphas;     // one per mesh vertex
 
     Swapchain swapchains[kMaxSwapchains];
     bool reportedSwapchainOverflow = false;
@@ -107,14 +111,16 @@ struct FrameHookLayer::MaskSession {
     std::atomic<uint64_t> lockMisses{0};
     std::atomic<uint64_t> lockMissFrames{0};
 
-    // Back to the state before a session, keeping the mesh's capacity.
+    // Back to the state before a session, keeping the mesh's and the lists' capacity.
     void reset()
     {
         session = XR_NULL_HANDLE;
         state = MaskState::Inactive;
         cause[0] = '\0';
         renderer.reset();
+        masks.clear();
         mesh.clear();
+        alphas.clear();
         for (Swapchain& swapchain : swapchains) {
             swapchain = Swapchain{};
         }

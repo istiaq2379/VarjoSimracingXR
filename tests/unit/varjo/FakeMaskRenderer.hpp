@@ -50,9 +50,10 @@ struct FakeRenderer {
     int made = 0;  // renderers the factory made
     int destroyed = 0;
     int startCalls = 0;
-    srxr::MaskSessionDesc startDesc;  // positions and indices point at the copies below
+    srxr::MaskSessionDesc startDesc;  // positions, indices and (when given) alphas point at the copies below
     uint32_t meshVertexCount = 0;
     float meshPositions[3 * kMaxRecordedMeshVertices] = {};
+    float meshAlphas[kMaxRecordedMeshVertices] = {};
     uint32_t meshIndexCount = 0;
     uint32_t meshIndices[kMaxRecordedMeshIndices] = {};
     int addSwapchainCalls = 0;
