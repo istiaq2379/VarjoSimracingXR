@@ -8,13 +8,15 @@
 //   the clip matrix; pick render target formats for typed, TYPELESS, sRGB and
 //   alpha-less swapchains |
 //   Documented defaults; later sources win; a bad file line refuses the whole file and
-//   names the line and field, a bad variable is refused alone; clip coordinates match
+//   names the line and field; a variable with a bad value is refused alone, the rest
+//   are checked together and an inconsistent set is refused as a whole; clip coordinates match
 //   an independent projection for the same pose and fov; the documented format for
 //   each case and 0 where alpha can't be written
 //
 // Neither UT-14 (a WARP draw) nor UT-15 (the frame passed through) covers these, so
 // they get their own row. Written from MaskSettings.h and src/varjo/README.md ("Turning
-// masking on", "Settings"), 9ce8187. No file system: loadMaskSettings takes the text and
+// masking on", "Settings"), 9ce8187; environment set checked together and the
+// pose_match_mm / pose_match_deg keys from e2f6f63. No file system: loadMaskSettings takes the text and
 // an environment lookup.
 
 #include <gtest/gtest.h>
@@ -23,6 +25,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <utility>
 
 #include "MaskSettings.h"
 
@@ -48,7 +51,8 @@ bool sameSettings(const MaskSettings& a, const MaskSettings& b)
     for (int i = 0; i < 3; ++i) {
         if (a.boxCenterM[i] != b.boxCenterM[i] || a.boxSizeM[i] != b.boxSizeM[i] || a.boxRotationDeg[i] != b.boxRotationDeg[i]) return false;
     }
-    return a.mode == b.mode && a.anchor == b.anchor && a.forceAlphaOne == b.forceAlphaOne && a.nearM == b.nearM && a.farM == b.farM;
+    return a.mode == b.mode && a.anchor == b.anchor && a.forceAlphaOne == b.forceAlphaOne && a.nearM == b.nearM && a.farM == b.farM &&
+           a.poseMatchMm == b.poseMatchMm && a.poseMatchDeg == b.poseMatchDeg;
 }
 
 bool anyLineContains(const std::vector<std::string>& lines, const std::string& text)
@@ -73,6 +77,8 @@ void expectDefaults(const MaskSettings& s)
     EXPECT_TRUE(s.forceAlphaOne);
     EXPECT_FLOAT_EQ(0.05f, s.nearM);
     EXPECT_FLOAT_EQ(100.0f, s.farM);
+    EXPECT_FLOAT_EQ(1.0f, s.poseMatchMm);
+    EXPECT_FLOAT_EQ(0.1f, s.poseMatchDeg);
 }
 }  // namespace
 
@@ -111,7 +117,9 @@ TEST(MaskSettingsLoad, UT35_FileSetsEveryKey)
         "box_rotation_deg = 10, -5, 2.5\n"
         "force_alpha_one = false\n"
         "near_m = 0.1\n"
-        "far_m = 50\n";
+        "far_m = 50\n"
+        "pose_match_mm = 2.5\n"
+        "pose_match_deg = 0.25\n";
     MaskSettings s = srxr::defaultMaskSettings();
     std::string error;
     ASSERT_TRUE(srxr::parseMaskSettingsText(text, s, error)) << error;
@@ -129,6 +137,8 @@ TEST(MaskSettingsLoad, UT35_FileSetsEveryKey)
     EXPECT_FALSE(s.forceAlphaOne);
     EXPECT_FLOAT_EQ(0.1f, s.nearM);
     EXPECT_FLOAT_EQ(50.0f, s.farM);
+    EXPECT_FLOAT_EQ(2.5f, s.poseMatchMm);
+    EXPECT_FLOAT_EQ(0.25f, s.poseMatchDeg);
 
     // Through loadMaskSettings the same file wins over the defaults.
     const srxr::MaskSettingsLoad load = srxr::loadMaskSettings(text, "C:\\cfg\\test-mask.cfg", noEnv());
@@ -174,6 +184,11 @@ TEST(MaskSettingsLoad, UT35_BadLineRefusesTheFileNamingLineAndField)
         {"near_m = -1", "near_m"},
         {"far_m = abc", "far_m"},
         {"box_centre_m = 0, 0, 0", "box_centre_m"},  // an unknown key, misspelt
+        {"pose_match_mm = 0", "pose_match_mm"},
+        {"pose_match_mm = -1", "pose_match_mm"},
+        {"pose_match_deg = 0", "pose_match_deg"},
+        {"pose_match_deg = nan", "pose_match_deg"},
+        {"pose_match_deg = 0.1, 0.2", "pose_match_deg"},
     };
     for (const Case& c : cases) {
         SCOPED_TRACE(c.bad);
@@ -263,4 +278,67 @@ TEST(MaskSettingsLoad, UT35_BadVariableIsRefusedOnItsOwn)
     EXPECT_FLOAT_EQ(-0.35f, load.settings.boxCenterM[1]);  // the bad variable is ignored, the default stands
     EXPECT_FLOAT_EQ(0.5f, load.settings.boxSizeM[0]);      // the file is still used
     EXPECT_TRUE(anyLineContains(load.logLines, "SRXR_MASK_BOX_CENTER_M"));
+}
+
+TEST(MaskSettingsLoad, UT35_EnvironmentPairIsCheckedTogether)
+{
+    // near_m 200 is past the default far_m 100 on its own, but the variables are applied
+    // together and checked once: with far_m 300 the pair is accepted.
+    const srxr::MaskSettingsLoad load = srxr::loadMaskSettings(std::nullopt, "test-mask.cfg",
+        envFrom({{"SRXR_MASK_NEAR_M", "200"}, {"SRXR_MASK_FAR_M", "300"}, {"SRXR_MASK_MODE", "mask"}}));
+    EXPECT_FLOAT_EQ(200.0f, load.settings.nearM);
+    EXPECT_FLOAT_EQ(300.0f, load.settings.farM);
+    EXPECT_EQ(LayerMode::Mask, load.settings.mode);
+    EXPECT_TRUE(anyLineContains(load.logLines, srxr::describeMaskSettings(load.settings)));
+
+    // The same over a file that sets far_m 50.
+    const srxr::MaskSettingsLoad overFile = srxr::loadMaskSettings(std::string("far_m = 50\n"), "test-mask.cfg",
+        envFrom({{"SRXR_MASK_NEAR_M", "200"}, {"SRXR_MASK_FAR_M", "300"}}));
+    EXPECT_FLOAT_EQ(200.0f, overFile.settings.nearM);
+    EXPECT_FLOAT_EQ(300.0f, overFile.settings.farM);
+}
+
+TEST(MaskSettingsLoad, UT35_InconsistentEnvironmentSetIsRefusedAsAWhole)
+{
+    // Each value is fine alone; together near_m >= far_m. Every variable is refused (mode
+    // and the box too), the file's values stand, and the log names the field.
+    const std::string file = "box_size_m = 0.5, 0.5, 0.5\n";
+    for (const auto& pair : {std::make_pair("5", "1"), std::make_pair("300", "200"), std::make_pair("2", "2")}) {
+        SCOPED_TRACE(testing::Message() << "near " << pair.first << " far " << pair.second);
+        const srxr::MaskSettingsLoad load = srxr::loadMaskSettings(file, "test-mask.cfg",
+            envFrom({{"SRXR_MASK_NEAR_M", pair.first}, {"SRXR_MASK_FAR_M", pair.second}, {"SRXR_MASK_MODE", "mask"},
+                {"SRXR_MASK_BOX_CENTER_M", "1, 2, 3"}}));
+        EXPECT_EQ(LayerMode::PassThrough, load.settings.mode);
+        EXPECT_FLOAT_EQ(0.05f, load.settings.nearM);
+        EXPECT_FLOAT_EQ(100.0f, load.settings.farM);
+        EXPECT_FLOAT_EQ(-0.35f, load.settings.boxCenterM[1]);
+        EXPECT_FLOAT_EQ(0.5f, load.settings.boxSizeM[0]);  // the file still applies
+        EXPECT_TRUE(anyLineContains(load.logLines, "far_m") || anyLineContains(load.logLines, "near_m"));
+        EXPECT_TRUE(anyLineContains(load.logLines, srxr::describeMaskSettings(load.settings)));
+    }
+}
+
+TEST(MaskSettingsLoad, UT35_PoseMatchKeysFromFileAndEnvironment)
+{
+    MaskSettings s = srxr::defaultMaskSettings();
+    std::string error;
+    EXPECT_TRUE(srxr::applyMaskSetting("pose_match_mm", "3", s, error)) << error;
+    EXPECT_TRUE(srxr::applyMaskSetting("pose_match_deg", "0.5", s, error)) << error;
+    EXPECT_FLOAT_EQ(3.0f, s.poseMatchMm);
+    EXPECT_FLOAT_EQ(0.5f, s.poseMatchDeg);
+    const std::string described = srxr::describeMaskSettings(s);
+    EXPECT_NE(std::string::npos, described.find("pose_match_mm")) << described;
+    EXPECT_NE(std::string::npos, described.find("pose_match_deg")) << described;
+
+    const srxr::MaskSettingsLoad load = srxr::loadMaskSettings(std::string("pose_match_mm = 2\n"), "test-mask.cfg",
+        envFrom({{"SRXR_MASK_POSE_MATCH_MM", "4"}, {"SRXR_MASK_POSE_MATCH_DEG", "0.2"}}));
+    EXPECT_FLOAT_EQ(4.0f, load.settings.poseMatchMm);
+    EXPECT_FLOAT_EQ(0.2f, load.settings.poseMatchDeg);
+
+    // A bad pose variable is refused on its own and named.
+    const srxr::MaskSettingsLoad bad = srxr::loadMaskSettings(std::nullopt, "test-mask.cfg",
+        envFrom({{"SRXR_MASK_POSE_MATCH_DEG", "0"}, {"SRXR_MASK_MODE", "mask"}}));
+    EXPECT_FLOAT_EQ(0.1f, bad.settings.poseMatchDeg);
+    EXPECT_EQ(LayerMode::Mask, bad.settings.mode);
+    EXPECT_TRUE(anyLineContains(bad.logLines, "SRXR_MASK_POSE_MATCH_DEG"));
 }
