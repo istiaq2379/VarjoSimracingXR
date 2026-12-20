@@ -1,6 +1,7 @@
 # Configuration subsystem (frontend-dev): srxr_config (SR-14, IF-06).
 # Today: the JSON reader and writer (Json/JsonValue) that every config file goes through,
-# and the JSON Schema checker (Json/JsonSchema, UT-18).
+# the JSON Schema checker (Json/JsonSchema, UT-18) and ConfigStore, the config folder
+# %LOCALAPPDATA%\SimRacingXR\config (UT-03).
 #
 # Plain C++17 with no OpenXR, Varjo, D3D or third-party headers, so CI unit-tests it
 # without a headset. Builds on its own (cmake -S src/config -B build/config) or through
@@ -17,9 +18,11 @@ endif()
 
 add_library(srxr_config STATIC
     Json/JsonValue.cpp
-    Json/JsonSchema.cpp)
+    Json/JsonSchema.cpp
+    ConfigStore/ConfigStore.cpp)
 target_include_directories(srxr_config PUBLIC
-    "${CMAKE_CURRENT_SOURCE_DIR}/Json")
+    "${CMAKE_CURRENT_SOURCE_DIR}/Json"
+    "${CMAKE_CURRENT_SOURCE_DIR}/ConfigStore")
 target_compile_features(srxr_config PUBLIC cxx_std_17)
 
 if(MSVC)
