@@ -93,6 +93,8 @@ public:
     // in use (for the editor before it saves, and for tests).
     LoadResult check(std::string_view name, std::string_view text) const;
 
+    bool isRegistered(std::string_view name) const { return find(name) != nullptr; }
+
     // The document in use for <name> (last good, or the default), or null.
     std::shared_ptr<const json::Value> current(std::string_view name) const;
 
