@@ -93,6 +93,7 @@ The schema is `schemas/launcher.schema.json` (JSON Schema 2020-12); the bundled 
 | `.layerProcess` | no | The process that opens OpenXR, when srxr starts another one: an exe file name, not empty. Shown and logged only. |
 | `.mustNotBeRunning[]` | no | Exe file names (no folder) that must not run when srxr starts the game. Compared case-insensitively. |
 | `.note` | no | Shown by `srxr list`. |
+| `testMaskPanel` | no | SimRacingXR_Launcher's Test mask (M3) panel: slider ranges and defaults. srxr allows it and ignores it; the launcher checks it (see `src/frontend/Launcher/README.md`). |
 
 **This list is temporary.** games.json and GameProfiles (openxr-integration-dev, M13, UT-17) replace it: enabling per game by executable name (the rest of SR-12) is decided there, inside the layer. srxr will then read its exe paths from games.json or keep only the start-up part.
 

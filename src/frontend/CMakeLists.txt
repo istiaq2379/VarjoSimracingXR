@@ -8,7 +8,6 @@
 # Standalone (Windows, x64 MSVC):
 #   cmake -S src/frontend -B build/frontend -A x64 -DSRXR_BUILD_COMMIT=<sha> -DSRXR_BUILD_BRANCH=<branch>
 #   cmake --build build/frontend --config Release --target SimRacingXR_Launcher srxr
-
 # Dear ImGui is fetched at configure time; offline, pass
 #   -DFETCHCONTENT_SOURCE_DIR_IMGUI=<path to a Dear ImGui v1.91.8 checkout>.
 cmake_minimum_required(VERSION 3.20)  # sets CMP0091 NEW, so CMAKE_MSVC_RUNTIME_LIBRARY applies
@@ -16,8 +15,7 @@ project(SimRacingXRFrontend VERSION 0.1.0 LANGUAGES CXX)
 
 # Static C++ runtime (/MT, /MTd in Debug) for every target of a standalone build:
 # srxr_openxr, srxr_diagnostics, srxr_diagnostics_win, srxr_runlog, srxr_launcher_logic,
-# srxr_cli_logic, srxr_imgui, SimRacingXR_Launcher and srxr. A launcher built with VS 17.10 or later against
-
+# srxr_cli_logic, srxr_test_mask_logic, srxr_imgui, SimRacingXR_Launcher and srxr. A launcher built with VS 17.10 or later against
 # the DLL runtime crashes in std::mutex when the rig has an older msvcp140.dll. Set
 # before any add_subdirectory or FetchContent, since each target takes the value it
 # sees when it is created. Left alone when a parent project (tests/unit, whose
@@ -35,7 +33,6 @@ endif()
 option(SRXR_FRONTEND_BUILD_APP "Build SimRacingXR_Launcher and srxr and fetch Dear ImGui (Windows); OFF builds only the portable logic libraries" ON)
 set(SRXR_BUILD_COMMIT "local" CACHE STRING "Commit shown by the launcher and srxr and written into their logs")
 set(SRXR_BUILD_BRANCH "local" CACHE STRING "Branch shown by the launcher and srxr and written into their logs")
-
 
 # The code the launcher uses, each in its own binary folder. Skipped when a parent
 # project (e.g. tests/unit) already added it.
@@ -72,8 +69,19 @@ target_link_libraries(srxr_cli_logic PUBLIC srxr_launcher_logic srxr_openxr)
 target_compile_features(srxr_cli_logic PUBLIC cxx_std_17)
 srxr_frontend_warnings(srxr_cli_logic)
 
+# Portable: the launcher's Test mask (M3) panel without its UI: reading, merging and
+# atomically writing the layer's test-mask.cfg, the write throttle, the hole size
+# model, and the panel's ranges and defaults from launcher.json's testMaskPanel
+# section (JsonValue and the launcher.json lookup come from srxr_cli_logic). Builds
+# anywhere, so unit tests link it on any platform.
+add_library(srxr_test_mask_logic STATIC Launcher/TestMaskFile.cpp Launcher/TestMaskPanelConfig.cpp)
+target_include_directories(srxr_test_mask_logic PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/Launcher")
+target_link_libraries(srxr_test_mask_logic PUBLIC srxr_cli_logic srxr_launcher_logic)
+target_compile_features(srxr_test_mask_logic PUBLIC cxx_std_17)
+srxr_frontend_warnings(srxr_test_mask_logic)
+
 if(NOT SRXR_FRONTEND_BUILD_APP)
-    message(STATUS "SimRacingXR front end: SRXR_FRONTEND_BUILD_APP is OFF; only srxr_launcher_logic and srxr_cli_logic are built.")
+    message(STATUS "SimRacingXR front end: SRXR_FRONTEND_BUILD_APP is OFF; only srxr_launcher_logic, srxr_cli_logic and srxr_test_mask_logic are built.")
     return()
 endif()
 if(NOT WIN32)
@@ -101,7 +109,6 @@ add_custom_command(TARGET srxr POST_BUILD
     COMMAND ${CMAKE_COMMAND} -E make_directory "$<TARGET_FILE_DIR:srxr>/schemas"
     COMMAND ${CMAKE_COMMAND} -E copy_if_different "${SRXR_REPO_DIR}/schemas/launcher.schema.json" "$<TARGET_FILE_DIR:srxr>/schemas/launcher.schema.json"
     VERBATIM)
-
 
 # Dear ImGui v1.91.8 (MIT), Win32 and DirectX 11 backends. It has no CMake project,
 # so FetchContent only downloads it and the library is defined here.
@@ -136,10 +143,15 @@ add_executable(SimRacingXR_Launcher WIN32
     Launcher/StatusWorker.cpp
     Launcher/WinUtil.cpp)
 target_link_libraries(SimRacingXR_Launcher PRIVATE
-    srxr_launcher_logic srxr_openxr srxr_diagnostics srxr_diagnostics_win srxr_imgui shell32 user32 advapi32)
+    srxr_test_mask_logic srxr_cli_logic srxr_launcher_logic srxr_openxr srxr_diagnostics srxr_diagnostics_win srxr_imgui shell32 user32 advapi32)
 target_compile_definitions(SimRacingXR_Launcher PRIVATE
     UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN
     SRXR_LAUNCHER_VERSION="${SimRacingXRFrontend_VERSION}"
     SRXR_BUILD_COMMIT="${SRXR_BUILD_COMMIT}"
     SRXR_BUILD_BRANCH="${SRXR_BUILD_BRANCH}")
 srxr_frontend_warnings(SimRacingXR_Launcher)
+# The launcher reads the Test mask panel's ranges and defaults from launcher.json, the
+# copy srxr's post-build step puts in the same folder (build folder\config). Building
+# the launcher builds srxr first, so that copy is there, and the two exes never copy
+# the same file at the same time in a parallel build.
+add_dependencies(SimRacingXR_Launcher srxr)

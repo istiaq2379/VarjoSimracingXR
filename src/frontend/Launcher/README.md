@@ -1,8 +1,8 @@
 # SimRacingXR_Launcher
 
-Owner: frontend-dev. Milestone M1: the bench runs on the Varjo XR-4 with our OpenXR API layer loaded. Plan IDs: IF-09 (status and run log from diagnostics), IF-10 (layer registration and the per-process enable variable), IT-01 (bench with the layer), and groundwork for the ConfigEditor (same Dear ImGui Win32 + D3D11 setup).
+Owner: frontend-dev. Milestone M1: the bench runs on the Varjo XR-4 with our OpenXR API layer loaded. Plan IDs: IF-09 (status and run log from diagnostics), IF-10 (layer registration and the per-process enable variable), IT-01 (bench with the layer), and groundwork for the ConfigEditor (same Dear ImGui Win32 + D3D11 setup). Milestone M3 adds the Test mask panel (SR-14, IT-03).
 
-A small window that shows at a glance whether the **Varjo XR-4** is running and whether **SimRacingXR** is running, registers the layer, starts the bench with or without it, and writes the run log a pull request carries.
+A small window that shows at a glance whether the **Varjo XR-4** is running and whether **SimRacingXR** is running, registers the layer, starts the bench with or without it, sizes, tilts and moves the layer's test mask box while the game runs, and writes the run log a pull request carries.
 
 ## Where it looks
 
@@ -23,6 +23,9 @@ Per-user data goes under `%LOCALAPPDATA%\SimRacingXR` (the temp folder when LOCA
 | `logs\bench-console.log` | The bench's stdout and stderr, truncated at each start; the run before is kept as `bench-console.prev.log` (if that move fails twice, 250 ms apart, a warning says the previous log is overwritten) |
 | `logs\SimRacingXR_Layer.log` | The layer's own log (written by the layer, read here) |
 | `logs\run-YYYYMMDD-HHMMSS.log` | Run logs written by the launcher (UTC time stamp) |
+| `config\test-mask.cfg` | The layer's test mask box, written by the Test mask panel (`.bak`: an unreadable one it replaced; `.tmp`: a write in progress) |
+
+It reads the Test mask panel's ranges and defaults from `launcher.json`, looked for where srxr looks: `%LOCALAPPDATA%\SimRacingXR\config\launcher.json`, then `config\launcher.json` beside the exe (the build puts srxr's copy there). A copy without a `testMaskPanel` section is skipped for the next, so an older personal copy doesn't hide the bundled one; a broken copy is refused, not skipped.
 
 ## The window, top to bottom
 
@@ -64,7 +67,33 @@ The bench runs in `%LOCALAPPDATA%\SimRacingXR\bench`. Its stdout and stderr go t
 
 Two read-only boxes show the last 30 lines of the bench console log and of the layer log.
 
-### 4. Run log (IF-09, "Proof of a working change")
+### 4. Test mask (M3; SR-14, IT-03)
+
+Writes `%LOCALAPPDATA%\SimRacingXR\config\test-mask.cfg`, the file the layer reads its test box from (format and keys: `src/varjo/FrameHook/MaskSettings.h`). The layer picks up the box's size, tilt and position while the game runs, within about 250 ms; **mode needs a game restart**.
+
+| Control | File key | What it does |
+| --- | --- | --- |
+| Mode (off / passthrough / mask) | `mode` | What the layer does with the game's frames. Takes effect at the next game start. |
+| **Hole size** | `box_size_m` | Grows or shrinks the whole box uniformly, as a percent of the base size (25 % to 300 % by default). |
+| Width, Height, Depth | `box_size_m` | The base size per axis, in cm. |
+| **Pitch** (tilt forward/back), **Roll** (tilt sideways), **Yaw** (turn) | `box_rotation_deg` | Degrees; pitch and roll -90 to 90, yaw -180 to 180 by default. The file holds yaw, pitch, roll. |
+| Position (box centre), collapsed: x (right), y (up), z (back) | `box_center_m` | cm, in the game's reference space (-z is forward). |
+| **Reset to defaults** | all box keys | Size, hole size, tilt and position back to the defaults. Mode is kept: it needs a restart and is a choice of its own. |
+| Reload from file | | Reads the file again (e.g. after editing it by hand), dropping changes not yet written. |
+
+Below the sliders, grey lines show the exact values written (`box_size_m = ...`).
+
+**The size model.** The file holds only the resulting size: `box_size_m = base size x hole size %`. The panel keeps the base size per axis and the factor; when it reads the file, the base is the size found there and the factor starts at 100 %. So the layer needs no new key, nothing is hidden in the launcher, and a size typed into the file by hand shows up as it is.
+
+**Writing.** While a slider is dragged, the file is written at most once per `writeIntervalMs` (100 ms), and once more when it is released; a mode change, Reset and a typed value (Ctrl+click) are written at once. Each write reads the file as it is now, rewrites only the four lines it manages (`mode`, `box_center_m`, `box_size_m`, `box_rotation_deg`; a comment on such a line is kept, a key given twice gets the value on every line), appends the ones missing and keeps every other line byte for byte. It writes `test-mask.cfg.tmp` in the same folder and replaces the file with it in one step (`MoveFileExW` with `MOVEFILE_REPLACE_EXISTING`), creating the folder if needed, so the layer never reads half a file; the file is never truncated and rewritten in place. The layer opens the file briefly when it sees a change, so a replace that fails with a sharing violation or access denied is tried again (3 tries, 10 ms apart) before the error is shown; the temp file is removed when it still fails. Numbers are written with a `.` whatever the Windows locale, metres to 0.1 mm and degrees to 0.01.
+
+**At start** the panel reads the file to set the sliders. No file: the defaults are shown and the file is created at the first change. A file that doesn't parse (a line without `=`, a bad value for a managed key): the error is shown in amber with the defaults, and the file is left alone until a value is changed; then it is copied to `test-mask.cfg.bak` and replaced by a new one, and the panel says so. A key the launcher doesn't know is kept and shown as a warning (the layer refuses the whole file for a key it doesn't know either). Values outside a slider's range are shown as they are, and clamped only when that slider is moved.
+
+`SRXR_MASK_*` environment variables in the game's environment win over the file (see `MaskSettings.h`); the panel doesn't see them.
+
+**Ranges and defaults** are in `launcher.json`, section `testMaskPanel` (schema: `schemas/launcher.schema.json`), not in the code: `writeIntervalMs`, the `defaults` (mode passthrough; centre 0, -0.35, -0.5 m; size 0.6, 0.35, 0.4 m; rotation 0, 0, 0, which must match the layer's defaults in `MaskSettings.cpp`) and the `ranges` (`holeScalePercent`, `boxSizeCm`, `boxCenterCm`, `pitchRollDeg`, `yawDeg`, each `min` and `max`). The launcher refuses a bad section with the field named (each range min < max, the defaults inside their ranges, `holeScalePercent` including 100), and the panel then shows the error instead of the sliders.
+
+### 5. Run log (IF-09, "Proof of a working change")
 
 | Control | What it does |
 | --- | --- |
@@ -83,9 +112,11 @@ For a pull request, copy the run log to `tests/results/runs/<branch with / as ->
 | File | What | Platform |
 | --- | --- | --- |
 | `LauncherLogic.{h,cpp}` | Bundle paths, the bench's environment block, command line and console header, headlines, run log checks and header | Portable C++17, unit-testable (`srxr_launcher_logic`) |
+| `TestMaskFile.{h,cpp}` | test-mask.cfg: parse, merge, serialise, atomic write (replace behind a seam), the write throttle, the hole size model | Portable C++17, unit-testable (`srxr_test_mask_logic`) |
+| `TestMaskPanelConfig.{h,cpp}` | The `testMaskPanel` section of launcher.json: checks and the lookup | Portable C++17, unit-testable (`srxr_test_mask_logic`, uses `JsonValue` from `srxr_cli_logic`) |
 | `StatusWorker.{h,cpp}` | The once-a-second status query on its own thread | Windows |
 | `BenchProcess.{h,cpp}` | Starting, quitting and force-stopping the bench | Windows |
-| `WinUtil.{h,cpp}` | UTF-8/UTF-16, environment, file times, Explorer, clipboard | Windows |
+| `WinUtil.{h,cpp}` | UTF-8/UTF-16, environment, file times, atomic file replace, Explorer, clipboard | Windows |
 | `LauncherApp.{h,cpp}` | The ImGui window | Windows |
 | `main.cpp` | Win32 window, D3D11 device, ImGui loop | Windows |
 
@@ -98,6 +129,6 @@ cmake -S src/frontend -B build/frontend -A x64 -DSRXR_BUILD_COMMIT=<short sha> -
 cmake --build build/frontend --config Release --target SimRacingXR_Launcher srxr_runlog
 ```
 
-The exe is `build/frontend/Release/SimRacingXR_Launcher.exe`; `srxr_runlog.exe` is in `build/frontend/diagnostics/Release/`. On other platforms the project builds only `srxr_launcher_logic`.
+The exe is `build/frontend/Release/SimRacingXR_Launcher.exe`, with `config\launcher.json` beside it (copied by srxr's build, which the launcher's build runs first); `srxr_runlog.exe` is in `build/frontend/diagnostics/Release/`. On other platforms the project builds only the portable libraries (`srxr_launcher_logic`, `srxr_cli_logic`, `srxr_test_mask_logic`).
 
 Built this way (src/frontend as the top-level project), every target uses the static C++ runtime (`/MT`, `/MTd` in Debug), so both exes run on a rig whatever `msvcp140.dll` it has: a VS 17.10 or later build against the DLL runtime crashes in `std::mutex` with an older one. When tests/unit adds this folder, the runtime is left to it (`/MD`, matching GoogleTest).

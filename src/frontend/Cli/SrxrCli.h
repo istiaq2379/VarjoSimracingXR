@@ -104,7 +104,7 @@ struct GameListResult {
 };
 
 // Checks the same rules as schemas/launcher.schema.json (types, required fields, no
-// unknown fields, id pattern ^[a-z0-9][a-z0-9_-]*$, unique ids, version 1) and adds
+// unknown fields (the launcher's "testMaskPanel" section is allowed and not checked), id pattern ^[a-z0-9][a-z0-9_-]*$, unique ids, version 1) and adds
 // the line and column of the bad field. A version above 1 is refused as written by a
 // newer srxr. No migration is needed yet; a version 2 adds one here.
 GameListResult parseGameList(std::string_view text);
