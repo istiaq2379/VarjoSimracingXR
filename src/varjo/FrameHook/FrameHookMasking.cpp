@@ -53,11 +53,13 @@
 // reason in the summary line, and masking stays on.
 
 #include "FrameHookMasking.h"
+#include "MaskSettingsWatcher.h"
 
 #include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <exception>
+#include <thread>
 #include <vector>
 
 #if defined(_WIN32)
@@ -259,6 +261,7 @@ void FrameHookLayer::clearMaskHooks() noexcept
 LayerMode FrameHookLayer::configureMasking(PFN_xrGetInstanceProcAddr next, XrInstance instance) noexcept
 {
     clearMaskHooks();
+    stopMaskWatcher();  // none runs here (teardown and stepAside join it); kept for safety
     try {
         if (!m_settings.loadMaskSettings) {
             return LayerMode::PassThrough;  // no settings source (unit tests): M2's behaviour, no log lines
@@ -268,6 +271,8 @@ LayerMode FrameHookLayer::configureMasking(PFN_xrGetInstanceProcAddr next, XrIns
             m_log.writeOutsideFrame("%s", line.c_str());
         }
         m_maskSettings = load.settings;
+        // The start box, before any hook or watcher can read or write the live box.
+        m_liveBox.publish(maskBoxValues(m_maskSettings, m_maskSettings));
         if (load.settings.mode == LayerMode::Off) {
             return LayerMode::Off;
         }
@@ -322,6 +327,7 @@ LayerMode FrameHookLayer::configureMasking(PFN_xrGetInstanceProcAddr next, XrIns
         m_log.writeOutsideFrame(
             "Mode mask: also hooking xrCreateSession, xrDestroySession, xrCreateSwapchain, xrDestroySwapchain, xrAcquireSwapchainImage, "
             "xrWaitSwapchainImage, xrReleaseSwapchainImage and xrLocateViews; masking starts with a D3D11 session, from its second frame");
+        startMaskWatcher();  // never throws out: a watcher that can't start leaves the start box
         m_mode.store(LayerMode::Mask, std::memory_order_release);
         return LayerMode::Mask;
     } catch (...) {
@@ -332,6 +338,67 @@ LayerMode FrameHookLayer::configureMasking(PFN_xrGetInstanceProcAddr next, XrIns
         } catch (...) {
         }
         return LayerMode::PassThrough;
+    }
+}
+
+void FrameHookLayer::startMaskWatcher()
+{
+    try {
+        if (!m_settings.maskSettingsFile) {
+            return;  // no live reload source (unit tests unless they set one)
+        }
+        if (m_maskSettings.liveReloadMs == 0) {
+            m_log.writeOutsideFrame("Live box off (live_reload_ms = 0): the box stays as read now until the game restarts");
+            return;
+        }
+        auto watcher = std::make_unique<MaskSettingsWatcher>(m_settings.maskSettingsFile(), m_maskSettings, m_liveBox, m_settings.maskReloadLogIntervalNs);
+        if (m_settings.maskWatcherThread) {
+            const ClockNs clock = m_clock;
+            std::string error;
+            if (!watcher->start(m_maskSettings.liveReloadMs, [clock]() { return clock(); },
+                    [this](const std::string& line) { m_log.writeOutsideFrame("%s", line.c_str()); }, error)) {
+                m_log.writeOutsideFrame("Live box unavailable (the watcher thread did not start: %s); the box stays as read now", error.c_str());
+                return;
+            }
+        }
+        m_log.writeOutsideFrame("Live box on: box_center_m, box_size_m and box_rotation_deg follow the settings file, checked every %u ms; "
+                                "the other keys need a game restart",
+            m_maskSettings.liveReloadMs);
+        std::lock_guard<std::mutex> lock(m_watcherMutex);
+        m_watcher = std::move(watcher);
+    } catch (...) {
+        noteCaughtException(EntryPoint::CreateApiLayerInstance);
+        try {
+            m_log.writeOutsideFrame("Live box unavailable (setting up the watcher failed with an exception); the box stays as read now");
+        } catch (...) {
+        }
+    }
+}
+
+void FrameHookLayer::stopMaskWatcher() noexcept
+{
+    std::unique_ptr<MaskSettingsWatcher> watcher;
+    try {
+        std::lock_guard<std::mutex> lock(m_watcherMutex);
+        watcher = std::move(m_watcher);
+    } catch (...) {
+        // Locking failed: nothing to take. The watcher's own destructor still joins it.
+    }
+    if (watcher) {
+        watcher->stop();  // wakes and joins the thread outside m_watcherMutex
+    }
+}
+
+void FrameHookLayer::pollMaskSettings()
+{
+    std::lock_guard<std::mutex> lock(m_watcherMutex);
+    if (!m_watcher) {
+        return;
+    }
+    std::vector<std::string> lines;
+    m_watcher->poll(m_clock(), lines);
+    for (const std::string& line : lines) {
+        m_log.writeOutsideFrame("%s", line.c_str());
     }
 }
 
@@ -549,13 +616,26 @@ FrameHookLayer::MaskStatus FrameHookLayer::maskStatus()
 {
     MaskStatus status;
     status.mode = m_mode.load(std::memory_order_acquire);
-    std::lock_guard<std::mutex> lock(m_maskMutex);
+    std::unique_lock<std::mutex> lock(m_maskMutex);
     status.state = m_mask->state;
     status.maskedFrames = m_mask->maskedFrames;
     status.unmaskedFrames = m_mask->unmaskedFrames + m_mask->lockMissFrames.load();
     status.lockMisses = m_mask->lockMisses.load();
     status.unmaskedReasons = m_mask->sessionReasons.load();
     std::snprintf(status.cause, sizeof(status.cause), "%s", m_mask->cause);
+    lock.unlock();
+    MaskBoxValues box;
+    for (int attempt = 0; attempt < 1000 && !m_liveBox.tryRead(box); ++attempt) {
+        std::this_thread::yield();  // a publish in progress; not the frame path, so wait a little
+    }
+    for (int k = 0; k < 3; ++k) {
+        status.boxCenterM[k] = box.centerM[k];
+        status.boxSizeM[k] = box.sizeM[k];
+        status.boxRotationDeg[k] = box.rotationDeg[k];
+    }
+    status.boxPublishes = m_liveBox.publishes();
+    std::lock_guard<std::mutex> watcherLock(m_watcherMutex);
+    status.boxReloads = m_watcher ? m_watcher->appliedChanges() : 0;
     return status;
 }
 
@@ -832,6 +912,18 @@ bool FrameHookLayer::maskBeforeRelease(XrSwapchain swapchain)
         return true;
     }
 
+    // The live box, once per frame: both eyes see the same one. A publish in progress
+    // keeps the box latched before; the next draw tries again. Never waits or allocates.
+    if (m.boxSerial != frame) {
+        MaskBoxValues box;
+        if (m_liveBox.tryRead(box)) {
+            std::memcpy(m.liveFromStart.m, box.liveFromStart, sizeof(m.liveFromStart.m));
+            m.boxSerial = frame;
+        }
+    }
+    // Anchor space from mesh space: the anchor, then start box to live box.
+    const mask::Mat4 spaceFromMesh = mask::multiply(mask::fromPose(m.anchor), m.liveFromStart);
+
     for (uint32_t k = 0; k < eyeCount; ++k) {
         const int e = eyeIndex[k];
         const MaskSession::EyeTarget& target = m.eyes[e];
@@ -841,7 +933,7 @@ bool FrameHookLayer::maskBeforeRelease(XrSwapchain swapchain)
         eye.width = target.rect.extent.width;
         eye.height = target.rect.extent.height;
         eye.arraySlice = target.arrayIndex;
-        const mask::Mat4 matrix = mask::clipFromMesh(m.eyeFov[e], m.eyePose[e], m.anchor, m_maskSettings.nearM, m_maskSettings.farM);
+        const mask::Mat4 matrix = mask::clipFromMeshMatrix(m.eyeFov[e], m.eyePose[e], spaceFromMesh, m_maskSettings.nearM, m_maskSettings.farM);
         std::memcpy(eye.clipFromMesh, matrix.m, sizeof(eye.clipFromMesh));
     }
 

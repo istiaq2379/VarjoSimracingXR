@@ -41,6 +41,9 @@ FrameHookSettings bootstrapFrameHookSettings()
     settings.timingCapacityFrames = 256;      // covers a 1 s window up to 256 Hz
     settings.loadMaskSettings = &loadMaskSettingsFromSystem;
     settings.makeMaskRenderer = &makeD3D11MaskRenderer;
+    settings.maskSettingsFile = &systemMaskSettingsFile;
+    settings.maskReloadLogIntervalNs = 1000000000;  // one box line a second while a slider moves
+    settings.maskWatcherThread = true;
     return settings;
 }
 }  // namespace srxr

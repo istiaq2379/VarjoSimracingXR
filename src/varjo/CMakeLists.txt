@@ -72,6 +72,7 @@ add_library(srxr_framehook STATIC
     FrameHook/FrameTimer.cpp
     FrameHook/LayerLog.cpp
     FrameHook/MaskSettings.cpp
+    FrameHook/MaskSettingsWatcher.cpp
     MaskRenderer/D3D11MaskRenderer.cpp
     MaskRenderer/MaskFormats.cpp)
 target_include_directories(srxr_framehook PUBLIC

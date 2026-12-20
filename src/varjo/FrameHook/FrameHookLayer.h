@@ -63,6 +63,16 @@
 // summary only try it: a miss leaves that frame unmasked and counts a lock miss.
 // In modes passthrough (the default) and off none of these calls is hooked.
 //
+// Live box (M3): in mode mask the box's centre, size and rotation follow test-mask.cfg
+// while the game runs, so the launcher's sliders move the hole without a restart. A
+// MaskSettingsWatcher thread (started with masking at instance creation, stopped and
+// joined when the instance is destroyed or the layer steps aside) checks the file every
+// live_reload_ms and publishes a changed box to a LiveMaskBox (a sequence lock). The
+// release hook latches the box once per frame with a non-blocking read and multiplies
+// its liveFromStart matrix into clipFromMesh; the mesh uploaded at session start never
+// changes, so a new box needs no GPU resource and no allocation. The other settings
+// stay as read at instance creation.
+//
 // SR-11: the game's calls and results always pass through unchanged. If the
 // layer's own setup fails (the log can't be opened, xrDestroyInstance can't be
 // found downstream, or anything throws), it steps aside for that instance and
@@ -86,9 +96,12 @@
 #include "FrameHookSettings.h"
 #include "FrameTimer.h"
 #include "LayerLog.h"
+#include "LiveMaskBox.h"
 
 namespace srxr
 {
+class MaskSettingsWatcher;
+
 class FrameHookLayer
 {
 public:
@@ -158,6 +171,14 @@ public:
         uint64_t lockMisses = 0;      // mask lock misses (a frame left unmasked or a summary deferred), this session
         uint32_t unmaskedReasons = 0; // UnmaskedReason bits seen on unmasked frames, this session
         char cause[192] = {};         // why masking fell back, when it did
+        // The live box (MaskSettingsWatcher.h): the values in use now, how many boxes
+        // were published (the start box counts as 1; 0 before mode mask was configured)
+        // and how many of them came from file changes.
+        float boxCenterM[3] = {};
+        float boxSizeM[3] = {};
+        float boxRotationDeg[3] = {};
+        uint32_t boxPublishes = 0;
+        uint64_t boxReloads = 0;
     };
     // Why a frame went down unmasked (bits; named in the mask summary line).
     struct UnmaskedReason {
@@ -178,6 +199,12 @@ public:
     };
     static const char* unmaskedReasonName(uint32_t bit);
     MaskStatus maskStatus();
+    // One live-reload check of the mask settings file now, its lines to the log. The
+    // watcher thread does this every live_reload_ms; with FrameHookSettings::
+    // maskWatcherThread false there is no thread and tests call this instead. Does
+    // nothing without a watcher (not mode mask, live_reload_ms 0, no maskSettingsFile).
+    // Never call it on the frame path.
+    void pollMaskSettings();
     // Timing samples skipped because the wait and end hooks ran at the same moment on two threads.
     uint64_t timerLockMisses() const { return m_timerLockMisses.load(std::memory_order_relaxed); }
 
@@ -188,6 +215,8 @@ private:
     // Mask settings and the mask hooks' downstream functions; returns the mode in effect. Never throws.
     LayerMode configureMasking(PFN_xrGetInstanceProcAddr next, XrInstance instance) noexcept;
     void clearMaskHooks() noexcept;
+    void startMaskWatcher();          // configureMasking, mode mask only
+    void stopMaskWatcher() noexcept;  // joins the watcher thread; safe when none runs
     // The hook to hand out for name in mode mask, or nullptr.
     PFN_xrVoidFunction maskHook(const char* name) const;
     void startMaskSession(XrInstance instance, const XrSessionCreateInfo& createInfo, XrSession session);
@@ -256,6 +285,12 @@ private:
     // render thread). Lock order: m_setupMutex before m_maskMutex, never the reverse.
     std::mutex m_maskMutex;
     std::unique_ptr<MaskSession> m_mask;  // allocated in the constructor
+
+    // The live box: written by instance setup (the start box) and the watcher thread,
+    // read lock-free by the release hook and maskStatus.
+    LiveMaskBox m_liveBox;
+    std::mutex m_watcherMutex;  // m_watcher itself: setup, teardown, pollMaskSettings; never per frame
+    std::unique_ptr<MaskSettingsWatcher> m_watcher;
 
     LayerLog m_log;
 };

@@ -6,6 +6,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <system_error>
 
 namespace srxr
 {
@@ -22,9 +23,12 @@ constexpr float kDefaultFarM = 100.0f;
 // within these (the "pose mismatch" count in the mask summary line).
 constexpr float kDefaultPoseMatchMm = 1.0f;
 constexpr float kDefaultPoseMatchDeg = 0.1f;
+// How often the layer checks test-mask.cfg for a new box while the game runs: four
+// times a second, quick enough to follow a slider, and a stat call costs microseconds.
+constexpr uint32_t kDefaultLiveReloadMs = 250;
 
 constexpr const char* kEnvPrefix = "SRXR_MASK_";
-constexpr const char* kKeys[] = {"mode", "box_anchor", "box_center_m", "box_size_m", "box_rotation_deg", "force_alpha_one", "near_m", "far_m", "pose_match_mm", "pose_match_deg"};
+constexpr const char* kKeys[] = {"mode", "box_anchor", "box_center_m", "box_size_m", "box_rotation_deg", "force_alpha_one", "near_m", "far_m", "pose_match_mm", "pose_match_deg", "live_reload_ms"};
 
 std::string_view trim(std::string_view text)
 {
@@ -139,6 +143,7 @@ MaskSettings defaultMaskSettings()
     settings.farM = kDefaultFarM;
     settings.poseMatchMm = kDefaultPoseMatchMm;
     settings.poseMatchDeg = kDefaultPoseMatchDeg;
+    settings.liveReloadMs = kDefaultLiveReloadMs;
     return settings;
 }
 
@@ -199,8 +204,12 @@ bool applyMaskSetting(std::string_view key, std::string_view value, MaskSettings
         expected = "three numbers x, y, z in metres";
         ok = parseFloat3(value, next.boxCenterM);
     } else if (key == "box_size_m") {
-        expected = "three numbers > 0: width, height, depth in metres";
-        ok = parseFloat3(value, next.boxSizeM) && next.boxSizeM[0] > 0.0f && next.boxSizeM[1] > 0.0f && next.boxSizeM[2] > 0.0f;
+        expected = "three numbers > 0 and at most 5: width, height, depth in metres";
+        static_assert(kMaxMaskBoxSizeM == 5.0f, "the message above names the limit");
+        ok = parseFloat3(value, next.boxSizeM);
+        for (int k = 0; k < 3 && ok; ++k) {
+            ok = next.boxSizeM[k] > 0.0f && next.boxSizeM[k] <= kMaxMaskBoxSizeM;  // parseFloat already refuses nan and inf
+        }
     } else if (key == "box_rotation_deg") {
         expected = "three numbers: yaw, pitch, roll in degrees";
         ok = parseFloat3(value, next.boxRotationDeg);
@@ -226,6 +235,14 @@ bool applyMaskSetting(std::string_view key, std::string_view value, MaskSettings
     } else if (key == "pose_match_deg") {
         expected = "a number > 0 in degrees";
         ok = parseFloat(value, next.poseMatchDeg) && next.poseMatchDeg > 0.0f;
+    } else if (key == "live_reload_ms") {
+        expected = "a whole number of milliseconds from 0 (off) to 10000";
+        static_assert(kMaxLiveReloadMs == 10000, "the message above names the limit");
+        float ms = 0.0f;
+        ok = parseFloat(value, ms) && ms >= 0.0f && ms <= static_cast<float>(kMaxLiveReloadMs) && std::floor(ms) == ms;
+        if (ok) {
+            next.liveReloadMs = static_cast<uint32_t>(ms);
+        }
     } else {
         error = "unknown field " + quoted(key);
         return false;
@@ -285,6 +302,87 @@ bool parseMaskSettingsText(std::string_view text, MaskSettings& settings, std::s
     return true;
 }
 
+MaskEnvironment snapshotMaskEnvironment(const EnvironmentLookup& env)
+{
+    MaskEnvironment snapshot;
+    if (!env) {
+        return snapshot;
+    }
+    for (const char* key : kKeys) {
+        std::string name = kEnvPrefix;
+        for (const char* c = key; *c != '\0'; ++c) {
+            name += static_cast<char>(*c >= 'a' && *c <= 'z' ? *c - 'a' + 'A' : *c);
+        }
+        std::optional<std::string> value = env(name.c_str());
+        if (value.has_value()) {
+            snapshot.push_back({key, name, *value});
+        }
+    }
+    return snapshot;
+}
+
+namespace
+{
+// The variables onto settings: each checked on its own, then the accepted ones checked
+// together once (a pair such as near_m and far_m may only be consistent together). If
+// the result fails, all of them are refused. logLines may be nullptr (the live reload).
+void applyMaskEnvironment(const MaskEnvironment& env, MaskSettings& settings, std::vector<std::string>* logLines)
+{
+    MaskSettings fromEnvironment = settings;
+    std::vector<std::string> accepted;
+    for (const MaskEnvironmentValue& item : env) {
+        std::string error;
+        if (applyMaskSetting(item.key, item.value, fromEnvironment, error)) {
+            accepted.push_back(item.name + "=" + item.value);
+        } else if (logLines != nullptr) {
+            logLines->push_back("Mask settings: refused " + item.name + " (" + error + ")");
+        }
+    }
+    std::string error;
+    if (!accepted.empty() && checkMaskSettings(fromEnvironment, error)) {
+        settings = fromEnvironment;
+        for (const std::string& item : accepted) {
+            if (logLines != nullptr) {
+                logLines->push_back("Mask settings: " + item + " from the environment");
+            }
+        }
+    } else if (!accepted.empty() && logLines != nullptr) {
+        logLines->push_back("Mask settings: refused the SRXR_MASK_* variables together (" + error + ")");
+    }
+}
+}  // namespace
+
+bool resolveMaskSettings(std::string_view fileText, const MaskEnvironment& env, MaskSettings& settings, std::string& error)
+{
+    MaskSettings next = defaultMaskSettings();
+    if (!parseMaskSettingsText(fileText, next, error)) {
+        return false;
+    }
+    applyMaskEnvironment(env, next, nullptr);
+    settings = next;
+    return true;
+}
+
+std::string restartKeysChanged(const MaskSettings& a, const MaskSettings& b)
+{
+    std::string keys;
+    auto note = [&keys](bool differs, const char* key) {
+        if (differs) {
+            keys += keys.empty() ? "" : ", ";
+            keys += key;
+        }
+    };
+    note(a.mode != b.mode, "mode");
+    note(a.anchor != b.anchor, "box_anchor");
+    note(a.forceAlphaOne != b.forceAlphaOne, "force_alpha_one");
+    note(a.nearM != b.nearM, "near_m");
+    note(a.farM != b.farM, "far_m");
+    note(a.poseMatchMm != b.poseMatchMm, "pose_match_mm");
+    note(a.poseMatchDeg != b.poseMatchDeg, "pose_match_deg");
+    note(a.liveReloadMs != b.liveReloadMs, "live_reload_ms");
+    return keys;
+}
+
 MaskSettingsLoad loadMaskSettings(const std::optional<std::string>& fileText, const std::string& filePathForLog, const EnvironmentLookup& env)
 {
     MaskSettingsLoad load;
@@ -300,45 +398,15 @@ MaskSettingsLoad loadMaskSettings(const std::optional<std::string>& fileText, co
         load.logLines.push_back("Mask settings: no file " + (filePathForLog.empty() ? std::string("(no config folder)") : filePathForLog) + "; defaults");
     }
 
-    if (env) {
-        MaskSettings fromEnvironment = load.settings;
-        std::vector<std::string> accepted;
-        for (const char* key : kKeys) {
-            std::string name = kEnvPrefix;
-            for (const char* c = key; *c != '\0'; ++c) {
-                name += static_cast<char>(*c >= 'a' && *c <= 'z' ? *c - 'a' + 'A' : *c);
-            }
-            const std::optional<std::string> value = env(name.c_str());
-            if (!value.has_value()) {
-                continue;
-            }
-            std::string error;
-            if (applyMaskSetting(key, *value, fromEnvironment, error)) {
-                accepted.push_back(name + "=" + *value);
-            } else {
-                load.logLines.push_back("Mask settings: refused " + name + " (" + error + ")");
-            }
-        }
-        // Checked once, after every variable: a pair such as near_m and far_m may only
-        // be consistent together. If the result fails, all the variables are refused.
-        std::string error;
-        if (!accepted.empty() && checkMaskSettings(fromEnvironment, error)) {
-            load.settings = fromEnvironment;
-            for (const std::string& item : accepted) {
-                load.logLines.push_back("Mask settings: " + item + " from the environment");
-            }
-        } else if (!accepted.empty()) {
-            load.logLines.push_back("Mask settings: refused the SRXR_MASK_* variables together (" + error + ")");
-        }
-    }
+    applyMaskEnvironment(snapshotMaskEnvironment(env), load.settings, &load.logLines);
     load.logLines.push_back("Mask settings used: " + describeMaskSettings(load.settings));
     return load;
 }
 
-MaskSettingsLoad loadMaskSettingsFromSystem()
+MaskSettingsFile systemMaskSettingsFile()
 {
     std::filesystem::path file;
-    EnvironmentLookup env;
+    MaskSettingsFile out;
 #if defined(_WIN32)
     wchar_t* base = nullptr;
     size_t length = 0;
@@ -348,7 +416,7 @@ MaskSettingsLoad loadMaskSettingsFromSystem()
         }
         std::free(base);
     }
-    env = [](const char* name) -> std::optional<std::string> {
+    out.env = [](const char* name) -> std::optional<std::string> {
         char* value = nullptr;
         size_t size = 0;
         if (_dupenv_s(&value, &size, name) != 0 || value == nullptr) {
@@ -359,29 +427,61 @@ MaskSettingsLoad loadMaskSettingsFromSystem()
         return text;
     };
 #else
-    env = [](const char* name) -> std::optional<std::string> {
+    out.env = [](const char* name) -> std::optional<std::string> {
         const char* value = std::getenv(name);
         return value != nullptr ? std::optional<std::string>(value) : std::nullopt;
     };
 #endif
-    std::optional<std::string> text;
-    if (!file.empty()) {
-        std::ifstream in(file, std::ios::binary);
-        if (in) {
-            text = std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
-        }
-    }
     // C++17: u8string() is a std::string of UTF-8 bytes (the log is UTF-8).
-    return loadMaskSettings(text, file.u8string(), env);
+    out.pathForLog = file.u8string();
+    out.stat = [file]() -> std::optional<MaskFileStamp> {
+        if (file.empty()) {
+            return std::nullopt;
+        }
+        std::error_code error;
+        const auto modified = std::filesystem::last_write_time(file, error);
+        if (error) {
+            return std::nullopt;
+        }
+        const uintmax_t size = std::filesystem::file_size(file, error);
+        if (error) {
+            return std::nullopt;
+        }
+        MaskFileStamp stamp;
+        stamp.modified = static_cast<int64_t>(modified.time_since_epoch().count());
+        stamp.size = static_cast<uint64_t>(size);
+        return stamp;
+    };
+    out.read = [file]() -> std::optional<std::string> {
+        if (file.empty()) {
+            return std::nullopt;
+        }
+        std::ifstream in(file, std::ios::binary);
+        if (!in) {
+            return std::nullopt;  // no file, or the launcher has it open for writing
+        }
+        std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+        if (in.bad()) {
+            return std::nullopt;
+        }
+        return text;
+    };
+    return out;
+}
+
+MaskSettingsLoad loadMaskSettingsFromSystem()
+{
+    const MaskSettingsFile file = systemMaskSettingsFile();
+    return loadMaskSettings(file.read(), file.pathForLog, file.env);
 }
 
 std::string describeMaskSettings(const MaskSettings& s)
 {
     char text[400];
     std::snprintf(text, sizeof(text),
-        "mode=%s box_anchor=%s box_center_m=%.3f,%.3f,%.3f box_size_m=%.3f,%.3f,%.3f box_rotation_deg=%.1f,%.1f,%.1f force_alpha_one=%s near_m=%.3f far_m=%.1f pose_match_mm=%.2f pose_match_deg=%.2f",
+        "mode=%s box_anchor=%s box_center_m=%.3f,%.3f,%.3f box_size_m=%.3f,%.3f,%.3f box_rotation_deg=%.1f,%.1f,%.1f force_alpha_one=%s near_m=%.3f far_m=%.1f pose_match_mm=%.2f pose_match_deg=%.2f live_reload_ms=%u",
         toString(s.mode), toString(s.anchor), s.boxCenterM[0], s.boxCenterM[1], s.boxCenterM[2], s.boxSizeM[0], s.boxSizeM[1], s.boxSizeM[2],
-        s.boxRotationDeg[0], s.boxRotationDeg[1], s.boxRotationDeg[2], s.forceAlphaOne ? "true" : "false", s.nearM, s.farM, s.poseMatchMm, s.poseMatchDeg);
+        s.boxRotationDeg[0], s.boxRotationDeg[1], s.boxRotationDeg[2], s.forceAlphaOne ? "true" : "false", s.nearM, s.farM, s.poseMatchMm, s.poseMatchDeg, s.liveReloadMs);
     return text;
 }
 }  // namespace srxr

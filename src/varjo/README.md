@@ -25,7 +25,7 @@ Masking is off by default: an M3 build behaves like M2 (frames timed, passed thr
 
 ### Turning masking on
 
-Either one works. Both are read once, when the game creates its OpenXR instance, so restart the game after a change.
+Either one works. Both are read when the game creates its OpenXR instance. After that only the box's centre, size and rotation follow the file while the game runs (see "Live box" below); for any other key, restart the game.
 
 - A settings file, `%LOCALAPPDATA%\SimRacingXR\config\test-mask.cfg`:
 
@@ -46,14 +46,27 @@ If the file has a bad line, the layer refuses the whole file and uses the defaul
 | --- | --- | --- | --- |
 | `mode` | `off`, `passthrough`, `mask` | `passthrough` | `off`: the layer hooks nothing for this instance, not even the timing. `passthrough`: M2's behaviour. `mask`: cut the box |
 | `box_anchor` | `reference_space`, `first_head_pose` | `reference_space` | The space the box pose is in (see below) |
-| `box_center_m` | x, y, z (metres) | 0, -0.35, -0.5 | Box centre: +X right, +Y up, -Z forward |
-| `box_size_m` | width, height, depth (metres, > 0) | 0.6, 0.35, 0.4 | Full box sizes |
-| `box_rotation_deg` | yaw, pitch, roll (degrees) | 0, 0, 0 | About +Y, +X and +Z, applied in that order |
+| `box_center_m` | x, y, z (metres) | 0, -0.35, -0.5 | Box centre: +X right, +Y up, -Z forward. Live |
+| `box_size_m` | width, height, depth (metres, > 0, at most 5) | 0.6, 0.35, 0.4 | Full box sizes. Live. Sizes above 5 m are refused, so a bad file can't cover the whole view |
+| `box_rotation_deg` | yaw, pitch, roll (degrees, any finite value) | 0, 0, 0 | About +Y, +X and +Z, applied in that order. Live |
 | `force_alpha_one` | `true`, `false` | `true` | First write alpha 1 over the whole eye image. Without it, a game that writes alpha < 1 would show passthrough everywhere |
 | `near_m`, `far_m` | metres, 0 < near < far | 0.05, 100 | Projection planes for the mask draw (depth clip is off, so they barely matter) |
 | `pose_match_mm`, `pose_match_deg` | > 0 | 1, 0.1 | Views the mask was drawn with and views the game submits count as the same within these. Beyond them a frame counts as `pose mismatch` |
+| `live_reload_ms` | whole milliseconds, 0 to 10000 | 250 | How often the layer checks the file for a new box while the game runs. `0` turns the live box off |
+
+Keys marked Live follow the file while the game runs. All the others are read once, at instance creation.
 
 These are bootstrap settings: `test-mask.cfg`, the `SRXR_MASK_*` variables, and the renderer's fixed count of four GPU timing queries in flight (`kTimingSlots` in `D3D11MaskRenderer.cpp`). They have no JSON Schema yet. They move into pipeline.json (`render.route`), games.json, rig.json and diagnostics.json, with their schemas, once ConfigLoader exists (frontend-dev, IF-06, M4). The plan's rule, a new setting needs a schema change, is met then.
+
+### Live box (the launcher's sliders)
+
+In mode mask, `box_center_m`, `box_size_m` and `box_rotation_deg` follow `test-mask.cfg` while iRacing runs. The launcher's hole-size and tilt sliders write those keys, and the hole grows, shrinks and tilts within about `live_reload_ms` (250 ms by default), with no game restart.
+
+- **What needs a restart:** `mode`, `box_anchor`, `force_alpha_one`, `near_m`, `far_m`, `pose_match_mm`, `pose_match_deg` and `live_reload_ms`. If one of them changes in the file, the log says once which ones and that they need a game restart. The layer keeps the values it started with, and still applies the box keys from the same file.
+- **Environment variables still win.** The `SRXR_MASK_*` variables are read once, at instance creation, and applied again after every reload. So with `SRXR_MASK_BOX_SIZE_M` set, the size slider does nothing until the variable is removed and the game restarted.
+- **A bad file keeps the last good box.** If the file has a bad line (a size of 0, above 5 m or not a number, say), the log names the line and the field once, and the box in use stays. An empty file is ignored, in case the launcher has truncated it and not written it yet. If the file is deleted, the box in use stays.
+- **The log stays short.** A change logs one line, `Mask box now (live): size ... rotation ... centre ...`, at most once a second while a slider moves, and the value it settles on always comes last.
+- **How it works:** a small thread in the layer stats the file every `live_reload_ms`. It re-reads the file only when the write time or size changes, and skips a file that changes while it is being read. It publishes the new box through a lock-free sequence lock. The draw in xrReleaseSwapchainImage reads it once per frame without waiting, and multiplies a matrix into the mask transform. The mesh uploaded at session start never changes, so a new box costs no GPU resource and no allocation. The thread never calls OpenXR or D3D11. It starts with masking when the game creates its instance and is joined when the instance is destroyed. A writer should replace the file in one step (write a temporary file, then rename it over `test-mask.cfg`). A writer that truncates and then writes can leave a partial file for a moment. The layer refuses that file if it's bad, but a partial file that is still valid would apply the defaults for the keys it lacks until the next write.
 
 **The box's space.** With `reference_space` the box pose is in the space iRacing locates its views in and submits its frame in. For iRacing that is expected to be LOCAL, whose origin is your head at the last recentre, with -Z forward. So sit in your driving position, recentre (iRacing's or Varjo Base's recentre), and the default box sits 35 cm below your eyes and 50 cm ahead: where your hands are on the rim. Move it with `box_center_m` and resize it with `box_size_m` without a rebuild. If the game uses a floor-level STAGE space instead (the box then shows up near the floor), use `first_head_pose`. The box then sits relative to your head pose at the first frame of the session, kept level, so be in the driving position when the session starts.
 
@@ -95,10 +108,12 @@ Besides M2's timing line, mode mask writes these lines:
 
 ```
 Mask settings used: mode=mask box_anchor=reference_space box_center_m=0.000,-0.350,-0.500 ...
+Live box on: box_center_m, box_size_m and box_rotation_deg follow the settings file, checked every 250 ms; the other keys need a game restart
 Masking armed: D3D11 session, ALPHA_BLEND offered, box mesh 8 vertices 36 indices, ...
 Swapchain ready for masking: format 29, 2208x2112, array 1, 3 images
 Masking on: first masked frame submitted with ALPHA_BLEND and source alpha (box anchor reference_space)
 mask on | masked 90 of 90 frames | unmasked because - | draw cpu ms mean 0.0400 max 0.0900 | gpu ms mean 0.0300 max 0.0500 (88) | pose mismatch 0 | lock misses 0
+Mask box now (live): size 0.800 x 0.350 x 0.400 m, rotation yaw 0.0 pitch 15.0 roll 0.0 deg, centre 0.000, -0.350, -0.500 m
 ```
 
 The `mask` line comes once a second. `draw cpu ms` is the layer's CPU time in the draw inside xrReleaseSwapchainImage. That time is not part of the `layer ms per frame` figure on the timing line, so add the two to check SR-07's 0.3 ms. `gpu ms` comes from D3D11 timestamp queries around the draw (SR-07: 0.5 ms). `pose mismatch` counts frames where the views the mask was drawn with differ from the submitted views by more than `pose_match_mm` or `pose_match_deg` (1 mm or 0.1 degrees by default). A game that locates the next frame's views before it releases this frame's image would show it, and the box would then lag your head by a frame.
@@ -111,6 +126,7 @@ The `mask` line comes once a second. `draw cpu ms` is the layer's CPU time in th
 4. Turning your head keeps the box fixed in the cockpit (it doesn't swim with your head). A small lag would show as `pose mismatch` counts.
 5. No license notification from Varjo Base (ST-08).
 6. Note `draw cpu ms` and `gpu ms` from the mask lines for SR-07.
+7. Move the launcher's hole-size and tilt sliders while driving. The hole follows within about a quarter of a second, with no stutter, and the log shows `Mask box now (live)` lines, at most one a second.
 
 If the box shows black instead of passthrough, the runtime is ignoring alpha: check the log for `Masking on` and for any `cause:`.
 
@@ -119,5 +135,5 @@ If the box shows black instead of passthrough, the runtime is ignoring alpha: ch
 - The first frame of a session (and the first after the game changes its swapchain layout) is not masked. The layout is learned from each xrEndFrame, and the image may not be written after its release.
 - D3D11 only. D3D12 and DXVK (Vulkan) games log the cause and pass through. They come in M14 and M15.
 - One session and one stereo projection layer (the game's first). More than 16 swapchains, or more than 16 composition layers in a frame, are passed through unmasked.
-- The box is hard-coded (one box, from the settings above). rig.json's primitives replace it in M4.
+- One box, from the settings above. Only its centre, size and rotation are live. rig.json's primitives replace it in M4.
 - Hard mask edges, with no anti-aliasing.
