@@ -43,6 +43,7 @@ FrameHookSettings bootstrapFrameHookSettings()
     settings.makeMaskRenderer = &makeD3D11MaskRenderer;
     settings.maskSettingsFile = &systemMaskSettingsFile;
     settings.maskReloadLogIntervalNs = 1000000000;  // one box line a second while a slider moves
+    settings.rigMaskSource = &systemRigMaskSource;
     settings.maskWatcherThread = true;
     return settings;
 }

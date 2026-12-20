@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <cstdarg>
+#include <cstdint>
 #include <cstdio>
 #include <optional>
 
@@ -208,6 +209,47 @@ bool buildMaskMesh(const std::vector<LayerMask>& masks, const MaskMeshLimits& li
             mesh.positions.size() - firstVertex, mesh.indices.size() - firstIndex));
     }
     return report.drawn > 0;
+}
+
+void MaskMeshStore::reserve(std::size_t vertices, std::size_t indices)
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_mesh.positions.reserve(vertices);
+    m_mesh.indices.reserve(indices);
+    m_alphas.reserve(vertices);
+}
+
+bool MaskMeshStore::publish(const detection::Mesh& mesh, const std::vector<float>& alphas, const MaskMeshCounts& counts)
+{
+    if (alphas.size() != mesh.positions.size() || mesh.positions.size() > UINT32_MAX || mesh.indices.size() > UINT32_MAX) {
+        return false;
+    }
+    std::lock_guard<std::mutex> lock(m_mutex);
+    m_mesh.positions.assign(mesh.positions.begin(), mesh.positions.end());  // within the reserved capacity: no allocation
+    m_mesh.indices.assign(mesh.indices.begin(), mesh.indices.end());
+    m_alphas.assign(alphas.begin(), alphas.end());
+    m_counts = counts;
+    ++m_generation;
+    return true;
+}
+
+uint64_t MaskMeshStore::generation() const
+{
+    std::lock_guard<std::mutex> lock(m_mutex);
+    return m_generation;
+}
+
+MaskMeshView MaskMeshStore::viewLocked() const
+{
+    static_assert(sizeof(detection::Vec3) == 3 * sizeof(float), "the mesh positions are packed floats");
+    MaskMeshView view;
+    view.positions = m_mesh.positions.empty() ? nullptr : reinterpret_cast<const float*>(m_mesh.positions.data());
+    view.alphas = m_alphas.empty() ? nullptr : m_alphas.data();
+    view.indices = m_mesh.indices.empty() ? nullptr : m_mesh.indices.data();
+    view.vertexCount = static_cast<uint32_t>(m_mesh.positions.size());
+    view.indexCount = static_cast<uint32_t>(m_mesh.indices.size());
+    view.counts = m_counts;
+    return view;
 }
 
 std::vector<LayerMask> layerMasksFromSettings(const MaskSettings& settings)
