@@ -17,6 +17,11 @@
 // (CheckFormatSupport BLENDABLE) is refused in addSwapchain. Feature level 10_0 and
 // vs_4_0 / ps_4_0 as in M3, so WARP still runs UT-14.
 //
+// Mesh buffers: D3D11_USAGE_DEFAULT, made at session start at the capacity in
+// MaskSessionDesc (else the initial mesh's size). updateMesh copies a new mesh's used
+// part in with UpdateSubresource on the render thread (M4: rig.json changed), so the
+// mesh can change while the game runs without creating anything.
+//
 // Shaders: HLSL embedded in the .cpp, compiled once at session start with D3DCompile
 // from d3dcompiler_47.dll, loaded with LoadLibrary rather than imported, so a missing
 // compiler is a logged fallback to pass-through, never a layer DLL that fails to load.

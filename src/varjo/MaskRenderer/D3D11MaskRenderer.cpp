@@ -99,12 +99,17 @@ public:
     bool addSwapchain(uint64_t key, const MaskSwapchainDesc& desc, void* const* textures, uint32_t textureCount, MaskRendererError& error) override;
     void removeSwapchain(uint64_t key) override;
     bool draw(uint64_t key, uint32_t imageIndex, const MaskEyeDraw* eyes, uint32_t eyeCount, MaskRendererError& error) override;
+    bool updateMesh(const MaskMeshData& mesh, MaskRendererError& error) override;
     void takeTiming(MaskTiming& timing) override;
     void endSession() override;
 
 private:
     bool compile(pD3DCompile compileFn, const char* entry, const char* target, ComPtr<ID3DBlob>& code, MaskRendererError& error);
     void collectTiming();
+    // A DEFAULT-usage buffer of capacityBytes holding usedBytes of data (nullptr: zeros)
+    // and zeros after them. Session start only (it may allocate the padding).
+    bool makeMeshBuffer(UINT bindFlags, const void* data, size_t usedBytes, size_t capacityBytes, ComPtr<ID3D11Buffer>& buffer, const char* what,
+        MaskRendererError& error);
 
     ComPtr<ID3D11Device> m_device;
     ComPtr<ID3D11Device1> m_device1;
@@ -125,7 +130,9 @@ private:
     ComPtr<ID3D11BlendState> m_blendMin;      // mask mesh: alpha = min(mask, image)
     ComPtr<ID3D11RasterizerState> m_rasterizer;
     ComPtr<ID3D11DepthStencilState> m_depth;
-    uint32_t m_indexCount = 0;
+    uint32_t m_vertexCapacity = 0;  // what the mesh buffers hold room for
+    uint32_t m_indexCapacity = 0;
+    uint32_t m_indexCount = 0;      // the mesh in use; 0: nothing to cut
     bool m_forceAlphaOne = true;
     bool m_started = false;
 
@@ -152,6 +159,31 @@ bool D3D11MaskRenderer::compile(pD3DCompile compileFn, const char* entry, const 
     return true;
 }
 
+bool D3D11MaskRenderer::makeMeshBuffer(UINT bindFlags, const void* data, size_t usedBytes, size_t capacityBytes, ComPtr<ID3D11Buffer>& buffer,
+    const char* what, MaskRendererError& error)
+{
+    std::vector<unsigned char> padded;  // session start only
+    const void* initial = data;
+    if (data == nullptr || usedBytes < capacityBytes) {
+        padded.assign(capacityBytes, 0);
+        if (data != nullptr && usedBytes > 0) {
+            std::memcpy(padded.data(), data, usedBytes);
+        }
+        initial = padded.data();
+    }
+    D3D11_BUFFER_DESC desc = {};
+    desc.Usage = D3D11_USAGE_DEFAULT;  // updateMesh rewrites it with UpdateSubresource
+    desc.ByteWidth = static_cast<UINT>(capacityBytes);
+    desc.BindFlags = bindFlags;
+    const D3D11_SUBRESOURCE_DATA init = {initial, 0, 0};
+    const HRESULT hr = m_device->CreateBuffer(&desc, &init, buffer.ReleaseAndGetAddressOf());
+    if (FAILED(hr)) {
+        error.set("creating the mask %s buffer (%zu bytes) failed, hr 0x%08lX", what, capacityBytes, static_cast<unsigned long>(hr));
+        return false;
+    }
+    return true;
+}
+
 bool D3D11MaskRenderer::startSession(const MaskSessionDesc& desc, MaskRendererError& error)
 {
     endSession();
@@ -164,8 +196,21 @@ bool D3D11MaskRenderer::startSession(const MaskSessionDesc& desc, MaskRendererEr
         error.set("no D3D11 device in the session's graphics binding");
         return false;
     }
-    if (desc.positions == nullptr || desc.vertexCount == 0 || desc.indices == nullptr || desc.indexCount == 0 || desc.indexCount % 3 != 0) {
-        error.set("empty or malformed mask mesh (%u vertices, %u indices)", desc.vertexCount, desc.indexCount);
+    // The buffers hold the larger of the capacity and the initial mesh. An empty initial
+    // mesh needs a capacity (a later updateMesh fills it).
+    const uint32_t vertexCapacity = desc.vertexCapacity > desc.vertexCount ? desc.vertexCapacity : desc.vertexCount;
+    const uint32_t indexCapacity = desc.indexCapacity > desc.indexCount ? desc.indexCapacity : desc.indexCount;
+    const bool emptyMesh = desc.vertexCount == 0 && desc.indexCount == 0;
+    const bool malformed = (desc.vertexCount == 0) != (desc.indexCount == 0) || desc.indexCount % 3 != 0 ||
+        (desc.vertexCount > 0 && desc.positions == nullptr) || (desc.indexCount > 0 && desc.indices == nullptr);
+    if (malformed || vertexCapacity == 0 || indexCapacity == 0 || indexCapacity % 3 != 0 || (emptyMesh && (desc.vertexCapacity == 0 || desc.indexCapacity == 0))) {
+        error.set("empty or malformed mask mesh (%u vertices, %u indices, capacity %u and %u)", desc.vertexCount, desc.indexCount, desc.vertexCapacity,
+            desc.indexCapacity);
+        return false;
+    }
+    // Byte sizes must fit a UINT ByteWidth (D3D11 caps buffers far lower anyway).
+    if (static_cast<uint64_t>(vertexCapacity) * 3u * sizeof(float) > 0xFFFFFFFFull || static_cast<uint64_t>(indexCapacity) * sizeof(uint32_t) > 0xFFFFFFFFull) {
+        error.set("mask mesh capacity too large (%u vertices, %u indices)", vertexCapacity, indexCapacity);
         return false;
     }
     for (uint32_t i = 0; desc.alphas != nullptr && i < desc.vertexCount; ++i) {
@@ -232,35 +277,20 @@ bool D3D11MaskRenderer::startSession(const MaskSessionDesc& desc, MaskRendererEr
         return fail();
     }
 
-    // The mesh, uploaded once (the masks don't move; their anchor goes into the matrix).
+    // The mesh, uploaded with the buffers' creation (a device call, safe off the render
+    // thread). The masks don't move: their anchor goes into the matrix. The buffers are
+    // made at capacity, so updateMesh can replace the mesh with UpdateSubresource on the
+    // render thread without creating anything. The alphas are a second vertex stream;
+    // all 0 (the M3 hole) when the desc has none.
+    if (!makeMeshBuffer(D3D11_BIND_VERTEX_BUFFER, desc.positions, static_cast<size_t>(desc.vertexCount) * 3 * sizeof(float),
+            static_cast<size_t>(vertexCapacity) * 3 * sizeof(float), m_vertices, "vertex", error) ||
+        !makeMeshBuffer(D3D11_BIND_VERTEX_BUFFER, desc.alphas, static_cast<size_t>(desc.vertexCount) * sizeof(float),
+            static_cast<size_t>(vertexCapacity) * sizeof(float), m_alphas, "alpha", error) ||
+        !makeMeshBuffer(D3D11_BIND_INDEX_BUFFER, desc.indices, static_cast<size_t>(desc.indexCount) * sizeof(uint32_t),
+            static_cast<size_t>(indexCapacity) * sizeof(uint32_t), m_indices, "index", error)) {
+        return fail();
+    }
     D3D11_BUFFER_DESC buffer = {};
-    buffer.Usage = D3D11_USAGE_IMMUTABLE;
-    buffer.ByteWidth = desc.vertexCount * 3 * sizeof(float);
-    buffer.BindFlags = D3D11_BIND_VERTEX_BUFFER;
-    D3D11_SUBRESOURCE_DATA data = {desc.positions, 0, 0};
-    if (FAILED(hr = m_device->CreateBuffer(&buffer, &data, m_vertices.GetAddressOf()))) {
-        error.set("creating the mask vertex buffer failed, hr 0x%08lX", static_cast<unsigned long>(hr));
-        return fail();
-    }
-    // The alphas, a second vertex stream; all 0 (the M3 hole) when the desc has none.
-    std::vector<float> zeroAlphas;  // session start only
-    if (desc.alphas == nullptr) {
-        zeroAlphas.assign(desc.vertexCount, 0.0f);
-    }
-    buffer.ByteWidth = desc.vertexCount * static_cast<UINT>(sizeof(float));
-    data.pSysMem = desc.alphas != nullptr ? desc.alphas : zeroAlphas.data();
-    if (FAILED(hr = m_device->CreateBuffer(&buffer, &data, m_alphas.GetAddressOf()))) {
-        error.set("creating the mask alpha buffer failed, hr 0x%08lX", static_cast<unsigned long>(hr));
-        return fail();
-    }
-    buffer.ByteWidth = desc.indexCount * sizeof(uint32_t);
-    buffer.BindFlags = D3D11_BIND_INDEX_BUFFER;
-    data.pSysMem = desc.indices;
-    if (FAILED(hr = m_device->CreateBuffer(&buffer, &data, m_indices.GetAddressOf()))) {
-        error.set("creating the mask index buffer failed, hr 0x%08lX", static_cast<unsigned long>(hr));
-        return fail();
-    }
-    buffer = {};
     buffer.Usage = D3D11_USAGE_DEFAULT;
     buffer.ByteWidth = 16 * sizeof(float);
     buffer.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
@@ -313,6 +343,8 @@ bool D3D11MaskRenderer::startSession(const MaskSessionDesc& desc, MaskRendererEr
         }
     }
 
+    m_vertexCapacity = vertexCapacity;
+    m_indexCapacity = indexCapacity;
     m_indexCount = desc.indexCount;
     m_forceAlphaOne = desc.forceAlphaOne;
     m_swapchains.reserve(kSwapchainReserve);
@@ -519,12 +551,14 @@ bool D3D11MaskRenderer::draw(uint64_t key, uint32_t imageIndex, const MaskEyeDra
             m_context->Draw(3, 0);
         }
         m_context->UpdateSubresource(m_constants.Get(), 0, nullptr, eye.clipFromMesh, 0, 0);
-        m_context->OMSetBlendState(m_blendMin.Get(), blendFactor, 0xFFFFFFFFu);
-        m_context->IASetInputLayout(m_layout.Get());
-        m_context->IASetVertexBuffers(0, 2, vertexBuffers, strides, offsets);
-        m_context->VSSetShader(m_vsMesh.Get(), nullptr, 0);
-        m_context->PSSetShader(m_psMask.Get(), nullptr, 0);
-        m_context->DrawIndexed(m_indexCount, 0, 0);
+        if (m_indexCount > 0) {  // an empty mesh (updateMesh) cuts nothing
+            m_context->OMSetBlendState(m_blendMin.Get(), blendFactor, 0xFFFFFFFFu);
+            m_context->IASetInputLayout(m_layout.Get());
+            m_context->IASetVertexBuffers(0, 2, vertexBuffers, strides, offsets);
+            m_context->VSSetShader(m_vsMesh.Get(), nullptr, 0);
+            m_context->PSSetShader(m_psMask.Get(), nullptr, 0);
+            m_context->DrawIndexed(m_indexCount, 0, 0);
+        }
     }
 
     // Unbind the game's image from the renderer's state before handing the game its state back.
@@ -535,6 +569,44 @@ bool D3D11MaskRenderer::draw(uint64_t key, uint32_t imageIndex, const MaskEyeDra
         slot->pending = true;
     }
     m_context->SwapDeviceContextState(gameState.Get(), nullptr);
+    return true;
+}
+
+bool D3D11MaskRenderer::updateMesh(const MaskMeshData& mesh, MaskRendererError& error)
+{
+    if (!m_started) {
+        error.set("renderer not started");
+        return false;
+    }
+    if (mesh.vertexCount > m_vertexCapacity || mesh.indexCount > m_indexCapacity) {
+        error.set("mask mesh of %u vertices and %u indices exceeds the capacity of %u and %u", mesh.vertexCount, mesh.indexCount, m_vertexCapacity,
+            m_indexCapacity);
+        return false;
+    }
+    if ((mesh.vertexCount == 0) != (mesh.indexCount == 0) || mesh.indexCount % 3 != 0 ||
+        (mesh.vertexCount > 0 && (mesh.positions == nullptr || mesh.alphas == nullptr)) || (mesh.indexCount > 0 && mesh.indices == nullptr)) {
+        error.set("malformed mask mesh update (%u vertices, %u indices)", mesh.vertexCount, mesh.indexCount);
+        return false;
+    }
+    for (uint32_t i = 0; i < mesh.vertexCount; ++i) {
+        const float alpha = mesh.alphas[i];
+        if (!(alpha >= 0.0f && alpha <= 1.0f)) {  // also false for NaN
+            error.set("mask vertex %u has alpha %g, outside 0..1", i, static_cast<double>(alpha));
+            return false;
+        }
+    }
+    if (mesh.vertexCount > 0) {
+        // Only the used range; the rest of each buffer is never drawn. Immediate context,
+        // render thread (MaskRenderer.h): the copy is ordered before the next draw.
+        // D3D11_BOX: left, top, front, right, bottom, back (bytes along x for a buffer).
+        const D3D11_BOX positions = {0, 0, 0, mesh.vertexCount * 3u * static_cast<UINT>(sizeof(float)), 1, 1};
+        const D3D11_BOX alphas = {0, 0, 0, mesh.vertexCount * static_cast<UINT>(sizeof(float)), 1, 1};
+        const D3D11_BOX indices = {0, 0, 0, mesh.indexCount * static_cast<UINT>(sizeof(uint32_t)), 1, 1};
+        m_context->UpdateSubresource(m_vertices.Get(), 0, &positions, mesh.positions, 0, 0);
+        m_context->UpdateSubresource(m_alphas.Get(), 0, &alphas, mesh.alphas, 0, 0);
+        m_context->UpdateSubresource(m_indices.Get(), 0, &indices, mesh.indices, 0, 0);
+    }
+    m_indexCount = mesh.indexCount;
     return true;
 }
 
@@ -553,6 +625,9 @@ void D3D11MaskRenderer::takeTiming(MaskTiming& timing)
 void D3D11MaskRenderer::endSession()
 {
     m_started = false;
+    m_vertexCapacity = 0;
+    m_indexCapacity = 0;
+    m_indexCount = 0;
     m_swapchains.clear();
     for (TimingSlot& slot : m_slots) {
         slot = TimingSlot{};

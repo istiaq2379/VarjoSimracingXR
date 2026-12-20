@@ -56,6 +56,11 @@ struct FakeRenderer {
     float meshAlphas[kMaxRecordedMeshVertices] = {};
     uint32_t meshIndexCount = 0;
     uint32_t meshIndices[kMaxRecordedMeshIndices] = {};
+    bool updateMeshResult = true;  // set by the test: false makes updateMesh fail
+    int updateMeshCalls = 0;       // every call, failed ones included
+    srxr::MaskMeshData lastUpdate; // the latest call's counts; its pointers are cleared (the layer may reuse its arrays)
+    float lastUpdatePositions[3 * kMaxRecordedMeshVertices] = {};  // copies of the latest call's first vertices
+    float lastUpdateAlphas[kMaxRecordedMeshVertices] = {};
     int addSwapchainCalls = 0;
     uint32_t swapchainCount = 0;
     FakeRendererSwapchain swapchains[kMaxFakeRendererSwapchains];
