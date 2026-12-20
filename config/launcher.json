@@ -17,6 +17,7 @@
   ],
   "testMaskPanel": {
     "writeIntervalMs": 100,
+    "maxBoxSizeM": 5.0,
     "defaults": {
       "mode": "passthrough",
       "boxCenterM": [0.0, -0.35, -0.5],

@@ -907,3 +907,59 @@ TEST(TestMaskLayerRoundTrip, UT36_BundledDefaultsMatchTheLayersDefaults)
         EXPECT_FLOAT_EQ(d.boxRotationDeg[i], r.config.defaults.rotationDeg[i]) << i;
     }
 }
+
+// ---- The layer's size limit and failed writes (review findings 3 and 4) -----------------
+
+TEST(TestMaskLimits, UT36_SizesAboveTheLayersLimitAreClampedAndTheLayerAcceptsTheFile)
+{
+    const PanelConfigResult cfg = parsePanelConfig(shippedLauncherJson());
+    ASSERT_TRUE(cfg.ok) << cfg.error;
+    EXPECT_FLOAT_EQ(srxr::kMaxMaskBoxSizeM, cfg.config.maxBoxSizeM);
+
+    PanelState s = PanelState::fromValues(layerDefaults());
+    s.baseSizeM[0] = 2.0f;  // e.g. read from the file
+    s.scalePercent = 300.0f;
+    BoxValues v = s.toValues();
+    EXPECT_TRUE(clampBoxSize(v, cfg.config.maxBoxSizeM));
+    EXPECT_FLOAT_EQ(cfg.config.maxBoxSizeM, v.sizeM[0]);
+    EXPECT_FLOAT_EQ(0.35f * 3.0f, v.sizeM[1]);
+    EXPECT_FALSE(clampBoxSize(v, cfg.config.maxBoxSizeM));
+    BoxValues unlimited = s.toValues();
+    EXPECT_FALSE(clampBoxSize(unlimited, 0.0f));
+
+    srxr::MaskSettings layer = srxr::defaultMaskSettings();
+    std::string error;
+    EXPECT_TRUE(srxr::parseMaskSettingsText(newFileText(v), layer, error)) << error;
+
+    // A file above the limit is unreadable for the launcher, as for the layer.
+    EXPECT_TRUE(parseTestMaskText("box_size_m = 6, 1, 1\n", layerDefaults()).ok);
+    EXPECT_FALSE(parseTestMaskText("box_size_m = 6, 1, 1\n", layerDefaults(), cfg.config.maxBoxSizeM).ok);
+    EXPECT_TRUE(parseTestMaskText("box_size_m = 5, 1, 1\n", layerDefaults(), cfg.config.maxBoxSizeM).ok);
+
+    // Ranges that could pass the limit, or a larger default, are refused.
+    for (const auto& c : {std::make_pair(std::string("\"maxBoxSizeM\": 5.0"), std::string("\"maxBoxSizeM\": 4.0")),
+                          std::make_pair(std::string("\"maxBoxSizeM\": 5.0"), std::string("\"maxBoxSizeM\": 0")),
+                          std::make_pair(std::string("\"maxBoxSizeM\": 5.0,"), std::string(""))}) {
+        SCOPED_TRACE(c.second);
+        const PanelConfigResult r = parsePanelConfig(shippedWith(c.first, c.second));
+        EXPECT_FALSE(r.ok);
+        EXPECT_NE(std::string::npos, r.error.find("testMaskPanel")) << r.error;
+    }
+}
+
+TEST(TestMaskLimits, UT36_AFailedWriteStaysPendingAndIsRetriedAfterTheInterval)
+{
+    WriteThrottle t(100);
+    t.changed();
+    ASSERT_TRUE(t.shouldWrite(0, false));
+    t.failed(0);  // the write on release failed
+    EXPECT_TRUE(t.pending());
+    EXPECT_TRUE(t.lastFailed());
+    EXPECT_FALSE(t.shouldWrite(50, false));  // rate-limited even though the slider is released
+    EXPECT_TRUE(t.shouldWrite(100, false));
+    t.written(100);
+    EXPECT_FALSE(t.pending());
+    EXPECT_FALSE(t.lastFailed());
+    t.changed();
+    EXPECT_TRUE(t.shouldWrite(101, false));  // after a success, a release writes at once again
+}

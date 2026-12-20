@@ -47,14 +47,20 @@
     "testMaskPanel": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["writeIntervalMs", "defaults", "ranges"],
+      "required": ["writeIntervalMs", "maxBoxSizeM", "defaults", "ranges"],
       "properties": {
         "writeIntervalMs": {
           "type": "integer",
           "minimum": 10,
           "maximum": 2000,
           "default": 100,
-          "description": "While a slider is dragged, test-mask.cfg is written at most once per this many milliseconds, and once more when it is released."
+          "description": "While a slider is dragged, test-mask.cfg is written at most once per this many milliseconds, and once more when it is released. A failed write is tried again after this long."
+        },
+        "maxBoxSizeM": {
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "default": 5.0,
+          "description": "The layer's limit on each of box_size_m's values (kMaxMaskBoxSizeM in src/varjo/FrameHook/MaskSettings.h, 5 m); the layer refuses a whole file with a bigger one. The launcher clamps each written size to it and says so. ranges.boxSizeCm.max x ranges.holeScalePercent.max and defaults.boxSizeM must not exceed it (the launcher checks this; JSON Schema can't)."
         },
         "defaults": {
           "type": "object",

@@ -51,7 +51,7 @@ private:
     void writeRunLog(const StatusSnapshot& s, const std::vector<std::string>& acceptedWarnings);
     void applyPaths();
     void readTestMaskFile();   // (re)reads test-mask.cfg into the sliders, dropping unwritten changes
-    void writeTestMaskFile();  // merges the sliders' values into test-mask.cfg now
+    bool writeTestMaskFile();  // merges the sliders' values into test-mask.cfg now; false when it failed
 
     void* hwnd_;
     LauncherPaths paths_;

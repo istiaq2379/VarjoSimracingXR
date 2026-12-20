@@ -152,7 +152,7 @@ PanelConfigResult parsePanelConfig(std::string_view launcherJsonText)
         result.error = check.error();
         return result;
     };
-    if (!check.object(*section, s, {"writeIntervalMs", "defaults", "ranges"})) {
+    if (!check.object(*section, s, {"writeIntervalMs", "maxBoxSizeM", "defaults", "ranges"})) {
         return done();
     }
 
@@ -167,6 +167,15 @@ PanelConfigResult parsePanelConfig(std::string_view launcherJsonText)
         return done();
     }
     c.writeIntervalMs = static_cast<std::int64_t>(interval.number);
+
+    const json::Value& maxSize = *section->find("maxBoxSizeM");
+    if (!check.number(maxSize, s + ".maxBoxSizeM", c.maxBoxSizeM)) {
+        return done();
+    }
+    if (!(c.maxBoxSizeM > 0.0f)) {
+        check.fail(maxSize, s + ".maxBoxSizeM", "must be greater than 0");
+        return done();
+    }
 
     const json::Value& ranges = *section->find("ranges");
     const std::string r = s + ".ranges";
@@ -201,6 +210,15 @@ PanelConfigResult parsePanelConfig(std::string_view launcherJsonText)
             check.fail(size.items[k], d + ".boxSizeM[" + std::to_string(k) + "]", "must be greater than 0");
             return done();
         }
+        if (c.defaults.sizeM[k] > c.maxBoxSizeM) {
+            check.fail(size.items[k], d + ".boxSizeM[" + std::to_string(k) + "]", "must be at most maxBoxSizeM");
+            return done();
+        }
+    }
+    if (c.boxSizeCm.max / 100.0f * c.holeScalePercent.max / 100.0f > c.maxBoxSizeM) {
+        check.fail(*ranges.find("holeScalePercent"), r + ".holeScalePercent.max",
+                   "times boxSizeCm.max gives a size above maxBoxSizeM (the layer's limit)");
+        return done();
     }
     if (!check.inside(center, d + ".boxCenterM", c.defaults.centerM, 100.0f, c.boxCenterCm, r + ".boxCenterCm") ||
         !check.inside(size, d + ".boxSizeM", c.defaults.sizeM, 100.0f, c.boxSizeCm, r + ".boxSizeCm") ||

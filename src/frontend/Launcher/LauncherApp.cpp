@@ -427,7 +427,8 @@ void LauncherApp::drawBench(const StatusSnapshot& s)
 
 void LauncherApp::readTestMaskFile()
 {
-    const testmask::LoadResult r = testmask::loadTestMaskFile(testMaskFile_, testMaskConfig_.config.defaults);
+    const testmask::LoadResult r =
+        testmask::loadTestMaskFile(testMaskFile_, testMaskConfig_.config.defaults, testMaskConfig_.config.maxBoxSizeM);
     testMaskFileExists_ = r.exists;
     testMaskReadError_ = r.ok ? std::string() : (r.error.empty() ? std::string("unknown error") : r.error);
     testMaskReadWarnings_ = r.warnings;
@@ -437,12 +438,13 @@ void LauncherApp::readTestMaskFile()
     testMaskInfo_.clear();
 }
 
-void LauncherApp::writeTestMaskFile()
+bool LauncherApp::writeTestMaskFile()
 {
-    const testmask::WriteResult r = testmask::writeTestMaskFile(testMaskFile_, testMask_.toValues(), win::replaceFile);
+    const testmask::WriteResult r = testmask::writeTestMaskFile(testMaskFile_, testMask_.toValues(), win::replaceFile,
+                                                                testMaskConfig_.config.maxBoxSizeM);
     if (!r.ok) {
-        testMaskWriteError_ = "Can't write " + pathToUtf8(testMaskFile_) + ": " + r.error;
-        return;
+        testMaskWriteError_ = "Can't write " + pathToUtf8(testMaskFile_) + ": " + r.error + " (tried again after a moment)";
+        return false;
     }
     testMaskWriteError_.clear();
     testMaskFileExists_ = true;
@@ -450,6 +452,7 @@ void LauncherApp::writeTestMaskFile()
         testMaskInfo_ = "Replaced the unreadable test-mask.cfg with a new one; the old one is kept as " + pathToUtf8(r.backup) + ".";
     }
     testMaskReadError_.clear();
+    return true;
 }
 
 void LauncherApp::drawTestMask()
@@ -484,7 +487,8 @@ void LauncherApp::drawTestMask()
     for (const std::string& w : testMaskReadWarnings_) {
         wrappedColored(kAmber, w);
     }
-    wrappedColored(kGrey, "Size, tilt and position reach a running game within about 250 ms. Mode needs the game restarted. "
+    wrappedColored(kGrey, "Size, tilt and position reach a running game at the layer's next check of the file (its live_reload_ms "
+                          "setting). Mode needs the game restarted. "
                           "Ranges and defaults: " + pathToUtf8(testMaskConfig_.source) + " (testMaskPanel).");
 
     bool changed = false;
@@ -565,17 +569,28 @@ void LauncherApp::drawTestMask()
     const std::int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
                                    std::chrono::steady_clock::now().time_since_epoch())
                                    .count();
+    // A failed write stays pending and is tried again after the interval (the error stays shown).
     if (testMaskThrottle_.shouldWrite(nowMs, editing)) {
-        writeTestMaskFile();
-        testMaskThrottle_.written(nowMs);
+        if (writeTestMaskFile()) {
+            testMaskThrottle_.written(nowMs);
+        } else {
+            testMaskThrottle_.failed(nowMs);
+        }
     }
 
-    const testmask::BoxValues v = testMask_.toValues();
+    // What is written: sizes above the layer's limit are clamped to it (clampBoxSize).
+    testmask::BoxValues v = testMask_.toValues();
+    const bool sizeClamped = testmask::clampBoxSize(v, c.maxBoxSizeM);
     ImGui::TextColored(kGrey, "box_size_m = %s (%.0f %% of the base)", testmask::managedValueText(testmask::kKeySize, v).c_str(),
                        testMask_.scalePercent);
     ImGui::TextColored(kGrey, "box_rotation_deg = %s   box_center_m = %s",
                        testmask::managedValueText(testmask::kKeyRotation, v).c_str(),
                        testmask::managedValueText(testmask::kKeyCenter, v).c_str());
+    if (sizeClamped) {
+        wrappedColored(kAmber, "A size is above the layer's limit of " + testmask::formatNumber(c.maxBoxSizeM, 2) +
+                                   " m and is written as " + testmask::formatNumber(c.maxBoxSizeM, 2) +
+                                   " m (the layer would refuse the whole file). Lower Hole size or the base size.");
+    }
     if (!testMaskWriteError_.empty()) {
         wrappedColored(kRed, testMaskWriteError_);
     }

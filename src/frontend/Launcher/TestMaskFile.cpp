@@ -289,7 +289,22 @@ std::filesystem::path testMaskFilePath(const std::filesystem::path& dataRoot)
 
 // ---- Reading ---------------------------------------------------------------------------
 
-ParseResult parseTestMaskText(std::string_view text, const BoxValues& defaults)
+bool clampBoxSize(BoxValues& values, float maxSizeM)
+{
+    if (!(maxSizeM > 0.0f)) {
+        return false;
+    }
+    bool clamped = false;
+    for (float& size : values.sizeM) {
+        if (size > maxSizeM) {
+            size = maxSizeM;
+            clamped = true;
+        }
+    }
+    return clamped;
+}
+
+ParseResult parseTestMaskText(std::string_view text, const BoxValues& defaults, float maxSizeM)
 {
     ParseResult result;
     result.values = defaults;
@@ -328,9 +343,13 @@ ParseResult parseTestMaskText(std::string_view text, const BoxValues& defaults)
             expected = "three numbers x, y, z in metres";
             ok = parseTriple(value, next.centerM);
         } else if (key == kKeySize) {
-            expected = "three numbers > 0: width, height, depth in metres";
+            expected = maxSizeM > 0.0f ? "three numbers > 0 and at most the layer's limit: width, height, depth in metres"
+                                       : "three numbers > 0: width, height, depth in metres";
             float size[3] = {};
             ok = parseTriple(value, size) && size[0] > 0.0f && size[1] > 0.0f && size[2] > 0.0f;
+            if (ok && maxSizeM > 0.0f) {
+                ok = size[0] <= maxSizeM && size[1] <= maxSizeM && size[2] <= maxSizeM;
+            }
             if (ok) {
                 copy3(size, next.sizeM);
             }
@@ -478,15 +497,26 @@ bool WriteThrottle::shouldWrite(std::int64_t nowMs, bool editing) const
     if (!pending_) {
         return false;
     }
-    if (!editing || !lastWriteMs_) {
+    if (!lastWriteMs_) {
         return true;
     }
-    return nowMs - *lastWriteMs_ >= intervalMs_;
+    if (editing || lastFailed_) {
+        return nowMs - *lastWriteMs_ >= intervalMs_;
+    }
+    return true;
 }
 
 void WriteThrottle::written(std::int64_t nowMs)
 {
     pending_ = false;
+    lastFailed_ = false;
+    lastWriteMs_ = nowMs;
+}
+
+void WriteThrottle::failed(std::int64_t nowMs)
+{
+    pending_ = true;
+    lastFailed_ = true;
     lastWriteMs_ = nowMs;
 }
 
@@ -503,7 +533,7 @@ bool replaceFileStd(const std::filesystem::path& from, const std::filesystem::pa
     return true;
 }
 
-LoadResult loadTestMaskFile(const std::filesystem::path& file, const BoxValues& defaults)
+LoadResult loadTestMaskFile(const std::filesystem::path& file, const BoxValues& defaults, float maxSizeM)
 {
     LoadResult result;
     result.values = defaults;
@@ -522,7 +552,7 @@ LoadResult loadTestMaskFile(const std::filesystem::path& file, const BoxValues& 
         result.error = error;
         return result;
     }
-    const ParseResult parsed = parseTestMaskText(*text, defaults);
+    const ParseResult parsed = parseTestMaskText(*text, defaults, maxSizeM);
     result.ok = parsed.ok;
     result.values = parsed.values;
     result.error = parsed.error;
@@ -571,9 +601,12 @@ bool writeFileAtomic(const std::filesystem::path& file, const std::string& text,
     return true;
 }
 
-WriteResult writeTestMaskFile(const std::filesystem::path& file, const BoxValues& values, const ReplaceFileFn& replace)
+WriteResult writeTestMaskFile(const std::filesystem::path& file, const BoxValues& valuesIn, const ReplaceFileFn& replace,
+                              float maxSizeM)
 {
     WriteResult result;
+    BoxValues values = valuesIn;
+    result.sizeClamped = clampBoxSize(values, maxSizeM);
     std::error_code ec;
     std::string current;
     if (std::filesystem::exists(file, ec)) {
@@ -589,7 +622,7 @@ WriteResult writeTestMaskFile(const std::filesystem::path& file, const BoxValues
         return result;
     }
     std::string next;
-    if (!current.empty() && !parseTestMaskText(current, values).ok) {
+    if (!current.empty() && !parseTestMaskText(current, values, maxSizeM).ok) {
         std::filesystem::path backup = file;
         backup += ".bak";
         std::string backupError;
