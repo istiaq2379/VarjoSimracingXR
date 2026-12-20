@@ -38,7 +38,7 @@ Either one works. Both are read once, when the game creates its OpenXR instance,
 
 - Environment variables, which override the file: `SRXR_MASK_MODE=mask`, and so on for each key (`SRXR_MASK_BOX_CENTER_M=0,-0.35,-0.5`). srxr passes its own environment on to iRacing, so set them in the PowerShell window that runs srxr: `$env:SRXR_MASK_MODE = 'mask'`.
 
-If the file has a bad line, the layer refuses the whole file and uses the defaults (so masking stays off). The log names the line and the field. A bad variable is refused on its own. The log always lists the values in use.
+If the file has a bad line, the layer refuses the whole file and uses the defaults (so masking stays off). The log names the line and the field. A variable with a bad value is refused on its own. The rest are applied together and checked once, so a pair like `near_m` and `far_m` can be changed together. If that check fails, all the variables are refused. The log always lists the values in use.
 
 ### Settings
 
@@ -51,8 +51,9 @@ If the file has a bad line, the layer refuses the whole file and uses the defaul
 | `box_rotation_deg` | yaw, pitch, roll (degrees) | 0, 0, 0 | About +Y, +X and +Z, applied in that order |
 | `force_alpha_one` | `true`, `false` | `true` | First write alpha 1 over the whole eye image. Without it, a game that writes alpha < 1 would show passthrough everywhere |
 | `near_m`, `far_m` | metres, 0 < near < far | 0.05, 100 | Projection planes for the mask draw (depth clip is off, so they barely matter) |
+| `pose_match_mm`, `pose_match_deg` | > 0 | 1, 0.1 | Views the mask was drawn with and views the game submits count as the same within these. Beyond them a frame counts as `pose mismatch` |
 
-These are bootstrap settings. They move into pipeline.json (`render.route`), games.json and rig.json, with their schemas, once ConfigLoader exists (frontend-dev, IF-06). That is when they get a JSON Schema too (plan rule: a new setting needs a schema change).
+These are bootstrap settings: `test-mask.cfg`, the `SRXR_MASK_*` variables, and the renderer's fixed count of four GPU timing queries in flight (`kTimingSlots` in `D3D11MaskRenderer.cpp`). They have no JSON Schema yet. They move into pipeline.json (`render.route`), games.json, rig.json and diagnostics.json, with their schemas, once ConfigLoader exists (frontend-dev, IF-06, M4). The plan's rule, a new setting needs a schema change, is met then.
 
 **The box's space.** With `reference_space` the box pose is in the space iRacing locates its views in and submits its frame in. For iRacing that is expected to be LOCAL, whose origin is your head at the last recentre, with -Z forward. So sit in your driving position, recentre (iRacing's or Varjo Base's recentre), and the default box sits 35 cm below your eyes and 50 cm ahead: where your hands are on the rim. Move it with `box_center_m` and resize it with `box_size_m` without a rebuild. If the game uses a floor-level STAGE space instead (the box then shows up near the floor), use `first_head_pose`. The box then sits relative to your head pose at the first frame of the session, kept level, so be in the driving position when the session starts.
 
@@ -60,13 +61,33 @@ These are bootstrap settings. They move into pipeline.json (`render.route`), gam
 
 - **xrCreateSession:** the layer takes the game's `ID3D11Device` from `XrGraphicsBindingD3D11KHR`. It checks with `xrEnumerateEnvironmentBlendModes` that the system offers `ALPHA_BLEND`, builds the box mesh with srxr_detection's MaskGeometry, and creates every GPU resource once: shaders, states, the mesh buffers and the timing queries.
 - **xrCreateSwapchain:** the layer enumerates the images itself and creates one render target view per image and array slice. TYPELESS textures get a typed view of the game's format (sRGB included: alpha is never gamma-converted). A colour swapchain without an alpha channel (for example R11G11B10) or with MSAA can't be masked. That only matters if the game submits it as an eye.
-- **xrAcquireSwapchainImage** tracks which image the game holds. **xrLocateViews** keeps the eye poses and fields of view the game renders with.
-- **xrReleaseSwapchainImage** is where the mask is drawn, just before the call goes down, while the game still owns the image. The OpenXR spec gives the application the image only until it releases it, so xrEndFrame is too late. The draw goes on the game's immediate context inside the layer's own `ID3DDeviceContextState`, so none of the game's D3D11 state changes. Which eye sits where (swapchain, array slice, rectangle) is only known from the projection layer at xrEndFrame. The layer therefore uses the layout from the previous frame.
+- **xrAcquireSwapchainImage** and **xrWaitSwapchainImage** track which image the game holds. The mask only goes into the oldest acquired image, and only once the game has waited on it. **xrLocateViews** keeps the eye poses and fields of view the game renders with. It keeps only locates in the space of the previous frame's projection layer and ignores the others (a culling locate in another space, say).
+- **xrReleaseSwapchainImage** is where the mask is drawn, just before the call goes down, while the game still owns the image. The image leaves the layer's record only once the release succeeds. If the release fails, the layer no longer knows which image the game holds, so it stops drawing into that swapchain and masking falls back. The OpenXR spec gives the application the image only until it releases it, so xrEndFrame is too late. The draw goes on the game's immediate context inside the layer's own `ID3DDeviceContextState`, so none of the game's D3D11 state changes. Which eye sits where (swapchain, array slice, rectangle) is only known from the projection layer at xrEndFrame. The layer therefore uses the layout from the previous frame.
 - **xrEndFrame:** a frame is submitted masked only when both eyes were drawn this frame with exactly the layout the game submits. The layer copies the game's frame info and projection layer into storage it owns, so the game's structs are never changed and nothing is allocated per frame. Every other frame goes down exactly as the game sent it.
 
 ### Errors fall back to pass-through (SR-11)
 
-Each of these turns masking off for the rest of the session: no D3D11 binding (D3D12 or Vulkan), `ALPHA_BLEND` not offered, the renderer failing to start (no D3D11.1, no `d3dcompiler_47.dll`, a D3D11 call failing), an eye swapchain the renderer can't draw into, a failed draw (device removed, say), views located in a different space from the one the frame is submitted in, or the runtime refusing a masked frame. In that last case the game's own frame goes down in its place. The cause is logged once and repeated in every mask summary line. The game always gets the downstream result.
+Each of these turns masking off for the rest of the session: no D3D11 binding (D3D12 or Vulkan), `ALPHA_BLEND` not offered, the renderer failing to start (no D3D11.1, no `d3dcompiler_47.dll`, a D3D11 call failing), an eye swapchain the renderer can't draw into, a failed draw (device removed, say), a failed `xrReleaseSwapchainImage`, or the runtime refusing a masked frame. The cause is logged once and repeated in every mask summary line. The game always gets the downstream result.
+
+The runtime counts as refusing the mask only when the masked xrEndFrame fails with `XR_ERROR_VALIDATION_FAILURE`, `XR_ERROR_ENVIRONMENT_BLEND_MODE_UNSUPPORTED` or `XR_ERROR_LAYER_INVALID`. The layer then sends the game's own frame. Masking falls back only if that frame succeeds. If the game's frame fails too, the game gets that result and masking stays on. Any other error from the masked frame goes back to the game as it is, and masking stays on.
+
+Some frames simply can't be masked. These go down unchanged without ending masking, and the summary line names the reason (`unmasked because`; each reason's first time in a session is also logged):
+
+| Reason | Meaning |
+| --- | --- |
+| `not_drawn` | No other reason: the first frame, or the swapchain layout changed |
+| `no_projection_layer` | The frame has no projection layer |
+| `view_count_not_2` | The projection layer doesn't have two views (quad views or foveation) |
+| `too_many_layers` | More than 16 composition layers |
+| `views_invalid` | xrLocateViews reported tracking without a valid position or orientation |
+| `locate_not_stereo` | A locate for another view configuration (Varjo quad views) or not two views |
+| `locate_space` | Views located in another space than the projection layer's, or the frame drawn with views in another space than it is submitted in |
+| `views_stale` | No usable stereo locate in this frame before the release |
+| `lock_busy` | The mask lock was busy (see below) |
+| `image_not_waited` | The game released an image the layer didn't see it wait on |
+| `swapchain_untracked` | The layer lost track of which image is released (too many acquired, or a failed release) |
+
+The mask lock is held while the mask is drawn. Acquire, wait and release take it normally: they run on the game's render thread, which is also where the draw runs. xrLocateViews, xrEndFrame and the summary line only try it. A miss leaves that frame unmasked (or puts off the summary to the next second) and counts in `lock misses`.
 
 ### The log
 
@@ -77,15 +98,15 @@ Mask settings used: mode=mask box_anchor=reference_space box_center_m=0.000,-0.3
 Masking armed: D3D11 session, ALPHA_BLEND offered, box mesh 8 vertices 36 indices, ...
 Swapchain ready for masking: format 29, 2208x2112, array 1, 3 images
 Masking on: first masked frame submitted with ALPHA_BLEND and source alpha (box anchor reference_space)
-mask on | masked 90 of 90 frames | draw cpu ms mean 0.0400 max 0.0900 | gpu ms mean 0.0300 max 0.0500 (88) | pose mismatch 0
+mask on | masked 90 of 90 frames | unmasked because - | draw cpu ms mean 0.0400 max 0.0900 | gpu ms mean 0.0300 max 0.0500 (88) | pose mismatch 0 | lock misses 0
 ```
 
-The `mask` line comes once a second. `draw cpu ms` is the layer's CPU time in the draw inside xrReleaseSwapchainImage. That time is not part of the `layer ms per frame` figure on the timing line, so add the two to check SR-07's 0.3 ms. `gpu ms` comes from D3D11 timestamp queries around the draw (SR-07: 0.5 ms). `pose mismatch` counts frames where the views the mask was drawn with differ from the submitted views by more than 1 mm or 0.1 degrees. A game that locates the next frame's views before it releases this frame's image would show it, and the box would then lag your head by a frame.
+The `mask` line comes once a second. `draw cpu ms` is the layer's CPU time in the draw inside xrReleaseSwapchainImage. That time is not part of the `layer ms per frame` figure on the timing line, so add the two to check SR-07's 0.3 ms. `gpu ms` comes from D3D11 timestamp queries around the draw (SR-07: 0.5 ms). `pose mismatch` counts frames where the views the mask was drawn with differ from the submitted views by more than `pose_match_mm` or `pose_match_deg` (1 mm or 0.1 degrees by default). A game that locates the next frame's views before it releases this frame's image would show it, and the box would then lag your head by a frame.
 
 ### What to check on the rig (IT-03)
 
 1. Without `mode = mask`, iRacing looks exactly as in M2, and the log says `Mode passthrough`.
-2. With `mode = mask`, the log shows `Masking armed`, `Swapchain ready for masking` and `Masking on`, then `mask on | masked N of N frames` every second.
+2. With `mode = mask`, the log shows `Masking armed`, `Swapchain ready for masking` and `Masking on`, then `mask on | masked N of N frames` every second. If frames go unmasked, `unmasked because` says why (on an XR-4 with quad views or foveation, look for `view_count_not_2` or `locate_not_stereo`).
 3. While you drive, your real hands and the real wheel show through the box, and the rest of the image is iRacing, unchanged: no dimming, no colour shift, no passthrough outside the box.
 4. Turning your head keeps the box fixed in the cockpit (it doesn't swim with your head). A small lag would show as `pose mismatch` counts.
 5. No license notification from Varjo Base (ST-08).

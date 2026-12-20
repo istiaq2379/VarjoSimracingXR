@@ -31,15 +31,17 @@
 // Masking (M3, build step 3, IT-03; SR-01, SR-07, SR-11): in mode mask
 // (MaskSettings.h) the layer also hooks xrCreateSession, xrDestroySession,
 // xrCreateSwapchain, xrDestroySwapchain, xrAcquireSwapchainImage,
-// xrReleaseSwapchainImage and xrLocateViews, and cuts one hard-coded box into the
+// xrWaitSwapchainImage, xrReleaseSwapchainImage and xrLocateViews, and cuts one hard-coded box into the
 // game's frame: alpha 0 inside it, submitted with XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND
 // and source alpha, so the Varjo video passthrough shows there. FrameHookMasking.cpp
 // has the design; in short:
 //   - xrCreateSession: the game's ID3D11Device from XrGraphicsBindingD3D11KHR, a check
 //     that the system offers ALPHA_BLEND, the box mesh, MaskRenderer::startSession.
 //   - xrCreateSwapchain: the images (the layer enumerates them itself), one render
-//     target view each. xrAcquireSwapchainImage: which image the game holds.
-//   - xrLocateViews: the eye poses and fields of view the game renders this frame with.
+//     target view each. xrAcquireSwapchainImage and xrWaitSwapchainImage: which image
+//     the game holds; the mask only goes into an image acquired and waited.
+//   - xrLocateViews: the eye poses and fields of view the game renders this frame with,
+//     kept only when located in the space of the previous frame's projection layer.
 //   - xrReleaseSwapchainImage: the mask is drawn here, just before the image goes back
 //     to the runtime, while the game still owns it. The spec doesn't allow writing to
 //     an image after its release, so xrEndFrame is too late. Which eye sits where in
@@ -52,9 +54,14 @@
 //     BLEND_TEXTURE_SOURCE_ALPHA and UNPREMULTIPLIED_ALPHA (colour is left as the game
 //     wrote it). Every other frame goes down exactly as the game sent it.
 // Any masking error (no D3D11 device, ALPHA_BLEND not offered, a swapchain format
-// without alpha, a D3D11 failure, the runtime refusing the masked frame) turns masking
-// off for the rest of the session, logs the cause once, and frames pass through
-// unchanged. In modes passthrough (the default) and off none of these calls is hooked.
+// without alpha, a D3D11 failure, a failed release of a masked image, the runtime
+// refusing the masked frame) turns masking off for the rest of the session, logs the
+// cause once, and frames pass through unchanged. A frame that merely can't be masked
+// (first frame, views not valid, another view configuration, a busy mask lock, ...)
+// goes down unchanged and its reason shows in the mask summary line ("unmasked
+// because"). The mask lock is held through a draw, so xrLocateViews, xrEndFrame and the
+// summary only try it: a miss leaves that frame unmasked and counts a lock miss.
+// In modes passthrough (the default) and off none of these calls is hooked.
 //
 // SR-11: the game's calls and results always pass through unchanged. If the
 // layer's own setup fails (the log can't be opened, xrDestroyInstance can't be
@@ -108,6 +115,7 @@ public:
     XrResult createSwapchain(XrSession session, const XrSwapchainCreateInfo* createInfo, XrSwapchain* swapchain);
     XrResult destroySwapchain(XrSwapchain swapchain);
     XrResult acquireSwapchainImage(XrSwapchain swapchain, const XrSwapchainImageAcquireInfo* acquireInfo, uint32_t* index);
+    XrResult waitSwapchainImage(XrSwapchain swapchain, const XrSwapchainImageWaitInfo* waitInfo);
     XrResult releaseSwapchainImage(XrSwapchain swapchain, const XrSwapchainImageReleaseInfo* releaseInfo);
     XrResult locateViews(XrSession session, const XrViewLocateInfo* viewLocateInfo, XrViewState* viewState, uint32_t viewCapacityInput,
         uint32_t* viewCountOutput, XrView* views);
@@ -127,6 +135,7 @@ public:
         AcquireSwapchainImage,
         ReleaseSwapchainImage,
         LocateViews,
+        WaitSwapchainImage,
     };
     // Counts a caught exception; the first in each entry point is reported once. Never throws.
     void noteCaughtException(EntryPoint where) noexcept;
@@ -146,8 +155,28 @@ public:
         MaskState state = MaskState::Inactive;
         uint64_t maskedFrames = 0;    // frames submitted with the mask, this session
         uint64_t unmaskedFrames = 0;  // frames submitted unchanged, this session
+        uint64_t lockMisses = 0;      // mask lock misses (a frame left unmasked or a summary deferred), this session
+        uint32_t unmaskedReasons = 0; // UnmaskedReason bits seen on unmasked frames, this session
         char cause[192] = {};         // why masking fell back, when it did
     };
+    // Why a frame went down unmasked (bits; named in the mask summary line).
+    struct UnmaskedReason {
+        enum : uint32_t {
+            NotDrawn = 1u << 0,            // no other reason: first frame, or the layout changed
+            NoProjectionLayer = 1u << 1,   // the frame has no projection layer
+            ViewCount = 1u << 2,           // the projection layer doesn't have 2 views (quad views)
+            TooManyLayers = 1u << 3,       // more composition layers than the layer copies
+            ViewsInvalid = 1u << 4,        // xrLocateViews reported no valid position or orientation
+            LocateNotStereo = 1u << 5,     // a locate for another view configuration, or not 2 views
+            LocateSpace = 1u << 6,         // views located in another space than the projection layer's
+            ViewsStale = 1u << 7,          // no usable xrLocateViews in this frame before the release
+            LockBusy = 1u << 8,            // the mask lock was busy
+            ImageNotWaited = 1u << 9,      // released an image the layer didn't see waited
+            SwapchainUntracked = 1u << 10, // which image is released is unknown (too many acquired, a failed release)
+            Count = 11,
+        };
+    };
+    static const char* unmaskedReasonName(uint32_t bit);
     MaskStatus maskStatus();
     // Timing samples skipped because the wait and end hooks ran at the same moment on two threads.
     uint64_t timerLockMisses() const { return m_timerLockMisses.load(std::memory_order_relaxed); }
@@ -164,7 +193,13 @@ private:
     void startMaskSession(XrInstance instance, const XrSessionCreateInfo& createInfo, XrSession session);
     void endMaskSession(const char* why);  // takes the mask lock
     void registerSwapchain(XrSession session, const XrSwapchainCreateInfo& createInfo, XrSwapchain swapchain);
-    void maskBeforeRelease(XrSwapchain swapchain);
+    // xrReleaseSwapchainImage: draws into the oldest acquired image if it was waited;
+    // true when the layer tracks that image. afterRelease pops it once the release
+    // succeeded, or marks the swapchain lost and falls back when it failed.
+    bool maskBeforeRelease(XrSwapchain swapchain);
+    void afterRelease(XrSwapchain swapchain, XrResult result);
+    void noteUnmasked(uint32_t reasons) noexcept;  // this frame can't be masked, and why; lock-free
+    void recordUnmaskedReasons(uint32_t reasons) noexcept;  // an unmasked frame's reasons into the window and, first time, the log
     // xrEndFrame: the frame info to send down (the game's, or the layer's masked copy).
     const XrFrameEndInfo* prepareSubmit(XrSession session, const XrFrameEndInfo* frameEndInfo);
     void maskFallback(const char* cause, bool onFramePath);  // caller holds the mask lock
@@ -213,6 +248,7 @@ private:
     std::atomic<PFN_xrDestroySwapchain> m_nextDestroySwapchain{nullptr};
     std::atomic<PFN_xrEnumerateSwapchainImages> m_nextEnumerateSwapchainImages{nullptr};
     std::atomic<PFN_xrAcquireSwapchainImage> m_nextAcquireSwapchainImage{nullptr};
+    std::atomic<PFN_xrWaitSwapchainImage> m_nextWaitSwapchainImage{nullptr};
     std::atomic<PFN_xrReleaseSwapchainImage> m_nextReleaseSwapchainImage{nullptr};
     std::atomic<PFN_xrLocateViews> m_nextLocateViews{nullptr};
     std::atomic<PFN_xrEnumerateEnvironmentBlendModes> m_nextEnumerateEnvironmentBlendModes{nullptr};

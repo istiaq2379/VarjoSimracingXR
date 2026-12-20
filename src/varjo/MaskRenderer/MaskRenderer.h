@@ -9,8 +9,13 @@
 // unit test can hand FrameHook a fake renderer (UT-15: inject a renderer error). The
 // D3D11 implementation is D3D11MaskRenderer.h (Windows); UT-14 drives it on WARP.
 //
-// Threading: not thread-safe. FrameHook calls one renderer from one thread at a time
-// (under its mask lock).
+// Threading: not thread-safe. FrameHook calls one renderer under its mask lock, so two
+// calls never overlap, but not always from the same thread: draw runs on the game's
+// render thread (inside xrReleaseSwapchainImage), takeTiming on the xrEndFrame thread,
+// the setup calls on whichever thread creates the session and swapchains. So only the
+// calls made on the render thread (draw) and the setup and teardown calls may touch the
+// device context; takeTiming must only read what draw gathered (the D3D11 immediate
+// context is not thread-safe, and the game uses it on its render thread).
 //
 // Allocation: startSession and addSwapchain allocate (session start and swapchain
 // creation, the warm-up). draw, takeTiming and the error path never allocate: errors
@@ -103,7 +108,8 @@ public:
     // swapchain, index or slice out of range, rectangle outside the image).
     virtual bool draw(uint64_t key, uint32_t imageIndex, const MaskEyeDraw* eyes, uint32_t eyeCount, MaskRendererError& error) = 0;
 
-    // GPU timing gathered since the last call, then reset. Never blocks on the GPU.
+    // GPU timing gathered since the last call, then reset. Reads only what draw gathered:
+    // no device or context call (it runs on another thread than draw). Never blocks.
     virtual void takeTiming(MaskTiming& timing) = 0;
 
     // Session end: release every GPU resource and the device reference. Safe to call twice.

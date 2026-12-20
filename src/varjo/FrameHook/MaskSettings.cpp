@@ -18,9 +18,13 @@ constexpr float kDefaultBoxCenterM[3] = {0.0f, -0.35f, -0.5f};
 constexpr float kDefaultBoxSizeM[3] = {0.6f, 0.35f, 0.4f};
 constexpr float kDefaultNearM = 0.05f;
 constexpr float kDefaultFarM = 100.0f;
+// The views the mask was drawn with and the views the game submits count as the same
+// within these (the "pose mismatch" count in the mask summary line).
+constexpr float kDefaultPoseMatchMm = 1.0f;
+constexpr float kDefaultPoseMatchDeg = 0.1f;
 
 constexpr const char* kEnvPrefix = "SRXR_MASK_";
-constexpr const char* kKeys[] = {"mode", "box_anchor", "box_center_m", "box_size_m", "box_rotation_deg", "force_alpha_one", "near_m", "far_m"};
+constexpr const char* kKeys[] = {"mode", "box_anchor", "box_center_m", "box_size_m", "box_rotation_deg", "force_alpha_one", "near_m", "far_m", "pose_match_mm", "pose_match_deg"};
 
 std::string_view trim(std::string_view text)
 {
@@ -133,6 +137,8 @@ MaskSettings defaultMaskSettings()
     settings.forceAlphaOne = true;
     settings.nearM = kDefaultNearM;
     settings.farM = kDefaultFarM;
+    settings.poseMatchMm = kDefaultPoseMatchMm;
+    settings.poseMatchDeg = kDefaultPoseMatchDeg;
     return settings;
 }
 
@@ -214,6 +220,12 @@ bool applyMaskSetting(std::string_view key, std::string_view value, MaskSettings
     } else if (key == "far_m") {
         expected = "a number > 0 in metres";
         ok = parseFloat(value, next.farM) && next.farM > 0.0f;
+    } else if (key == "pose_match_mm") {
+        expected = "a number > 0 in millimetres";
+        ok = parseFloat(value, next.poseMatchMm) && next.poseMatchMm > 0.0f;
+    } else if (key == "pose_match_deg") {
+        expected = "a number > 0 in degrees";
+        ok = parseFloat(value, next.poseMatchDeg) && next.poseMatchDeg > 0.0f;
     } else {
         error = "unknown field " + quoted(key);
         return false;
@@ -289,6 +301,8 @@ MaskSettingsLoad loadMaskSettings(const std::optional<std::string>& fileText, co
     }
 
     if (env) {
+        MaskSettings fromEnvironment = load.settings;
+        std::vector<std::string> accepted;
         for (const char* key : kKeys) {
             std::string name = kEnvPrefix;
             for (const char* c = key; *c != '\0'; ++c) {
@@ -298,14 +312,23 @@ MaskSettingsLoad loadMaskSettings(const std::optional<std::string>& fileText, co
             if (!value.has_value()) {
                 continue;
             }
-            MaskSettings next = load.settings;
             std::string error;
-            if (applyMaskSetting(key, *value, next, error) && checkMaskSettings(next, error)) {
-                load.settings = next;
-                load.logLines.push_back("Mask settings: " + name + "=" + *value + " from the environment");
+            if (applyMaskSetting(key, *value, fromEnvironment, error)) {
+                accepted.push_back(name + "=" + *value);
             } else {
                 load.logLines.push_back("Mask settings: refused " + name + " (" + error + ")");
             }
+        }
+        // Checked once, after every variable: a pair such as near_m and far_m may only
+        // be consistent together. If the result fails, all the variables are refused.
+        std::string error;
+        if (!accepted.empty() && checkMaskSettings(fromEnvironment, error)) {
+            load.settings = fromEnvironment;
+            for (const std::string& item : accepted) {
+                load.logLines.push_back("Mask settings: " + item + " from the environment");
+            }
+        } else if (!accepted.empty()) {
+            load.logLines.push_back("Mask settings: refused the SRXR_MASK_* variables together (" + error + ")");
         }
     }
     load.logLines.push_back("Mask settings used: " + describeMaskSettings(load.settings));
@@ -356,9 +379,9 @@ std::string describeMaskSettings(const MaskSettings& s)
 {
     char text[400];
     std::snprintf(text, sizeof(text),
-        "mode=%s box_anchor=%s box_center_m=%.3f,%.3f,%.3f box_size_m=%.3f,%.3f,%.3f box_rotation_deg=%.1f,%.1f,%.1f force_alpha_one=%s near_m=%.3f far_m=%.1f",
+        "mode=%s box_anchor=%s box_center_m=%.3f,%.3f,%.3f box_size_m=%.3f,%.3f,%.3f box_rotation_deg=%.1f,%.1f,%.1f force_alpha_one=%s near_m=%.3f far_m=%.1f pose_match_mm=%.2f pose_match_deg=%.2f",
         toString(s.mode), toString(s.anchor), s.boxCenterM[0], s.boxCenterM[1], s.boxCenterM[2], s.boxSizeM[0], s.boxSizeM[1], s.boxSizeM[2],
-        s.boxRotationDeg[0], s.boxRotationDeg[1], s.boxRotationDeg[2], s.forceAlphaOne ? "true" : "false", s.nearM, s.farM);
+        s.boxRotationDeg[0], s.boxRotationDeg[1], s.boxRotationDeg[2], s.forceAlphaOne ? "true" : "false", s.nearM, s.farM, s.poseMatchMm, s.poseMatchDeg);
     return text;
 }
 }  // namespace srxr

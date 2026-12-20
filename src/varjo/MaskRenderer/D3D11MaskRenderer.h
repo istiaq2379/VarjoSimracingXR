@@ -20,7 +20,8 @@
 // game's device.
 //
 // GPU time: D3D11 timestamp queries around each draw call, in a ring of four, read
-// back a few frames later without waiting (D3D11_ASYNC_GETDATA_DONOTFLUSH).
+// back a few frames later without waiting (D3D11_ASYNC_GETDATA_DONOTFLUSH), only
+// inside draw() on the render thread; takeTiming reads the sums and touches no context.
 //
 // UT-14 drives it on a WARP device: makeD3D11MaskRenderer(), startSession with the
 // WARP ID3D11Device* as MaskSessionDesc::nativeDevice, addSwapchain with a test

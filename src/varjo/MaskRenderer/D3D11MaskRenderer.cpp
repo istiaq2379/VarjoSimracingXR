@@ -57,7 +57,9 @@ float4 PsAlphaZero() : SV_Target { return float4(0.0, 0.0, 0.0, 0.0); }
 float4 PsAlphaOne() : SV_Target { return float4(0.0, 0.0, 0.0, 1.0); }
 )hlsl";
 
-constexpr uint32_t kTimingSlots = 4;  // queries in flight; a slot still busy skips that frame's sample
+// Queries in flight; a slot still busy skips that frame's sample. BOOTSTRAP: a fixed
+// count until ConfigLoader (M4) brings diagnostics.json and its schema.
+constexpr uint32_t kTimingSlots = 4;
 constexpr size_t kSwapchainReserve = 16;
 
 struct SwapchainEntry {
@@ -484,9 +486,8 @@ bool D3D11MaskRenderer::draw(uint64_t key, uint32_t imageIndex, const MaskEyeDra
 
 void D3D11MaskRenderer::takeTiming(MaskTiming& timing)
 {
-    if (m_started) {
-        collectTiming();
-    }
+    // Accumulators only: GetData on the immediate context happens in draw(), on the
+    // game's render thread. This runs on the xrEndFrame thread (MaskRenderer.h).
     timing.gpuSamples = m_gpuSamples;
     timing.gpuMeanMs = m_gpuSamples > 0 ? m_gpuSumMs / m_gpuSamples : 0.0;
     timing.gpuMaxMs = m_gpuMaxMs;
