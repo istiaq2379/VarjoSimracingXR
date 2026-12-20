@@ -34,7 +34,7 @@ Thirteen requirements, written from the driver’s seat, define what done means.
 
 ## System requirements
 
-Fourteen system requirements turn the driver’s wishes into things that can be measured; the system tests check each one. The numbers in Target are proposals to confirm after the first measurements.
+Sixteen system requirements turn the driver’s wishes into things that can be measured; the system tests check each one. The numbers in Target are proposals to confirm after the first measurements.
 
 | ID | Requirement | Target | From | Verified by |
 | --- | --- | --- | --- | --- |
@@ -52,6 +52,8 @@ Fourteen system requirements turn the driver’s wishes into things that can be 
 | SR-12 | Enable per game by executable name; install with one installer | No manual file copying | UR-10 | IT-02, AT-10 |
 | SR-13 | Run beside SimHub and Crew Chief | No conflicts over a full race | UR-09 | IT-08 |
 | SR-14 | Keep every tunable value and the component wiring in JSON files, each checked against a JSON Schema; nothing tunable hard-coded | A value or a component changes without a rebuild; a bad file is refused with the field named | UR-13 | UT-18, UT-19, IT-13 |
+| SR-15 | Offer development diagnostics, switched on in diagnostics.json and off in the shipped defaults: counters (frames seen by xrEndFrame, calls per hooked OpenXR function, masks drawn, pass-through fallbacks, errors), a QPC timestamp per frame and event, trace-level log, Tracy zones and the diagnostics CSV | Off: no measurable cost; on at the default rate: ≤ 0.05 ms CPU per frame and the SR-07 budget still held | UR-05, UR-13 | UT-32, IT-16, ST-05 |
+| SR-16 | Ship production crash diagnostics, always on: a minidump and a crash record on any crash in the layer or the bench, a size-capped info log and the run health summary; kept on the PC only | Every crash leaves one dump and one record that symbolise against the release PDBs; nothing sent over the network; at most the configured number of dumps kept; diagnostics never crash the game themselves | UR-05, UR-09 | UT-33, IT-16, ST-10 |
 
 ## Architecture
 
@@ -71,7 +73,7 @@ Each interface below gets its own integration test.
 | IF-06 | Configuration and all four subsystems | JSON files checked against their schemas at load | IT-07, IT-13 |
 | IF-07 | pipeline.json and the Pipeline module | Which components run and how they connect | IT-13 |
 | IF-08 | Front end and configuration | Desktop editor and headset menu write JSON; the layer picks up changes | IT-14 |
-| IF-09 | Diagnostics and every subsystem | Log lines, memory and frame-time samples, Tracy zones, the run health summary | IT-09 |
+| IF-09 | Diagnostics and every subsystem | Log lines, counters and timestamps, memory and frame-time samples, Tracy zones, crash records, the run health summary. LayerDispatch runs each layer entry point inside CrashReporter's guard, and the bench installs CrashReporter at start | IT-09, IT-16 |
 | IF-10 | OpenXR integration and Varjo integration | The layer links the src/openxr library and asks GameProfiles once, in xrCreateApiLayerInstance, with the executable name: on or off, and the route. If the answer is off or the call fails, the layer steps aside; there are no per-frame calls. GameQuirks gives the game's swapchain format, sRGB, depth and view configuration. The installer registers the DLL and the manifest the src/varjo build generates, which is the single source of the layer name and its enable and disable variables; registration reads it and never repeats them | IT-02, IT-11, IT-15 |
 
 ### Configuration
@@ -85,7 +87,7 @@ Everything tunable lives in JSON files in %LOCALAPPDATA%\\SimRacingXR\\config, e
 | pipeline.json | Which components run and how they connect: angle source, anchor source, mask sources, filters, render route | All four | Next session start |
 | input.json | Wheel device and axis, centre key and other bindings, button box mapping | Detection, front end | On save |
 | games.json | Each game on or off by executable name, its quirks, and a route that overrides the render route in pipeline.json for that game | OpenXR integration | Next game start |
-| diagnostics.json | Log level, CSV rate, Tracy on or off, output folder | Diagnostics | On save |
+| diagnostics.json | Mode (production or development), log level, log size cap, counters and timestamps on or off, CSV rate, Tracy on or off, crash dump type (small or with data), how many dumps to keep, output folder | Diagnostics | On save; crash settings at next start |
 
 pipeline.json is the switch that changes the architecture. At session start the Pipeline module reads it and builds the listed components by name from a registry. Swapping the angle source to SimHub telemetry, or the render route to a passthrough mesh, is a one-line change. A new kind of component still needs code, written once and registered by name.
 
@@ -101,9 +103,29 @@ pipeline.json is the switch that changes the architecture. At session start the 
 
 Code generation stays narrow. The JSON Schemas generate the C++ config structs, and the front end builds its forms from the same schemas, so one schema change updates the loader, the structs and the editor together. Generating the rest of the code would make a hot path inside the game harder to debug, so the logic is written by hand.
 
+### Diagnostics tiers
+
+Diagnostics come in two tiers. Production diagnostics ship in the final product and are always on; they exist to leave crash data for later analysis. Development diagnostics are for development and rig tests; they show that each part runs as it should, and are off in the shipped defaults. The `mode` field in diagnostics.json picks the tier, so a Release build can be diagnosed on the rig without a rebuild.
+
+| Tier | On when | What it gives | Cost |
+| --- | --- | --- | --- |
+| Production (SR-16) | Always, in every build | Minidump and crash record on a crash in the layer or the bench; info, warn and error log with rotation and a size cap; core counters (frames seen, errors, pass-through fallbacks); the run health summary | Nothing on the per-frame path beyond the core counters |
+| Development (SR-15) | `mode` is `development` in diagnostics.json | Everything above, plus all counters, a timestamp per frame and event, trace-level log, the one-second diagnostics CSV and, in a profiling build, Tracy zones | ≤ 0.05 ms CPU per frame at the default rate; one check of the mode when off |
+
+Timestamps use the QueryPerformanceCounter clock, which is monotonic, and each log line also carries the wall-clock time, so a log lines up with a clip or a CSV. Tracy is built only into profiling builds, since its client listens on a network port; the shipped build has no Tracy code.
+
+Production crash data follows these rules:
+
+- The handler is a chained unhandled-exception filter, plus a guard (`__try`/`__except`) around each layer entry point. A fault inside the layer writes the dump and record, turns the layer off, and lets the call pass through to the next layer (SR-11). A crash elsewhere in the game gets a crash record only, and the previous filter runs as if the layer weren't there. No dump is taken from a vectored handler, because games raise and catch first-chance exceptions in normal play.
+- Everything the handler needs is set up at load: the dump folder and file name buffer, the record buffer and a writer thread that waits for the signal. The handler allocates nothing. A second fault while writing goes straight to the previous filter, so the game never crashes twice because of the layer.
+- The dump is small by default (threads, stacks, module list). Dumps with data are only written when the user sets that in diagnostics.json.
+- The crash record is a text file beside the dump: product version and commit, game executable, OpenXR runtime name and version, Varjo Base version, layer state, exception code and faulting module with offset, the last log lines from a fixed in-memory ring, and the last counter values.
+- Each release keeps its PDBs with its commit, so every dump can be symbolised.
+- Crash data stays on the PC, in the output folder from diagnostics.json. Nothing is uploaded; the user sends files by hand if they choose. Old dumps beyond the configured count are deleted at the next start, never in the handler.
+
 ## Module design
 
-Twenty-three modules, grouped by subsystem; the integration layer's modules are split by owner into OpenXR integration and Varjo integration. Everything outside the integration layer is plain C++ with no headset dependency, so CI can unit-test it; only LayerDispatch, FrameHook, MaskRenderer and BenchHost touch OpenXR and Varjo. Unit tests use GoogleTest through CTest. Render tests use the WARP software D3D11 device, so they run without a GPU or headset.
+Twenty-five modules, grouped by subsystem; the integration layer's modules are split by owner into OpenXR integration and Varjo integration. Everything outside the integration layer is plain C++ with no headset dependency, so CI can unit-test it; only LayerDispatch, FrameHook, MaskRenderer and BenchHost touch OpenXR and Varjo. Unit tests use GoogleTest through CTest. Render tests use the WARP software D3D11 device, so they run without a GPU or headset.
 
 | Subsystem | Module | Responsibility | Design rule | Tests |
 | --- | --- | --- | --- | --- |
@@ -123,9 +145,11 @@ Twenty-three modules, grouped by subsystem; the integration layer's modules are 
 | OpenXR integration | GameProfiles | Per-game enable list and route | From games.json, matched by executable name; asked once per game start, never per frame | UT-17 |
 | OpenXR integration | GameQuirks | What differs per game: swapchain format and sRGB, depth submitted, view configuration, OpenComposite | From games.json, behind GameProfiles; no game-specific code anywhere else | UT-17 |
 | Varjo integration | BenchHost | The bench app’s own OpenXR session | Same subsystems and config as the layer | UT-23, IT-01 |
-| Diagnostics | Logger | Text log, and the run health summary at session end | spdlog, async, rotating files; level from diagnostics.json; summary computed from the run's samples | UT-16 |
+| Diagnostics | Logger | Text log, and the run health summary at session end | spdlog, async, rotating files with a size cap; info and up in production, down to trace in development; the last lines kept in a fixed ring for the crash record; summary computed from the run's samples | UT-16 |
 | Diagnostics | Sampler | Memory and frame-time samples, CSV writer | Sampling costs under 0.05 ms | UT-16 |
-| Diagnostics | Profiler | CPU and GPU timing zones | Tracy zones, off unless diagnostics.json turns them on | IT-09 |
+| Diagnostics | Profiler | CPU and GPU timing zones | Tracy zones, built only into profiling builds and off unless diagnostics.json turns them on | IT-09, IT-16 |
+| Diagnostics | Counters | Counters and timestamps that show each part runs: frames seen, calls per hooked function, masks drawn, pass-through fallbacks, errors | Fixed table of atomic counters with relaxed increments; QPC timestamps in a fixed ring; core counters always on, the rest behind one mode check; no allocation after load | UT-32 |
+| Diagnostics | CrashReporter | Minidump and crash record on a crash in the layer or the bench, and the dump retention cap | DbgHelp MiniDumpWriteDump from a writer thread set up at load; chained unhandled-exception filter and a guard around each layer entry point; one dump per process; local only | UT-33 |
 | Configuration | ConfigLoader | Loads and checks every JSON file | A file that breaks its schema is refused with the field named; last good config kept | UT-02, UT-18 |
 | Configuration | ConfigStore | Where the config folder lives | %LOCALAPPDATA%\\SimRacingXR\\config, never the working directory | UT-03 |
 | Configuration | RigConfig | Mask primitives (box, cylinder, torus) from rig.json | Saved and loaded without loss | UT-01 |
@@ -152,10 +176,11 @@ Most of the hard parts already exist as proven algorithms or permissive open-sou
 | Configuration | Schema checks | json-schema-validator (pboettch) | MIT |
 | Configuration | C++ structs from schemas | quicktype | Apache 2.0 |
 | Diagnostics | Logs | spdlog | MIT |
-| Diagnostics | CPU and D3D11 GPU zones, memory | [Tracy](https://github.com/wolfpld/tracy) | BSD-3 |
+| Diagnostics | CPU and D3D11 GPU zones, memory (profiling builds only) | [Tracy](https://github.com/wolfpld/tracy) | BSD-3 |
+| Diagnostics | Crash dumps | MiniDumpWriteDump from DbgHelp, part of Windows; no new dependency | Windows SDK |
 | Tests | Unit tests | GoogleTest | BSD-3 |
 
-Camera images would need the video pass-through data stream, a [Pro feature](https://developer.varjo.com/docs/get-started/pro-features) that OpenXR doesn’t offer; the Legacy license may cover it through the native SDK. Licenses without a link are from memory, so confirm each before shipping.
+Camera images would need the video pass-through data stream, a [Pro feature](https://developer.varjo.com/docs/get-started/pro-features) that OpenXR doesn’t offer; the Legacy license may cover it through the native SDK. Crashpad (Apache 2.0) and Sentry Native (MIT) are deferred for crash capture: both are built around uploading to a server and add a handler process and size, and SimRacingXR keeps crash data on the PC. Licenses without a link are from memory, so confirm each before shipping.
 
 ## Implementation phases and gates
 
@@ -249,12 +274,18 @@ Tick items as the work goes: `[ ]` not started, `[~]` in progress, `[x]` done an
 
 **Step 9: Diagnostics and performance**
 
-- [ ] Logger, one-second CSV Sampler and optional Tracy CPU and GPU zones
+- [ ] The `mode` field in diagnostics.json and its schema, shipped set to `production`
+- [ ] Logger, one-second CSV Sampler and optional Tracy CPU and GPU zones in profiling builds
+- [ ] Counters: core counters always on; all counters and per-frame and per-event timestamps in development mode
 - [ ] Run health summary at session end, in the format under "Proof of a working change"
-- [ ] Crash dumps
+- [ ] CrashReporter: writer thread, buffers and dump path set up at load; chained unhandled-exception filter; one dump per process
+- [ ] CrashReporter guard around each layer entry point in LayerDispatch (with varjo-xr4-integration-dev, IF-09), and CrashReporter in the bench
+- [ ] Crash record beside each dump: versions, game, runtime, layer state, faulting module, last log lines and counters
+- [ ] Dump retention cap applied at start; small dumps by default
+- [ ] Release builds produce PDBs, and the build keeps them with the commit
 - [ ] CPU and GPU memory sampling, frame timing and missed-frame counting, as in "How it is measured"
-- [ ] Tests: UT-16
-- [ ] Run IT-09, and record the ST-05 and ST-06 data
+- [ ] Tests: UT-16, UT-32, UT-33
+- [ ] Run IT-09 and IT-16, and record the ST-05 and ST-06 data
 
 **G3 gate**
 
@@ -280,11 +311,11 @@ Tick items as the work goes: `[ ]` not started, `[~]` in progress, `[x]` done an
 - [ ] Check every stakeholder requirement against its traceability row
 - [ ] Produce the CPU, GPU, memory and frame-timing report
 - [ ] Confirm licenses and reuse rights, the installer, signing and uninstall
-- [ ] Archive the commit, Varjo Base version, CSV and evidence clips for every gate
+- [ ] Archive the commit, Varjo Base version, CSV and evidence clips for every gate, and the PDBs for every release
 
 **G4 gate**
 
-- [ ] ST-01 to ST-09 and AT-01 to AT-13 pass
+- [ ] ST-01 to ST-10 and AT-01 to AT-13 pass
 - [ ] Every release blocker and open issue is resolved
 - [ ] The performance report is within budget, or a budget change is approved
 
@@ -296,12 +327,12 @@ Ten Claude Code agents split the work: six developers build, three agents verify
 | --- | --- | --- | --- |
 | frontend-dev | Config editor, headset menu, calibration UI, and the shared JSON configuration | src/frontend, src/config, config/, schemas/ | UT-01 to UT-03, UT-09, UT-10, UT-18, UT-19, UT-22, IT-07, IT-13, IT-14 |
 | model-algorithm-dev | Wheel, button box, hand, leg and anchor models and their algorithms | src/detection | UT-04 to UT-08, UT-11 to UT-13, UT-20, UT-21, IT-04 to IT-06, IT-12 |
-| diagnostics-dev | Logs, Tracy profiling, frame-time sampling, crash dumps, the diagnostics CSV | src/diagnostics (except memory/) | UT-16, IT-09 |
+| diagnostics-dev | Production diagnostics (crash dumps and crash records, the capped log, the run health summary) and development diagnostics (counters, timestamps, Tracy profiling, frame-time sampling, the diagnostics CSV) | src/diagnostics (except memory/) | UT-16, UT-32, UT-33, IT-09, IT-16, ST-10 |
 | memory-management-dev | CPU and GPU memory budgets, allocation tracking, GPU resource pool, leak hunting | src/diagnostics/memory, and the memory rules in every module | UT-16, IT-09, ST-06 |
 | varjo-xr4-integration-dev | The layer itself (LayerDispatch, FrameHook), mask rendering, Varjo extensions, bench app, Plan B overlay | src/varjo, and varjo-openxr/ until today's bench code moves into src/ | UT-14, UT-15, UT-23, UT-24, IT-01, IT-02, IT-03, IT-06, IT-10, ST-01, ST-07, ST-08 |
 | openxr-integration-dev | Gets the layer into each game's OpenXR chain and proves it correct there: registration and the installer, per-game profiles and quirks (native OpenXR and OpenComposite), layer order and coexistence, and OpenXR validation runs in every game | src/openxr, installer/, tools/openxr | UT-17, IT-02, IT-03, IT-08, IT-11, IT-15, ST-09 |
-| unit-tester | Writes and runs every unit test from the module design | tests/unit, tests/results/unit.csv | UT-01 to UT-24 |
-| integration-tester | Rig checklists and harnesses for integration and system tests; records results | tests/integration, tests/system, tests/results/integration.csv | IT-01 to IT-15, ST-01 to ST-09 |
+| unit-tester | Writes and runs every unit test from the module design | tests/unit, tests/results/unit.csv | UT-01 to UT-24, UT-32, UT-33 |
+| integration-tester | Rig checklists and harnesses for integration and system tests; records results | tests/integration, tests/system, tests/results/integration.csv | IT-01 to IT-16, ST-01 to ST-10 |
 | performance-report-generator | Turns diagnostics CSVs into the CPU, GPU and memory report against the budgets | tools/perf, reports/perf | ST-05, ST-06 |
 | reviewer | Reviews every change against the rules, interfaces, budgets and traceability; read-only | nothing | All changes |
 
@@ -345,7 +376,7 @@ flowchart TB
 | 2 | memory-management-dev | diagnostics-dev, frontend-dev | IF-09: memory samples go into the diagnostics CSV; IF-06 |
 | 2 | model-algorithm-dev | frontend-dev, diagnostics-dev | IF-06: rig.json, calibration.json, input.json, pipeline.json; IF-09 |
 | 3 | openxr-integration-dev | varjo-xr4-integration-dev, frontend-dev, diagnostics-dev | IF-10: the layer DLL and manifest it registers and validates in each game; IF-06: games.json; IF-09 |
-| 3 | varjo-xr4-integration-dev | openxr-integration-dev, model-algorithm-dev, memory-management-dev, frontend-dev, diagnostics-dev | IF-10: GameProfiles and GameQuirks say whether the layer is on and what the game submits; IF-02 and IF-04: hand joints and marker poses go into detection, mask volumes come back; GpuResourcePool for its GPU textures and buffers; IF-07: components built by the Pipeline; IF-08: the layer draws HeadsetMenu and picks up config changes; IF-09 |
+| 3 | varjo-xr4-integration-dev | openxr-integration-dev, model-algorithm-dev, memory-management-dev, frontend-dev, diagnostics-dev | IF-10: GameProfiles and GameQuirks say whether the layer is on and what the game submits; IF-02 and IF-04: hand joints and marker poses go into detection, mask volumes come back; GpuResourcePool for its GPU textures and buffers; IF-07: components built by the Pipeline; IF-08: the layer draws HeadsetMenu and picks up config changes; IF-09: CrashReporter's guard around each layer entry point |
 | Verify | unit-tester | every developer's module design | Module design table |
 | Verify | integration-tester | all six developers, once the bench (IT-01) or the layer (IT-02) runs | IF-01 to IF-10 |
 | Verify | performance-report-generator | diagnostics-dev and memory-management-dev for the CSV, integration-tester for the recorded runs | The CSV in "How it is measured" |
@@ -385,7 +416,9 @@ The system requirements already set most of the rules: nothing tunable in the so
 - No allocation on the per-frame path after warm-up, on the CPU or the GPU.
 - Commit messages and change summaries name the requirement and test IDs they serve, for example `SR-03, UT-06`. Branch, commit and pull request names carry the agent's role (see .claude/CLAUDE.md).
 - Check a library's license before adding it, and add it to the reuse table.
-- A PR that changes behaviour carries proof that it works: screenshots and a committed run log. The `proof` check on GitHub comments on the pull request when either is missing. A PR that changes only documentation (`.md`, `.txt`, `.doc` and `.docx` files, or `docs/`), developer scripts (`scripts/`) or test scripts (`tests/`) needs neither.
+- Diagnostics never take the game down: a diagnostics failure drops its sample and carries on, and nothing in diagnostics throws out of a layer entry point (SR-11, SR-16).
+- A PR that changes behaviour carries proof that it works: screenshots and a committed run log. The `proof` check on GitHub comments on the pull request when either is missing. A PR that changes only documentation (`.md` and `.txt` files) or test scripts (`tests/`) needs neither.
+
 
 ### Target folder layout
 
@@ -393,7 +426,7 @@ The system requirements already set most of the rules: nothing tunable in the so
 src/frontend/            ConfigEditor, HeadsetMenu, Calibration
 src/config/              ConfigLoader, ConfigStore, RigConfig, Pipeline
 src/detection/           WheelInput, WheelCalibration, RigKinematics, Anchoring, HandMask, PoseFilter, MaskGeometry
-src/diagnostics/         Logger, Profiler, FrameSampler
+src/diagnostics/         Logger, Profiler, FrameSampler, Counters, CrashReporter
 src/diagnostics/memory/  MemorySampler, AllocationTracker, GpuResourcePool
 src/varjo/               LayerDispatch, FrameHook, MaskRenderer, BenchHost
 src/openxr/              GameProfiles, GameQuirks
@@ -408,7 +441,7 @@ Today's code (the helloxr sample with RigConfig, D3D11RigScene, RigCalibration a
 
 ## Unit tests
 
-Twenty-four unit tests cover the modules and run in CI on every commit, with no headset. The first run, in Windows CI on a5b9dfc, covered UT-15 and UT-24: both are Blocked, since what exists passed but one part of each waits on code that isn't written yet (tests/results/unit.csv has the detail). 0 of 24 passed. Record the commit and set Status after each run.
+Twenty-six unit tests cover the modules and run in CI on every commit, with no headset. The first run, in Windows CI on a5b9dfc, covered UT-15 and UT-24: both are Blocked, since what exists passed but one part of each waits on code that isn't written yet (tests/results/unit.csv has the detail). 0 of 26 passed. UT-25 to UT-31 are held for rows proposed on other branches. Record the commit and set Status after each run.
 
 | ID | Module | Check | Pass when | Status |
 | --- | --- | --- | --- | --- |
@@ -436,10 +469,12 @@ Twenty-four unit tests cover the modules and run in CI on every commit, with no 
 | UT-22 | ConfigEditor | Build forms from every schema | Every schema field gets a control | Not run |
 | UT-23 | BenchHost | Create the bench reference spaces with foveated rendering off, then on, then with each creation failing | VIEW space valid both times; combined-eye gaze space only when on; a failure returns its error with every handle null and nothing leaked | Not run |
 | UT-24 | LayerDispatch | Negotiate with a mock loader, call a function the layer doesn't hook, ask for an extension the mock runtime lacks, then make the layer's own setup fail | Negotiation succeeds; the call reaches the next layer unchanged; the missing extension isn't enabled and is logged; after the failure every call passes straight through | Blocked (a5b9dfc) |
+| UT-32 | Counters | Count 1000 frames from 4 threads with counters on, read the timestamps, then switch to production mode and count again | Exact totals; timestamps rise and match the QPC clock; each log line carries wall-clock time; in production only the core counters move, with no timestamps written | Not run |
+| UT-33 | CrashReporter (fake dump writer) | Raise a fault in a fake layer call, fault again while the dump is written, then restart with more dumps than the cap in the folder | One dump and one record at the path set up at load; the record holds versions, commit, game, runtime, layer state, faulting module and offset, the last log lines and counters; the call passes through; the second fault goes to the previous filter with no second dump; oldest dumps removed down to the cap | Not run |
 
 ## Integration tests
 
-Fifteen integration tests join the subsystems one interface at a time on the real rig. IT-03 is the step 3 checkpoint that decides the route. None has run yet: 0 of 15 passed.
+Sixteen integration tests join the subsystems one interface at a time on the real rig. IT-03 is the step 3 checkpoint that decides the route. None has run yet: 0 of 16 passed.
 
 | ID | Interface | Setup | Pass when | Status |
 | --- | --- | --- | --- | --- |
@@ -458,6 +493,7 @@ Fifteen integration tests join the subsystems one interface at a time on the rea
 | IT-13 | IF-06, IF-07 | Switch the angle source or render route in pipeline.json, restart iRacing | The new pipeline runs, no rebuild | Not run |
 | IT-14 | IF-08 | Change a mask size in the desktop editor, then in the headset menu | JSON saved; change visible in the game | Not run |
 | IT-15 | IF-01, IF-10 | Each game with the Khronos core validation layer after SimRacingXR in the chain | No validation error from SimRacingXR; the API layer order is recorded | Not run |
+| IT-16 | IF-06, IF-09 | Fixed iRacing run in production mode, then development mode, then production again, switched in diagnostics.json | Production: info log, core counters and summary only, no CSV, hook time within noise of the plain layer; development: counters and timestamps in the log and summary, a CSV row every second, added cost ≤ 0.05 ms per frame; each switch takes effect on save | Not run |
 
 ## System and acceptance tests
 
@@ -476,6 +512,7 @@ System tests measure the whole tool in a game against the system requirements; a
 | ST-07 | SR-11 | Cover the cameras, hide the marker, stop hand tracking mid-race | Game image never black or frozen | Not run |
 | ST-08 | SR-06 | Full session with every feature in use | No Varjo Base license notification | Not run |
 | ST-09 | SR-09 | Start iRacing, LMU, ACE, AC and RaceRoom | Mask works in each game | Not run |
+| ST-10 | SR-16 | Test build of the layer with a fault trigger: fault inside a hook in iRacing, then crash the bench, then repeat past the dump cap | One dump and record per crash; each dump symbolises against the release PDBs to the faulting function; after the hook fault the game keeps running with its frame passed through; the game's own crash handling is unchanged; dumps stay at the cap; nothing sent over the network | Not run |
 
 ### Acceptance tests
 
@@ -533,15 +570,15 @@ Every stakeholder requirement traces through a system requirement to the tests t
 | UR-02 Wheel | SR-01, SR-02, SR-03 | IT-04 | ST-02, ST-03 | AT-02 |
 | UR-03 Centre key | SR-04 | IT-05 | ST-04 | AT-03 |
 | UR-04 No Pro license | SR-06 | IT-10 | ST-08 | AT-04 |
-| UR-05 90 FPS | SR-07, SR-08, SR-11 | IT-09 | ST-05, ST-06, ST-07 | AT-05 |
+| UR-05 90 FPS | SR-07, SR-08, SR-11, SR-15, SR-16 | IT-09, IT-16 | ST-05, ST-06, ST-07, ST-10 | AT-05 |
 | UR-06 iRacing, LMU, ACE | SR-09 | IT-02, IT-15 | ST-09 | AT-06 |
 | UR-07 Calibrate once | SR-10 | IT-07 |  | AT-07 |
 | UR-08 Button box | SR-01 | IT-12 | ST-01 | AT-08 |
-| UR-09 SimHub, Crew Chief | SR-11, SR-13 | IT-08 | ST-07 | AT-09 |
+| UR-09 SimHub, Crew Chief | SR-11, SR-13, SR-16 | IT-08, IT-16 | ST-07, ST-10 | AT-09 |
 | UR-10 Install, per game | SR-12 | IT-02 |  | AT-10 |
 | UR-11 Footwell | SR-01 |  | ST-01 | AT-11 |
 | UR-12 AC, RaceRoom | SR-09 | IT-11 | ST-09 | AT-12 |
-| UR-13 JSON config | SR-14 | IT-13, IT-14 |  | AT-13 |
+| UR-13 JSON config | SR-14, SR-15 | IT-13, IT-14, IT-16 |  | AT-13 |
 
 ### When each level runs
 
@@ -560,13 +597,14 @@ Every pull request that changes behaviour (code, config, schemas, installer) car
 
 The `proof` check (`.github/workflows/pr-proof.yml`) runs on every pull request. It fails, and comments on the pull request with what is missing, when there's no image or clip in the description, no run log at that path, or a log without the summary or with `result=FAIL`. reviewer checks the same, plus that the log's commit is the pull request's code and that the numbers are real. Neither blocks the merge: the comment tells you what is missing, and the final review and the merge are yours.
 
-The Logger writes the summary at session end from the run's own samples (IF-09). Values come from the diagnostics CSV, and the budgets are the ones under "CPU and GPU memory and performance":
+The Logger writes the summary at session end from the run's own samples (IF-09), in both diagnostics tiers. Values come from the same samples the diagnostics CSV holds; in production mode no CSV is written and `csv_rows` reads `n/a`. The budgets are the ones under "CPU and GPU memory and performance":
 
 ```text
 === SimRacingXR run health ===
 commit=3698513 branch=varjo-xr4-integration-dev/example date=2026-12-17T08:30:00Z
 target=iRacing varjo_base=4.10 duration_s=1500 warmup_s=300
 layer_loaded=yes state=masking
+mode=development frames_seen=135000
 errors=0 passthrough_fallbacks=0 crash=no clean_shutdown=yes
 hook_cpu_ms_p99=0.21 budget=0.30 PASS
 mask_gpu_ms_p99=0.34 budget=0.50 PASS
@@ -581,11 +619,12 @@ result=PASS
 | Indicator | Shows | From |
 | --- | --- | --- |
 | layer_loaded, state | The layer (or the bench) started and reached its working state | FrameHook state (SR-09) |
-| errors, passthrough_fallbacks, crash, clean_shutdown | Nothing broke; any fallback to pass-through has its cause in the log above | Logger, CrashDump (SR-11) |
+| mode, frames_seen | Which diagnostics tier ran; the layer saw the game's frames (about duration_s × 90) | Counters (SR-15) |
+| errors, passthrough_fallbacks, crash, clean_shutdown | Nothing broke; any fallback to pass-through has its cause in the log above; a crash names its dump and record | Logger, CrashReporter (SR-11, SR-16) |
 | hook_cpu_ms_p99, mask_gpu_ms_p99 | Time per frame within budget | FrameSampler (SR-07) |
 | missed_frames | No more missed 90 Hz frames than the baseline run with the layer off | FrameSampler (SR-07) |
 | cpu_private_growth_mb_per_h, gpu_dedicated_growth_mb | Memory stays flat after warm-up | Memory sampling (SR-08) |
-| csv_rows | The diagnostics CSV has a row every second | Sampler (IT-09) |
+| csv_rows | The diagnostics CSV has a row every second, or `n/a` in production mode | Sampler (IT-09) |
 | openxr_validation_errors | Errors the core validation layer reports for SimRacingXR, or `n/a` when the run didn't have it in the chain | tools/openxr (IT-15) |
 | result | PASS only when every line above passes | Logger |
 
