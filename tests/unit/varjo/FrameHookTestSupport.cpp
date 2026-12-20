@@ -121,3 +121,65 @@ void operator delete(void* p, std::size_t) noexcept { std::free(p); }
 void operator delete[](void* p, std::size_t) noexcept { std::free(p); }
 void operator delete(void* p, const std::nothrow_t&) noexcept { std::free(p); }
 void operator delete[](void* p, const std::nothrow_t&) noexcept { std::free(p); }
+
+namespace srxr_test
+{
+void FakeMaskFile::write(const std::string& newText, int64_t modified)
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    text = newText;
+    stamp = srxr::MaskFileStamp{modified, static_cast<uint64_t>(newText.size())};
+}
+
+void FakeMaskFile::remove()
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    text.reset();
+    stamp.reset();
+}
+
+int FakeMaskFile::reads()
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    return readCalls;
+}
+
+int FakeMaskFile::stats()
+{
+    std::lock_guard<std::mutex> lock(mutex);
+    return statCalls;
+}
+
+srxr::MaskSettingsFile fakeMaskSettingsFile(const std::shared_ptr<FakeMaskFile>& file)
+{
+    srxr::MaskSettingsFile f;
+    f.pathForLog = "fake/test-mask.cfg";
+    f.stat = [file]() -> std::optional<srxr::MaskFileStamp> {
+        std::lock_guard<std::mutex> lock(file->mutex);
+        ++file->statCalls;
+        if (!file->statQueue.empty()) {
+            const std::optional<srxr::MaskFileStamp> next = file->statQueue.front();
+            file->statQueue.erase(file->statQueue.begin());
+            return next;
+        }
+        return file->stamp;
+    };
+    f.read = [file]() -> std::optional<std::string> {
+        std::lock_guard<std::mutex> lock(file->mutex);
+        ++file->readCalls;
+        if (file->failReads > 0) {
+            --file->failReads;
+            return std::nullopt;
+        }
+        return file->text;
+    };
+    f.env = [file](const char* name) -> std::optional<std::string> {
+        std::lock_guard<std::mutex> lock(file->mutex);
+        ++file->envCalls;
+        const auto it = file->env.find(name);
+        if (it == file->env.end()) return std::nullopt;
+        return it->second;
+    };
+    return f;
+}
+}  // namespace srxr_test

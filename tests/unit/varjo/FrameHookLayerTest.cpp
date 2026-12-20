@@ -14,6 +14,7 @@
 //         failed release falls back, only VALIDATION_FAILURE, ENVIRONMENT_BLEND_MODE_UNSUPPORTED
 //         and LAYER_INVALID count as refusing the mask (and fall back only if the game's
 //         frame then succeeds), locates in another space ignored, unmasked reasons.
+//         From 0e7fb01: the live box (FrameHookMaskLive, end of this file).
 //   UT-27 (proposed) LayerDispatch: refusals, a newer loader's larger create info,
 //         the full-version API clamp, lookups before any instance, instance tracking,
 //         one next-layer chain per instance, no exception leaving the layer, caught
@@ -35,6 +36,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -610,6 +612,9 @@ struct MaskGame {
     XrViewConfigurationType locateConfig = XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO;
     XrSpace extraLocateSpace = XR_NULL_HANDLE;  // non-null: a second locate (culling, say) in this space after the first
     uint32_t submittedViewCount = 2;  // views in the projection layer
+    // Called after each eye's xrReleaseSwapchainImage returned (a test publishes a new box
+    // between the two eyes with it). Empty: nothing; an empty std::function doesn't allocate.
+    std::function<void(int eye)> afterRelease;
 
     // The latest frame.
     XrViewState viewState{};
@@ -675,6 +680,7 @@ struct MaskGame {
             XrSwapchainImageReleaseInfo releaseInfo = xrStruct<XrSwapchainImageReleaseInfo>(XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO);
             releaseResults[e] = release(swapchains[e], &releaseInfo);
             if (releaseResults[e] != XR_SUCCESS) ++failures;
+            if (afterRelease) afterRelease(e);
         }
 
         for (int e = 0; e < 4; ++e) {
@@ -2618,4 +2624,585 @@ TEST_F(FrameHook, UT28_HookedFramesDontAllocateAfterWarmUp)
     const uint64_t allocations = srxr_test::stopCountingAllocations();
     EXPECT_EQ(0, failures);
     EXPECT_EQ(0u, allocations);
+}
+
+// --- UT-15, the live box (M3, 0e7fb01) ----------------------------------------------
+// Through the real hooks with the fake runtime and renderer, a fake test-mask.cfg
+// (FrameHookTestSupport.hpp FakeMaskFile) in FrameHookSettings::maskSettingsFile, no
+// watcher thread (maskWatcherThread false) and FrameHookLayer::pollMaskSettings for one
+// check, except in the one case that runs the thread. From FrameHookLayer.h ("Live box"),
+// FrameHookSettings.h, LiveMaskBox.h, MaskSettingsWatcher.h and src/varjo/README.md:
+// after a reload, the draw matrix takes each vertex of the mesh uploaded at session start
+// (the start box) to where the same corner of the live box projects; an unchanged box
+// draws exactly the matrices of before; both eyes of a frame use one box; a bad, missing,
+// empty or oversized file keeps the box; restart-only keys are logged and ignored;
+// variables still win; masked frames stay allocation-free. Log lines written by
+// pollMaskSettings go through LayerLog, which may drop a line and count it (LayerLog.h),
+// so a line missing from the log file passes only with a dropped line counted.
+
+namespace
+{
+// The box rotation by hand: R = Ry(yaw) * Rx(pitch) * Rz(roll), applied to v.
+srxr::detection::Vec3 rotateYawPitchRollByHand(const float (&ypr)[3], srxr::detection::Vec3 v)
+{
+    const float k = 3.14159265358979323846f / 180.0f;
+    const float cy = std::cos(ypr[0] * k), sy = std::sin(ypr[0] * k);
+    const float cp = std::cos(ypr[1] * k), sp = std::sin(ypr[1] * k);
+    const float cr = std::cos(ypr[2] * k), sr = std::sin(ypr[2] * k);
+    const srxr::detection::Vec3 a{cr * v.x - sr * v.y, sr * v.x + cr * v.y, v.z};  // roll about +Z
+    const srxr::detection::Vec3 b{a.x, cp * a.y - sp * a.z, sp * a.y + cp * a.z};   // pitch about +X
+    return {cy * b.x + sy * b.z, b.y, -sy * b.x + cy * b.z};                        // yaw about +Y
+}
+srxr::detection::Vec3 inverseRotateYawPitchRollByHand(const float (&ypr)[3], srxr::detection::Vec3 v)
+{
+    const float k = 3.14159265358979323846f / 180.0f;
+    const float cy = std::cos(ypr[0] * k), sy = std::sin(ypr[0] * k);
+    const float cp = std::cos(ypr[1] * k), sp = std::sin(ypr[1] * k);
+    const float cr = std::cos(ypr[2] * k), sr = std::sin(ypr[2] * k);
+    const srxr::detection::Vec3 a{cy * v.x - sy * v.z, v.y, sy * v.x + cy * v.z};
+    const srxr::detection::Vec3 b{a.x, cp * a.y + sp * a.z, -sp * a.y + cp * a.z};
+    return {cr * b.x + sr * b.y, -sr * b.x + cr * b.y, b.z};
+}
+
+void applyMat(const float (&m)[16], const float (&p)[4], float (&out)[4])
+{
+    for (int r = 0; r < 4; ++r) {
+        out[r] = 0.0f;
+        for (int c = 0; c < 4; ++c) out[r] += m[4 * r + c] * p[c];
+    }
+}
+
+srxr::MaskSettings liveBox(const float (&c)[3], const float (&s)[3], const float (&r)[3], srxr::MaskSettings base)
+{
+    for (int i = 0; i < 3; ++i) {
+        base.boxCenterM[i] = c[i];
+        base.boxSizeM[i] = s[i];
+        base.boxRotationDeg[i] = r[i];
+    }
+    return base;
+}
+
+std::string boxText(const srxr::MaskSettings& b, const char* extra = "")
+{
+    char text[512];
+    std::snprintf(text, sizeof(text), "%sbox_center_m = %.6f, %.6f, %.6f\nbox_size_m = %.6f, %.6f, %.6f\nbox_rotation_deg = %.6f, %.6f, %.6f\n", extra,
+        b.boxCenterM[0], b.boxCenterM[1], b.boxCenterM[2], b.boxSizeM[0], b.boxSizeM[1], b.boxSizeM[2], b.boxRotationDeg[0], b.boxRotationDeg[1],
+        b.boxRotationDeg[2]);
+    return text;
+}
+
+// A draw's matrix takes every vertex of the start mesh (anchor reference_space) to the
+// clip position of the same corner of the live box, projected for that eye's located
+// pose and fov with the start settings' near and far.
+void expectDrawMapsStartBoxToLiveBox(const srxr_test::FakeRenderer& r, const srxr_test::FakeRendererDraw& d, const XrView& view,
+    const srxr::MaskSettings& start, const srxr::MaskSettings& live)
+{
+    ASSERT_EQ(1u, d.eyeCount);
+    const srxr::mask::Mat4 eyeClip = srxr::mask::clipFromMesh(toFov(view.fov), toPose(view.pose), srxr::detection::identityPose(), start.nearM, start.farM);
+    for (uint32_t v = 0; v < r.meshVertexCount; ++v) {
+        SCOPED_TRACE(testing::Message() << "mesh vertex " << v);
+        const srxr::detection::Vec3 p{r.meshPositions[3 * v], r.meshPositions[3 * v + 1], r.meshPositions[3 * v + 2]};
+        const srxr::detection::Vec3 local = inverseRotateYawPitchRollByHand(start.boxRotationDeg,
+            {p.x - start.boxCenterM[0], p.y - start.boxCenterM[1], p.z - start.boxCenterM[2]});
+        const srxr::detection::Vec3 unit{local.x / start.boxSizeM[0], local.y / start.boxSizeM[1], local.z / start.boxSizeM[2]};
+        const srxr::detection::Vec3 turned = rotateYawPitchRollByHand(live.boxRotationDeg, {unit.x * live.boxSizeM[0], unit.y * live.boxSizeM[1], unit.z * live.boxSizeM[2]});
+        const float corner[4] = {live.boxCenterM[0] + turned.x, live.boxCenterM[1] + turned.y, live.boxCenterM[2] + turned.z, 1.0f};
+        const float vertex[4] = {p.x, p.y, p.z, 1.0f};
+        float expected[4], got[4];
+        applyMat(eyeClip.m, corner, expected);
+        applyMat(d.eyes[0].clipFromMesh, vertex, got);
+        for (int k = 0; k < 4; ++k) EXPECT_NEAR(expected[k], got[k], 1e-4f * std::max(1.0f, std::fabs(expected[k]))) << "clip " << k;
+    }
+}
+
+// The draw's matrix is bit for bit the one the layer drew with before live reload: no box
+// model multiplied in (LiveMaskBox.h).
+void expectDrawExactlyUnchanged(const srxr_test::FakeRendererDraw& d, const XrView& view, const srxr::MaskSettings& start)
+{
+    const srxr::mask::Mat4 expected = srxr::mask::clipFromMesh(toFov(view.fov), toPose(view.pose), srxr::detection::identityPose(), start.nearM, start.farM);
+    for (int k = 0; k < 16; ++k) EXPECT_EQ(expected.m[k], d.eyes[0].clipFromMesh[k]) << "element " << k;
+}
+
+// A log line written by pollMaskSettings: present `expected` times, or fewer with dropped lines counted.
+void expectPollLines(size_t count, size_t expected, uint64_t droppedLines, const char* what)
+{
+    EXPECT_LE(count, expected) << what;
+    if (count < expected) EXPECT_GT(droppedLines, 0u) << what << " missing from the log, and no dropped line counted";
+}
+}  // namespace
+
+class FrameHookMaskLive : public FrameHookMask
+{
+protected:
+    srxr::MaskSettings startSettings() const
+    {
+        srxr::MaskSettings s = srxr::defaultMaskSettings();
+        s.mode = srxr::LayerMode::Mask;
+        return s;
+    }
+
+    srxr::FrameHookSettings liveSettings(const srxr::MaskSettings& start)
+    {
+        srxr::FrameHookSettings settings = maskSettings(srxr::LayerMode::Mask);
+        settings.loadMaskSettings = [start]() {
+            srxr::MaskSettingsLoad load;
+            load.settings = start;
+            return load;
+        };
+        std::shared_ptr<srxr_test::FakeMaskFile> file = m_file;
+        settings.maskSettingsFile = [file]() { return srxr_test::fakeMaskSettingsFile(file); };
+        settings.maskWatcherThread = false;
+        settings.maskReloadLogIntervalNs = 0;
+        return settings;
+    }
+
+    // Instance, session and two frames (the second masked).
+    std::unique_ptr<srxr::FrameHookLayer> liveGame(MaskGame& g, const srxr::MaskSettings& start, srxr::FrameHookSettings* custom = nullptr)
+    {
+        auto layer = makeActiveLayer(custom != nullptr ? *custom : liveSettings(start));
+        startInstance(g);
+        if (HasFatalFailure()) return layer;
+        startSession(g);
+        if (HasFatalFailure()) return layer;
+        EXPECT_EQ(0, g.frames(2));
+        expectMaskedFrameWentDown(g);
+        EXPECT_EQ(srxr::FrameHookLayer::MaskState::On, layer->maskStatus().state);
+        return layer;
+    }
+
+    // Writes the file, lets the log writer go idle, runs one check.
+    void reload(srxr::FrameHookLayer& layer, const std::string& text)
+    {
+        m_file->write(text, ++m_stamp);
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        layer.pollMaskSettings();
+    }
+
+    const srxr_test::FakeRendererDraw& lastDraw(int eye) const
+    {
+        const srxr_test::FakeRenderer& r = srxr_test::fakeRenderer();
+        const int index = r.drawCalls - 2 + eye;
+        // The fake records the first kMaxRecordedDraws draws; past that, the last recorded one fails the test.
+        if (index < 0 || index >= static_cast<int>(srxr_test::kMaxRecordedDraws)) {
+            ADD_FAILURE() << "draw " << index << " not recorded by the fake renderer";
+            return r.draws[0];
+        }
+        return r.draws[index];
+    }
+
+    void expectStatusBox(const srxr::FrameHookLayer::MaskStatus& st, const srxr::MaskSettings& b)
+    {
+        for (int i = 0; i < 3; ++i) {
+            EXPECT_FLOAT_EQ(b.boxCenterM[i], st.boxCenterM[i]) << "centre " << i;
+            EXPECT_FLOAT_EQ(b.boxSizeM[i], st.boxSizeM[i]) << "size " << i;
+            EXPECT_FLOAT_EQ(b.boxRotationDeg[i], st.boxRotationDeg[i]) << "rotation " << i;
+        }
+    }
+
+    std::shared_ptr<srxr_test::FakeMaskFile> m_file = std::make_shared<srxr_test::FakeMaskFile>();
+    int64_t m_stamp = 100;
+};
+
+namespace
+{
+const float kLiveC[3] = {0.1f, -0.3f, -0.6f};
+const float kLiveS[3] = {0.8f, 0.5f, 0.3f};
+const float kLiveR[3] = {30.0f, 15.0f, -10.0f};
+}  // namespace
+
+TEST_F(FrameHookMaskLive, UT15_ReloadPutsStartBoxCornersOnTheLiveBoxCorners)
+{
+    const srxr::MaskSettings start = startSettings();
+    MaskGame g;
+    auto layer = liveGame(g, start);
+    ASSERT_FALSE(HasFatalFailure());
+    srxr::FrameHookLayer::MaskStatus st = layer->maskStatus();
+    EXPECT_EQ(1u, st.boxPublishes);  // the start box
+    EXPECT_EQ(0u, st.boxReloads);
+    expectStatusBox(st, start);
+
+    const srxr::MaskSettings live = liveBox(kLiveC, kLiveS, kLiveR, start);
+    reload(*layer, "mode = mask\n" + boxText(live));
+    EXPECT_EQ(0, g.frame());
+    expectMaskedFrameWentDown(g);
+    const srxr_test::FakeRenderer& r = srxr_test::fakeRenderer();
+    ASSERT_EQ(4, r.drawCalls);
+    for (int e = 0; e < 2; ++e) {
+        SCOPED_TRACE(testing::Message() << "eye " << e);
+        expectDrawMapsStartBoxToLiveBox(r, lastDraw(e), g.views[e], start, live);
+    }
+    st = layer->maskStatus();
+    expectStatusBox(st, live);
+    EXPECT_EQ(2u, st.boxPublishes);
+    EXPECT_EQ(1u, st.boxReloads);
+    EXPECT_EQ(srxr::FrameHookLayer::MaskState::On, st.state);
+    // No new GPU resource: the mesh and swapchains were set up once.
+    EXPECT_EQ(1, r.startCalls);
+    EXPECT_EQ(2, r.addSwapchainCalls);
+    // Later frames keep the live box.
+    EXPECT_EQ(0, g.frames(2));
+    expectDrawMapsStartBoxToLiveBox(r, lastDraw(1), g.views[1], start, live);
+    endGame(g);
+    const std::vector<std::string> lines = srxr_test::readLines(goodLog());
+    expectPollLines(srxr_test::linesContaining(lines, "Mask box now").size(), 1, layer->log().droppedLines(), "Mask box now");
+}
+
+TEST_F(FrameHookMaskLive, UT15_UnchangedBoxDrawsExactlyTheMatricesOfBefore)
+{
+    const srxr::MaskSettings start = startSettings();
+    MaskGame g;
+    auto layer = liveGame(g, start);
+    ASSERT_FALSE(HasFatalFailure());
+    for (int e = 0; e < 2; ++e) expectDrawExactlyUnchanged(lastDraw(e), g.views[e], start);
+
+    // The start box restated in other words (new stamp): nothing to publish, same matrices.
+    reload(*layer, "# restated\nmode = mask\nbox_center_m = 0, -0.35, -0.50\nbox_size_m = 0.60, 0.35, 0.40\nbox_rotation_deg = 0, 0, 0\n");
+    EXPECT_EQ(0, g.frame());
+    for (int e = 0; e < 2; ++e) expectDrawExactlyUnchanged(lastDraw(e), g.views[e], start);
+    EXPECT_EQ(1u, layer->maskStatus().boxPublishes);
+    EXPECT_EQ(0u, layer->maskStatus().boxReloads);
+
+    // Changed, then back to the start box: exactly the matrices of before again.
+    reload(*layer, boxText(liveBox(kLiveC, kLiveS, kLiveR, start)));
+    EXPECT_EQ(0, g.frame());
+    reload(*layer, boxText(start));
+    EXPECT_EQ(0, g.frame());
+    for (int e = 0; e < 2; ++e) {
+        SCOPED_TRACE(e);
+        expectDrawExactlyUnchanged(lastDraw(e), g.views[e], start);
+    }
+    expectStatusBox(layer->maskStatus(), start);
+    EXPECT_EQ(2u, layer->maskStatus().boxReloads);
+    endGame(g);
+}
+
+TEST_F(FrameHookMaskLive, UT15_NoReloadWhileTheFileStampIsUnchanged)
+{
+    const srxr::MaskSettings start = startSettings();
+    m_file->write(boxText(start), 1);
+    MaskGame g;
+    auto layer = liveGame(g, start);
+    ASSERT_FALSE(HasFatalFailure());
+    layer->pollMaskSettings();
+    const int reads = m_file->reads();
+    const int stats = m_file->stats();
+    EXPECT_GE(stats, 1);
+    // New text, same stamp (time and size): checked, not read, not applied.
+    srxr::MaskSettings same = start;
+    same.boxSizeM[0] = 0.7f;
+    {
+        std::string text = boxText(same);
+        std::lock_guard<std::mutex> lock(m_file->mutex);
+        m_file->text = text;  // the stamp stays as it was
+    }
+    for (int i = 0; i < 3; ++i) layer->pollMaskSettings();
+    EXPECT_EQ(stats + 3, m_file->stats());
+    EXPECT_EQ(reads, m_file->reads());
+    EXPECT_EQ(0, g.frame());
+    for (int e = 0; e < 2; ++e) expectDrawExactlyUnchanged(lastDraw(e), g.views[e], start);
+    EXPECT_EQ(0u, layer->maskStatus().boxReloads);
+    endGame(g);
+}
+
+TEST_F(FrameHookMaskLive, UT15_BadFileKeepsTheBoxAndLogsLineAndField)
+{
+    const srxr::MaskSettings start = startSettings();
+    MaskGame g;
+    auto layer = liveGame(g, start);
+    ASSERT_FALSE(HasFatalFailure());
+    const srxr::MaskSettings live = liveBox(kLiveC, kLiveS, kLiveR, start);
+    reload(*layer, boxText(live));
+    EXPECT_EQ(0, g.frame());
+
+    reload(*layer, "mode = mask\nbox_size_m = 0.5, banana, 0.5\n");
+    EXPECT_EQ(0, g.frames(2));
+    expectMaskedFrameWentDown(g);
+    for (int e = 0; e < 2; ++e) expectDrawMapsStartBoxToLiveBox(srxr_test::fakeRenderer(), lastDraw(e), g.views[e], start, live);
+    const srxr::FrameHookLayer::MaskStatus st = layer->maskStatus();
+    expectStatusBox(st, live);
+    EXPECT_EQ(1u, st.boxReloads);
+    EXPECT_EQ(srxr::FrameHookLayer::MaskState::On, st.state);
+    endGame(g);
+    const std::vector<std::string> lines = srxr_test::readLines(goodLog());
+    size_t named = 0;
+    for (const std::string& l : lines) named += (l.find("line 2") != std::string::npos && l.find("box_size_m") != std::string::npos) ? 1 : 0;
+    expectPollLines(named, 1, layer->log().droppedLines(), "bad file line naming line 2 and box_size_m");
+}
+
+TEST_F(FrameHookMaskLive, UT15_BoxSizeAbove5mIsRefused)
+{
+    const srxr::MaskSettings start = startSettings();
+    MaskGame g;
+    auto layer = liveGame(g, start);
+    ASSERT_FALSE(HasFatalFailure());
+    reload(*layer, "box_size_m = 6, 0.35, 0.4\n");
+    EXPECT_EQ(0, g.frame());
+    for (int e = 0; e < 2; ++e) expectDrawExactlyUnchanged(lastDraw(e), g.views[e], start);
+    expectStatusBox(layer->maskStatus(), start);
+    EXPECT_EQ(0u, layer->maskStatus().boxReloads);
+    // 5 m exactly is allowed.
+    const float c[3] = {0.0f, -0.35f, -0.5f}, s[3] = {5.0f, 0.35f, 0.4f}, r[3] = {0, 0, 0};
+    const srxr::MaskSettings five = liveBox(c, s, r, start);
+    reload(*layer, boxText(five));
+    EXPECT_EQ(0, g.frame());
+    for (int e = 0; e < 2; ++e) expectDrawMapsStartBoxToLiveBox(srxr_test::fakeRenderer(), lastDraw(e), g.views[e], start, five);
+    endGame(g);
+    const std::vector<std::string> lines = srxr_test::readLines(goodLog());
+    size_t named = 0;
+    for (const std::string& l : lines) named += (l.find("line 1") != std::string::npos && l.find("box_size_m") != std::string::npos) ? 1 : 0;
+    expectPollLines(named, 1, layer->log().droppedLines(), "oversized box_size_m named");
+}
+
+TEST_F(FrameHookMaskLive, UT15_RestartKeyChangeIsLoggedOnceAndIgnored)
+{
+    const srxr::MaskSettings start = startSettings();
+    MaskGame g;
+    auto layer = liveGame(g, start);
+    ASSERT_FALSE(HasFatalFailure());
+    const srxr::MaskSettings live = liveBox(kLiveC, kLiveS, kLiveR, start);
+    reload(*layer, "mode = off\nnear_m = 0.2\nforce_alpha_one = false\nlive_reload_ms = 50\n" + boxText(live));
+    EXPECT_EQ(0, g.frames(2));
+    // Still mode mask with the start near/far (the corner check projects with them), the box applied.
+    expectMaskedFrameWentDown(g);
+    const srxr::FrameHookLayer::MaskStatus st = layer->maskStatus();
+    EXPECT_EQ(srxr::LayerMode::Mask, st.mode);
+    EXPECT_EQ(srxr::FrameHookLayer::MaskState::On, st.state);
+    for (int e = 0; e < 2; ++e) expectDrawMapsStartBoxToLiveBox(srxr_test::fakeRenderer(), lastDraw(e), g.views[e], start, live);
+    EXPECT_TRUE(srxr_test::fakeRenderer().startDesc.forceAlphaOne);
+    EXPECT_EQ(1, srxr_test::fakeRenderer().startCalls);
+    // The same restart keys with another box: applied, not reported again.
+    srxr::MaskSettings live2 = live;
+    live2.boxSizeM[0] = 0.5f;
+    reload(*layer, "mode = off\nnear_m = 0.2\nforce_alpha_one = false\nlive_reload_ms = 50\n" + boxText(live2));
+    EXPECT_EQ(0, g.frame());
+    for (int e = 0; e < 2; ++e) expectDrawMapsStartBoxToLiveBox(srxr_test::fakeRenderer(), lastDraw(e), g.views[e], start, live2);
+    endGame(g);
+    const std::vector<std::string> lines = srxr_test::readLines(goodLog());
+    std::vector<std::string> restart = srxr_test::linesContaining(lines, "restart");
+    // The "Live box on" setup line also mentions a restart; count the lines naming near_m.
+    restart = srxr_test::linesContaining(restart, "near_m");
+    expectPollLines(restart.size(), 1, layer->log().droppedLines(), "restart-only keys line");
+    for (const std::string& l : restart) {
+        EXPECT_NE(std::string::npos, l.find("mode")) << l;
+        EXPECT_NE(std::string::npos, l.find("force_alpha_one")) << l;
+        EXPECT_NE(std::string::npos, l.find("live_reload_ms")) << l;
+    }
+}
+
+TEST_F(FrameHookMaskLive, UT15_EnvironmentStillWinsAfterReload)
+{
+    srxr::MaskSettings start = startSettings();
+    m_file->env = {{"SRXR_MASK_BOX_SIZE_M", "0.3, 0.2, 0.25"}};
+    start.boxSizeM[0] = 0.3f;  // what the instance's own load got with the variable set
+    start.boxSizeM[1] = 0.2f;
+    start.boxSizeM[2] = 0.25f;
+    MaskGame g;
+    auto layer = liveGame(g, start);
+    ASSERT_FALSE(HasFatalFailure());
+    const float c[3] = {0.0f, -0.35f, -0.5f}, fileSize[3] = {0.9f, 0.6f, 0.5f}, r[3] = {0.0f, 25.0f, 0.0f};
+    reload(*layer, boxText(liveBox(c, fileSize, r, start)));
+    EXPECT_EQ(0, g.frame());
+    const float envSize[3] = {0.3f, 0.2f, 0.25f};
+    const srxr::MaskSettings expected = liveBox(c, envSize, r, start);
+    for (int e = 0; e < 2; ++e) expectDrawMapsStartBoxToLiveBox(srxr_test::fakeRenderer(), lastDraw(e), g.views[e], start, expected);
+    expectStatusBox(layer->maskStatus(), expected);
+    endGame(g);
+}
+
+TEST_F(FrameHookMaskLive, UT15_DeletedOrEmptyFileKeepsTheBox)
+{
+    const srxr::MaskSettings start = startSettings();
+    MaskGame g;
+    auto layer = liveGame(g, start);
+    ASSERT_FALSE(HasFatalFailure());
+    const srxr::MaskSettings live = liveBox(kLiveC, kLiveS, kLiveR, start);
+    reload(*layer, boxText(live));
+    EXPECT_EQ(0, g.frame());
+    m_file->remove();
+    layer->pollMaskSettings();
+    layer->pollMaskSettings();
+    EXPECT_EQ(0, g.frame());
+    for (int e = 0; e < 2; ++e) expectDrawMapsStartBoxToLiveBox(srxr_test::fakeRenderer(), lastDraw(e), g.views[e], start, live);
+    reload(*layer, "");
+    layer->pollMaskSettings();
+    EXPECT_EQ(0, g.frame());
+    for (int e = 0; e < 2; ++e) expectDrawMapsStartBoxToLiveBox(srxr_test::fakeRenderer(), lastDraw(e), g.views[e], start, live);
+    expectStatusBox(layer->maskStatus(), live);
+    EXPECT_EQ(1u, layer->maskStatus().boxReloads);
+    EXPECT_EQ(srxr::FrameHookLayer::MaskState::On, layer->maskStatus().state);
+    endGame(g);
+}
+
+TEST_F(FrameHookMaskLive, UT15_BothEyesOfAFrameUseTheSameBox)
+{
+    const srxr::MaskSettings start = startSettings();
+    MaskGame g;
+    auto layer = liveGame(g, start);
+    ASSERT_FALSE(HasFatalFailure());
+    const srxr::MaskSettings live = liveBox(kLiveC, kLiveS, kLiveR, start);
+    const std::string text = boxText(live);
+    srxr::FrameHookLayer* raw = layer.get();
+    // A new box lands between eye 0's and eye 1's release, as the watcher thread could.
+    g.afterRelease = [&](int eye) {
+        if (eye == 0) {
+            m_file->write(text, ++m_stamp);
+            raw->pollMaskSettings();
+        }
+    };
+    EXPECT_EQ(0, g.frame());
+    g.afterRelease = nullptr;
+    EXPECT_EQ(1u, layer->maskStatus().boxReloads);
+    for (int e = 0; e < 2; ++e) {
+        SCOPED_TRACE(testing::Message() << "eye " << e << ", frame of the change");
+        expectDrawExactlyUnchanged(lastDraw(e), g.views[e], start);
+    }
+    EXPECT_EQ(0, g.frame());
+    for (int e = 0; e < 2; ++e) {
+        SCOPED_TRACE(testing::Message() << "eye " << e << ", next frame");
+        expectDrawMapsStartBoxToLiveBox(srxr_test::fakeRenderer(), lastDraw(e), g.views[e], start, live);
+    }
+    endGame(g);
+}
+
+TEST_F(FrameHookMaskLive, UT15_NoWatcherWithLiveReloadOffOutsideMaskOrWithoutAFile)
+{
+    {
+        SCOPED_TRACE("live_reload_ms 0");
+        srxr::MaskSettings start = startSettings();
+        start.liveReloadMs = 0;
+        m_file->write(boxText(liveBox(kLiveC, kLiveS, kLiveR, start)), 1);
+        MaskGame g;
+        auto layer = liveGame(g, start);
+        ASSERT_FALSE(HasFatalFailure());
+        layer->pollMaskSettings();
+        EXPECT_EQ(0, m_file->stats());
+        EXPECT_EQ(0, g.frame());
+        for (int e = 0; e < 2; ++e) expectDrawExactlyUnchanged(lastDraw(e), g.views[e], start);
+        EXPECT_EQ(1u, layer->maskStatus().boxPublishes);
+        endGame(g);
+        srxr::setActiveLayerForTesting(nullptr);
+    }
+    {
+        SCOPED_TRACE("mode passthrough");
+        srxr_test::resetFakeNext();
+        srxr_test::resetFakeRenderer();
+        srxr::MaskSettings start = srxr::defaultMaskSettings();
+        srxr::FrameHookSettings settings = liveSettings(start);
+        settings.logFile = goodLog("passthrough.log");
+        auto layer = makeActiveLayer(settings);
+        MaskGame g;
+        ASSERT_NO_FATAL_FAILURE(startInstance(g));
+        ASSERT_NO_FATAL_FAILURE(startSession(g));
+        layer->pollMaskSettings();
+        EXPECT_EQ(0, m_file->stats());
+        EXPECT_EQ(0u, layer->maskStatus().boxPublishes);
+        EXPECT_EQ(0, g.frames(2));
+        expectGamesFrameWentDown(g);
+        endGame(g);
+        srxr::setActiveLayerForTesting(nullptr);
+    }
+    {
+        SCOPED_TRACE("no maskSettingsFile");
+        srxr_test::resetFakeNext();
+        srxr_test::resetFakeRenderer();
+        srxr::FrameHookSettings settings = liveSettings(startSettings());
+        settings.maskSettingsFile = nullptr;
+        settings.logFile = goodLog("nofile.log");
+        MaskGame g;
+        auto layer = liveGame(g, startSettings(), &settings);
+        ASSERT_FALSE(HasFatalFailure());
+        layer->pollMaskSettings();
+        EXPECT_EQ(0, g.frame());
+        for (int e = 0; e < 2; ++e) expectDrawExactlyUnchanged(lastDraw(e), g.views[e], startSettings());
+        endGame(g);
+    }
+}
+
+TEST_F(FrameHookMaskLive, UT15_DestroyedInstanceStopsTheWatcher)
+{
+    const srxr::MaskSettings start = startSettings();
+    MaskGame g;
+    auto layer = liveGame(g, start);
+    ASSERT_FALSE(HasFatalFailure());
+    layer->pollMaskSettings();
+    EXPECT_GE(m_file->stats(), 1);
+    endGame(g);
+    const int stats = m_file->stats();
+    m_file->write(boxText(liveBox(kLiveC, kLiveS, kLiveR, start)), 5);
+    layer->pollMaskSettings();
+    EXPECT_EQ(stats, m_file->stats());
+}
+
+TEST_F(FrameHookMaskLive, UT15_LiveBoxFramesDontAllocateAfterWarmUp)
+{
+    const srxr::MaskSettings start = startSettings();
+    MaskGame g;
+    auto layer = liveGame(g, start);
+    ASSERT_FALSE(HasFatalFailure());
+    EXPECT_EQ(0, g.frames(2));
+    uint64_t allocations = 0;
+    int failures = 0;
+    srxr::MaskSettings live = liveBox(kLiveC, kLiveS, kLiveR, start);
+    for (int i = 0; i < 10; ++i) {
+        live.boxSizeM[0] = 0.5f + 0.02f * static_cast<float>(i);
+        live.boxRotationDeg[1] = static_cast<float>(i);
+        m_file->write(boxText(live), ++m_stamp);
+        layer->pollMaskSettings();  // the watcher's side: allocates, not counted
+        srxr_test::startCountingAllocations();
+        failures += g.frames(2);
+        allocations += srxr_test::stopCountingAllocations();
+    }
+    EXPECT_EQ(0, failures);
+    EXPECT_EQ(0u, allocations);
+    EXPECT_EQ(10u, layer->maskStatus().boxReloads);
+    expectStatusBox(layer->maskStatus(), live);
+    endGame(g);
+}
+
+TEST_F(FrameHookMaskLive, UT15_BoxLogLinesAreRateLimitedWithTheSettledValueLast)
+{
+    const srxr::MaskSettings start = startSettings();
+    srxr::FrameHookSettings settings = liveSettings(start);
+    settings.maskReloadLogIntervalNs = 1000 * kMs;  // the layer's clock is the test's fake clock
+    MaskGame g;
+    auto layer = liveGame(g, start, &settings);
+    ASSERT_FALSE(HasFatalFailure());
+    srxr::MaskSettings live = start;
+    for (int i = 1; i <= 3; ++i) {
+        live.boxSizeM[0] = 0.7f + 0.01f * static_cast<float>(i);  // 0.710, 0.720, 0.730
+        reload(*layer, boxText(live));
+        srxr_test::advanceFakeClock(10 * kMs);
+    }
+    srxr_test::advanceFakeClock(2000 * kMs);
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    layer->pollMaskSettings();  // steady: the settled value is logged
+    EXPECT_EQ(3u, layer->maskStatus().boxReloads);
+    endGame(g);
+    const std::vector<std::string> boxLines = srxr_test::linesContaining(srxr_test::readLines(goodLog()), "Mask box now");
+    expectPollLines(boxLines.size(), 2, layer->log().droppedLines(), "Mask box now: the first change and the settled value");
+    if (boxLines.size() == 2) EXPECT_NE(std::string::npos, boxLines.back().find("0.730")) << boxLines.back();
+}
+
+TEST_F(FrameHookMaskLive, UT15_WatcherThreadPicksUpTheFileWhileFramesRun)
+{
+    srxr::MaskSettings start = startSettings();
+    start.liveReloadMs = 1;
+    srxr::FrameHookSettings settings = liveSettings(start);
+    settings.maskWatcherThread = true;
+    MaskGame g;
+    auto layer = liveGame(g, start, &settings);
+    ASSERT_FALSE(HasFatalFailure());
+    const srxr::MaskSettings live = liveBox(kLiveC, kLiveS, kLiveR, start);
+    m_file->write(boxText(live), 7);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+    while (layer->maskStatus().boxReloads == 0 && std::chrono::steady_clock::now() < deadline) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    ASSERT_EQ(1u, layer->maskStatus().boxReloads);
+    EXPECT_EQ(0, g.frame());
+    for (int e = 0; e < 2; ++e) expectDrawMapsStartBoxToLiveBox(srxr_test::fakeRenderer(), lastDraw(e), g.views[e], start, live);
+    endGame(g);  // joins the thread
+    const int stats = m_file->stats();
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    EXPECT_EQ(stats, m_file->stats()) << "no checks after the instance is destroyed";
 }

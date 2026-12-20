@@ -1,6 +1,7 @@
 # FrameHook: the OpenXR API layer in src/varjo/FrameHook (LayerDispatch and FrameHook in
 # one class for now) and MaskRenderer in src/varjo/MaskRenderer (M3). UT-24, UT-15,
-# UT-14 (Windows only, WARP), and the proposed UT-25 to UT-28 and UT-35.
+# UT-14 (Windows only, WARP), and the proposed UT-25 to UT-28 and UT-35 (the live box
+# watcher and math from 0e7fb01 included; FakeMaskFile in FrameHookTestSupport).
 #
 # The code under test is src/varjo's own srxr_framehook static library, the same code
 # the layer DLL links; the DLL itself isn't built here. No OpenXR loader or runtime:
