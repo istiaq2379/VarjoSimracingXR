@@ -142,7 +142,7 @@ public:
         FellBack,  // masking failed in this session; frames pass through unchanged
     };
     struct MaskStatus {
-        LayerMode mode = LayerMode::PassThrough;  // the mode in effect for the current instance
+        LayerMode mode = LayerMode::PassThrough;  // the mode in effect for the latest instance (Off after a mode-off step-aside)
         MaskState state = MaskState::Inactive;
         uint64_t maskedFrames = 0;    // frames submitted with the mask, this session
         uint64_t unmaskedFrames = 0;  // frames submitted unchanged, this session
