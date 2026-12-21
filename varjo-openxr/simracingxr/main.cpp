@@ -13,6 +13,8 @@
 #include "SpatialEntityHelpers.hpp"
 #include "RigCalibration.hpp"
 #include "HandGestures.hpp"
+#include "SeatedAnchor.hpp"
+#include "KeyQueue.hpp"
 
 #pragma comment(lib, "d3dcompiler.lib")
 #pragma comment(lib, "d3d11.lib")
@@ -40,7 +42,7 @@ struct SwapChain {
     uint32_t height;
 };
 
-enum Key { NOOP, Quit, ViewOffset, Passthrough, CreateSpatialAnchor, DeleteSpatialAnchors };
+enum Key { NOOP, Quit, ViewOffset, Passthrough, CreateSpatialAnchor, DeleteSpatialAnchors, Recentre };
 
 // The console input the keys come from. Standard input when it is a console; otherwise (a
 // launcher redirected stdin, or it is not a console) the console itself through CONIN$, opened
@@ -65,30 +67,41 @@ HANDLE keyInput()
     return input;
 }
 
-Key gotKey(char* rawChar = nullptr)
+// The next typed character from the console, or 0 when there is none.
+char nextConsoleChar()
 {
     HANDLE in = keyInput();
     INPUT_RECORD input;
     DWORD count = 0;
     while (GetNumberOfConsoleInputEvents(in, &count) && count > 0) {
-        if (ReadConsoleInputA(in, &input, 1, &count) && count > 0 && input.EventType == KEY_EVENT && input.Event.KeyEvent.bKeyDown) {
-            const char ascii = input.Event.KeyEvent.uChar.AsciiChar;
-            if (rawChar) *rawChar = static_cast<char>(tolower(ascii));
-            if (ascii == '\033') {
-                printf("Quit requested.\n");
-                return Quit;
-            } else if (tolower(input.Event.KeyEvent.uChar.AsciiChar) == 'v') {
-                return ViewOffset;
-            } else if (tolower(input.Event.KeyEvent.uChar.AsciiChar) == 'p') {
-                return Passthrough;
-            } else if (tolower(input.Event.KeyEvent.uChar.AsciiChar) == 'a') {
-                return CreateSpatialAnchor;
-            } else if (tolower(input.Event.KeyEvent.uChar.AsciiChar) == 'd') {
-                return DeleteSpatialAnchors;
-            }
+        if (ReadConsoleInputA(in, &input, 1, &count) && count > 0 && input.EventType == KEY_EVENT && input.Event.KeyEvent.bKeyDown &&
+            input.Event.KeyEvent.uChar.AsciiChar != 0) {
+            return input.Event.KeyEvent.uChar.AsciiChar;
         }
     }
-    return NOOP;
+    return 0;
+}
+
+// One key per frame, from the console or else from the mirror window (KeyQueue), so the
+// keys work whichever of the two has focus. rawChar gets the lower-case character for
+// RigCalibration::handleKey.
+Key gotKey(char* rawChar = nullptr)
+{
+    char ascii = nextConsoleChar();
+    if (ascii == 0 && !popKeyChar(ascii)) {
+        return NOOP;
+    }
+    const char lower = static_cast<char>(tolower(static_cast<unsigned char>(ascii)));
+    if (rawChar) *rawChar = lower;
+    switch (lower) {
+        case '\033': printf("Quit requested.\n"); return Quit;
+        case 'v': return ViewOffset;
+        case 'p': return Passthrough;
+        case 'a': return CreateSpatialAnchor;
+        case 'd': return DeleteSpatialAnchors;
+        case 'c': return Recentre;
+        default: return NOOP;
+    }
 }
 
 bool shouldLogControllersNow()
@@ -526,10 +539,26 @@ int main(int argc, char** argv)
     if (std::find(environmentBlendModes.cbegin(), environmentBlendModes.cend(), XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND) != environmentBlendModes.cend()) {
         environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND;
     }
+    printf("Environment blend modes offered by the runtime:");
+    for (const XrEnvironmentBlendMode mode : environmentBlendModes) {
+        printf(" %s", mode == XR_ENVIRONMENT_BLEND_MODE_OPAQUE ? "OPAQUE"
+                      : mode == XR_ENVIRONMENT_BLEND_MODE_ADDITIVE ? "ADDITIVE"
+                      : mode == XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND ? "ALPHA_BLEND"
+                                                                     : "other");
+    }
+    printf("\nOpenXR runtime: %s\n", GetRuntimePath(instance).c_str());
     printf("Environment blend mode: %s\n",
         environmentBlendMode == XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND
             ? "ALPHA_BLEND (masking available)"
             : "not ALPHA_BLEND - passthrough cutout will NOT work");
+    if (environmentBlendMode != XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND) {
+        printf(
+            "    ALPHA_BLEND was not offered. Likely causes:\n"
+            "    - another API layer above lists only OPAQUE (see 'API layers reported by the loader' above);\n"
+            "      rerun with each other layer off, e.g. set DISABLE_<its name>=1 for that run, and compare\n"
+            "    - the active OpenXR runtime is not Varjo (see 'OpenXR runtime' above)\n"
+            "    - mixed reality / video pass-through is off or unavailable in Varjo Base\n");
+    }
     if (std::find(environmentBlendModes.cbegin(), environmentBlendModes.cend(), environmentBlendMode) == environmentBlendModes.cend()) {
         printf("Environment blend mode appropriate for selected mr configuration is not supported\n");
         abort();
@@ -661,6 +690,11 @@ int main(int argc, char** argv)
 
     XrSpace appSpace;
     XRCHECK(xrCreateReferenceSpace(session, &referenceSpaceCreateInfo, &appSpace));
+
+    // The head, located in appSpace to anchor the rig at the seated head position (SR-04).
+    XrReferenceSpaceCreateInfo headSpaceCreateInfo{XR_TYPE_REFERENCE_SPACE_CREATE_INFO, nullptr, XR_REFERENCE_SPACE_TYPE_VIEW, identity};
+    XrSpace headSpace;
+    XRCHECK(xrCreateReferenceSpace(session, &headSpaceCreateInfo, &headSpace));
 
 #pragma endregion Boilerplate
 
@@ -856,6 +890,12 @@ int main(int argc, char** argv)
 
     const XrSessionState sessionState = XR_SESSION_STATE_VISIBLE;
 
+    // Where the rig sits: the seated head pose (yaw only) from the first tracked frame, then
+    // from each press of the recentre key. Until then, appSpace's origin.
+    XrPosef seatedAnchor{};
+    seatedAnchor.orientation.w = 1.0f;
+    bool anchorSet = false;
+
     Key key;
     char rawKey = 0;
     while (rawKey = 0, key = gotKey(&rawKey), key != Quit) {
@@ -885,6 +925,20 @@ int main(int argc, char** argv)
         XrFrameWaitInfo frameWaitInfo{XR_TYPE_FRAME_WAIT_INFO};
         XrFrameState frameState{XR_TYPE_FRAME_STATE};
         XRCHECK(xrWaitFrame(session, &frameWaitInfo, &frameState));
+
+        if (!anchorSet || key == Recentre) {
+            XrSpaceLocation headLocation{XR_TYPE_SPACE_LOCATION};
+            const XrSpaceLocationFlags needed = XR_SPACE_LOCATION_POSITION_VALID_BIT | XR_SPACE_LOCATION_ORIENTATION_VALID_BIT;
+            if (XR_SUCCEEDED(xrLocateSpace(headSpace, appSpace, frameState.predictedDisplayTime, &headLocation)) &&
+                (headLocation.locationFlags & needed) == needed) {
+                seatedAnchor = seatedAnchorFromHeadPose(headLocation.pose);
+                anchorSet = true;
+                printf("Recentred at (%.3f %.3f %.3f) yaw %.1f deg\n", seatedAnchor.position.x, seatedAnchor.position.y, seatedAnchor.position.z,
+                    yawDegrees(seatedAnchor.orientation));
+            } else if (key == Recentre) {
+                printf("Recentre ignored: the head is not tracked\n");
+            }
+        }
 
         if (!isVisible(sessionState)) {
             continue;
@@ -1104,12 +1158,21 @@ int main(int argc, char** argv)
             }
         }
 
-        rigCalibration.updateGestures(gestureRecognizer.state());
+        // Hands are tracked in appSpace; the rig primitives live in the seated anchor's frame.
+        GestureState gesturesInRig = gestureRecognizer.state();
+        const XrPosef appToRig = invertPose(seatedAnchor);
+        for (HandGesture& hand : gesturesInRig.hands) {
+            hand.pinchPose = composePose(appToRig, hand.pinchPose);
+        }
+        rigCalibration.updateGestures(gesturesInRig);
         if (rigCalibration.configDirty()) {
             renderer->setRigConfig(rigCalibration.config());
             rigCalibration.clearConfigDirty();
         }
-        renderer->updateRigState(rigCalibration.makeState(0.0f));
+        // The renderer applies the calibrated rig pose, then this one: the seated anchor.
+        RigState rigState = rigCalibration.makeState(0.0f);
+        rigState.rigPose = composePose(seatedAnchor, rigState.rigPose);
+        renderer->updateRigState(rigState);
 
         bool foveationActive = false;
         if (foveationSupported) {

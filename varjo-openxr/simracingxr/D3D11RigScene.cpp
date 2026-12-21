@@ -273,7 +273,8 @@ void D3D11RigScene::render(const RigState& state, const DirectX::XMMATRIX& viewM
     const float blendFactor[4]{0, 0, 0, 0};
     m_dc->OMSetBlendState(state.maskMode ? m_maskBlendState.Get() : m_solidBlendState.Get(), blendFactor, 0xffffffff);
 
-    const DirectX::XMMATRIX rig = poseMatrix(state.rigPose) * poseMatrix(m_config.rigPose);
+    // Row vectors: the calibrated rig pose first, then the per-frame pose (the seated anchor) places it in appSpace.
+    const DirectX::XMMATRIX rig = poseMatrix(m_config.rigPose) * poseMatrix(state.rigPose);
 
     const DirectX::XMVECTOR axis =
         DirectX::XMVector3Normalize(DirectX::XMVectorSet(m_config.hubAxis.x, m_config.hubAxis.y, m_config.hubAxis.z, 0.0f));

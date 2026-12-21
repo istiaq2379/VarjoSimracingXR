@@ -226,11 +226,12 @@ RigState RigCalibration::makeState(float steeringAngleRadians) const
 void RigCalibration::printHelp() const
 {
     printf(
-        "\nRig calibration controls:\n"
+        "\nRig calibration controls (type them in this console or in the mirror window):\n"
+        "  c      recentre: put the rig at your current seated head position (look straight ahead)\n"
         "  TAB    select next primitive\n"
-        "  g/r/s  edit translate / rotate / size\n"
+        "  g/r/s  choose what + and - change: translate / rotate / size\n"
         "  x/y/z  choose axis\n"
-        "  +/-    apply edit\n"
+        "  +/-    move, turn or resize the selected primitive by one step\n"
         "  [/]    halve / double the step size\n"
         "  n      enable or disable the selected primitive\n"
         "  k      toggle whether it follows the steering angle\n"
