@@ -539,6 +539,17 @@ int main(int argc, char** argv)
     if (std::find(environmentBlendModes.cbegin(), environmentBlendModes.cend(), XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND) != environmentBlendModes.cend()) {
         environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND;
     }
+    // Blend modes are per view configuration: list them for each one the runtime has.
+    for (const XrViewConfigurationType type : viewConfigTypes) {
+        uint32_t count = 0;
+        XrEnvironmentBlendMode modes[8]{};
+        const XrResult r = xrEnumerateEnvironmentBlendModes(instance, systemId, type, 8, &count, modes);
+        printf("    view configuration %d%s: result %d, blend modes", static_cast<int>(type), type == viewConfigType ? " (used)" : "", static_cast<int>(r));
+        for (uint32_t i = 0; XR_SUCCEEDED(r) && i < count && i < 8; ++i) {
+            printf(" %d", static_cast<int>(modes[i]));
+        }
+        printf("  (1 OPAQUE, 2 ADDITIVE, 3 ALPHA_BLEND)\n");
+    }
     printf("Environment blend modes offered by the runtime:");
     for (const XrEnvironmentBlendMode mode : environmentBlendModes) {
         printf(" %s", mode == XR_ENVIRONMENT_BLEND_MODE_OPAQUE ? "OPAQUE"
