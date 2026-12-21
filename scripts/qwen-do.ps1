@@ -42,7 +42,7 @@ Rules:
 - Follow 'Rules for all code' in the plan: nothing tunable in the source, no per-frame allocation after warm-up,
   pass the game frame through on any error, no new library unless the task names it.
 - Build and test with CMake and CTest as the Windows CI does (.github/workflows/build.yml).
-- Commit on the current branch with the message '$Role: <what changed> (<requirement and test IDs>)'.
+- Commit on the current branch with the message '${Role}: <what changed> (<requirement and test IDs>)'.
 - Finish with a 5-line summary: files changed, IDs served, build and tests run, result, anything left open.
 "@
 
