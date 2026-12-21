@@ -546,7 +546,15 @@ int main(int argc, char** argv)
                       : mode == XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND ? "ALPHA_BLEND"
                                                                      : "other");
     }
-    printf("\nOpenXR runtime: %s\n", GetRuntimePath(instance).c_str());
+    {
+        // The runtime's own name: GetRuntimePath() gives the module of the topmost layer when layers are loaded.
+        XrInstanceProperties instanceProperties{XR_TYPE_INSTANCE_PROPERTIES};
+        const bool known = XR_SUCCEEDED(xrGetInstanceProperties(instance, &instanceProperties));
+        printf("\nOpenXR runtime: %s %u.%u.%u\n", known ? instanceProperties.runtimeName : "(unknown)",
+            static_cast<unsigned>(XR_VERSION_MAJOR(instanceProperties.runtimeVersion)),
+            static_cast<unsigned>(XR_VERSION_MINOR(instanceProperties.runtimeVersion)),
+            static_cast<unsigned>(XR_VERSION_PATCH(instanceProperties.runtimeVersion)));
+    }
     printf("Environment blend mode: %s\n",
         environmentBlendMode == XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND
             ? "ALPHA_BLEND (masking available)"
@@ -554,10 +562,10 @@ int main(int argc, char** argv)
     if (environmentBlendMode != XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND) {
         printf(
             "    ALPHA_BLEND was not offered. Likely causes:\n"
-            "    - another API layer above lists only OPAQUE (see 'API layers reported by the loader' above);\n"
-            "      rerun with each other layer off, e.g. set DISABLE_<its name>=1 for that run, and compare\n"
+            "    - the runtime has no video pass-through right now: check that Varjo Base / Varjo Home shows the\n"
+            "      camera image (mixed reality) at all; if it doesn't, it is a Varjo Base or headset issue\n"
             "    - the active OpenXR runtime is not Varjo (see 'OpenXR runtime' above)\n"
-            "    - mixed reality / video pass-through is off or unavailable in Varjo Base\n");
+            "    - another API layer lists only OPAQUE: rerun with DISABLE_<its name>=1 for each other layer\n");
     }
     if (std::find(environmentBlendModes.cbegin(), environmentBlendModes.cend(), environmentBlendMode) == environmentBlendModes.cend()) {
         printf("Environment blend mode appropriate for selected mr configuration is not supported\n");
