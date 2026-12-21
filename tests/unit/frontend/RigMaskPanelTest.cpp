@@ -391,10 +391,16 @@ TEST(RigMaskClamp, UT36_EveryValueOutsideTheSchemaIsClampedWithANoticeNamingItsP
     EXPECT_EQ(0.0, r.realWorld);
     EXPECT_EQ(3, rim.majorSegments);
     EXPECT_EQ(256, rim.minorSegments);
+    // The rim has no soft_m, so the rig's clamped soft edge (0.5) counts for it: 0.02 + 0.01 + 0.5
+    // is no ring under 0.15, so margin 0, then minor at its floor, then major = minor + soft + step.
+    EXPECT_EQ(0.0, rim.marginM);
+    EXPECT_NEAR(kInsideStepM, rim.minorRadiusM, 1e-12);
+    EXPECT_NEAR(kInsideStepM + 0.5 + kInsideStepM, rim.majorRadiusM, 1e-12);
     const char* const pointers[] = {"/rigs/0/masks/0/size_m/0", "/rigs/0/masks/0/size_m/1", "/rigs/0/masks/0/size_m/2", "/rigs/0/masks/0/position_m/0",
         "/rigs/0/masks/0/position_m/2", "/rigs/0/masks/0/rotation_deg/0", "/rigs/0/masks/0/rotation_deg/2", "/rigs/0/masks/0/margin_m",
         "/rigs/0/masks/0/soft_m", "/rigs/0/masks/0/real_world", "/rigs/0/edges/soft_m", "/rigs/0/edges/steps", "/rigs/0/real_world",
-        "/rigs/0/wheels/0/masks/0/major_segments", "/rigs/0/wheels/0/masks/0/minor_segments"};
+        "/rigs/0/wheels/0/masks/0/major_segments", "/rigs/0/wheels/0/masks/0/minor_segments", "/rigs/0/wheels/0/masks/0/margin_m",
+        "/rigs/0/wheels/0/masks/0/minor_radius_m", "/rigs/0/wheels/0/masks/0/major_radius_m"};
     for (const char* p : pointers) EXPECT_EQ(1u, noticesNaming(notices, p)) << p << "\n" << joined(notices);
     EXPECT_EQ(sizeof(pointers) / sizeof(pointers[0]), notices.size()) << joined(notices);
     // The clamped config is one the layer takes.
@@ -670,22 +676,26 @@ TEST(RigMaskChecks, UT36_HasJsonCommentsIgnoresSlashesInStrings)
     EXPECT_TRUE(hasJsonComments("{ \"a\": \"x\" /* after a string */ }"));
 }
 
-TEST(RigMaskChecks, UT36_LayerWarningsForATorusWhoseSoftEdgeReachesTheAxis)
+TEST(RigMaskChecks, UT36_LayerWarningsForAMaskLeftOutAfterItsMargin)
 {
+    // layerWarnings gives activeMasks' problems only (RigMaskEditor.h). A torus whose soft
+    // edge closes its ring is refused by checkRigDocument and prevented by the editor
+    // (80b6a6b), so it is no warning any more.
     cfg::RigConfig c = shippedRig();
     cfg::MaskConfig rim = torus("rim", 0.15, 0.02, 0.01, true);
-    rim.softM = 0.12;  // 0.02 + 0.01 + 0.12 = 0.15: reaches the axis
+    rim.softM = 0.12;  // 0.02 + 0.01 + 0.12 = 0.15: soft edge reaches the axis
     c.rigs[0].wheels[0].masks[0] = rim;
+    EXPECT_TRUE(layerWarnings(c).empty()) << joined(layerWarnings(c));
+    // Minor + margin reaching the major radius leaves the mask out: one warning naming it.
+    c.rigs[0].wheels[0].masks[0] = torus("rim", 0.15, 0.14, 0.01, true);
     std::vector<std::string> w = layerWarnings(c);
     ASSERT_EQ(1u, w.size()) << joined(w);
     EXPECT_TRUE(contains(w[0], "rim")) << w[0];
-    // Just below: no warning.
-    c.rigs[0].wheels[0].masks[0].softM = 0.1199;
+    EXPECT_TRUE(contains(w[0], "left out")) << w[0];
+    // Just below (0.13 + 0.01 < 0.15): no warning.
+    c.rigs[0].wheels[0].masks[0].minorRadiusM = 0.13;
     EXPECT_TRUE(layerWarnings(c).empty()) << joined(layerWarnings(c));
-    // The rig's soft edge counts when the mask has none.
-    c.rigs[0].wheels[0].masks[0].softM.reset();
-    c.rigs[0].edges.softM = 0.12;
-    EXPECT_EQ(1u, layerWarnings(c).size());
+    c.rigs[0].wheels[0].masks[0].minorRadiusM = 0.14;
     // Disabled, or on a wheel that isn't fitted: no warning.
     c.rigs[0].wheels[0].masks[0].enabled = false;
     EXPECT_TRUE(layerWarnings(c).empty()) << joined(layerWarnings(c));
