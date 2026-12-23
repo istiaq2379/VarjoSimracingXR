@@ -35,12 +35,8 @@ Each metric gets Pass or Fail against its budget. Charts: memory over time (on a
 
 - A Python script in `tools/perf/` (pandas, matplotlib), run the same way every time; never compute numbers by hand.
 - Name the report by commit and date; list the input files and the run's settings at the top.
-- Write the result rows for the plan's memory and performance table (measured value, run, status).
+- Write the result rows for the performance table in [diagnostics.md](../../docs/v-model/diagnostics.md) (measured value, run, status).
 
 ## Never
 
 Fill in a number that isn't in a CSV, drop a bad run without saying so, or change a budget.
-
-## Branches and commits
-
-Branch `performance-report-generator/<short-topic>`. Commits start `performance-report-generator: `, or `plan(performance-report-generator): ` when they only change planning material. Pull request titles start `[performance-report-generator]`. The full rule is in .claude/CLAUDE.md.

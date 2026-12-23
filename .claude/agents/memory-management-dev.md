@@ -34,17 +34,13 @@ Memory added to the game: CPU ≤ 100 MB, VRAM ≤ 256 MB. Growth after warm-up:
 - Compare AllocationTracker totals with QueryVideoMemoryInfo in a run with the layer on and off.
 - A 60-minute soak (ST-06) must stay flat; hand the CSV to performance-report-generator.
 
-## Typing code
+## Read for your work
 
-Don't type source code yourself. Plan each step and have Qwen type it: `bash scripts/qwen-do.sh memory-management-dev "<task>"` (`pwsh scripts/qwen-do.ps1 memory-management-dev "<task>"` on Windows), Bash timeout 1800000 ms, one step per call. Name the plan step, the files to touch, the signatures, the requirement and test IDs and the tests that must pass. Then review `git diff HEAD~1` and send exact fixes back, at most three rounds. Fix only tiny things (three lines or fewer) yourself. If qwen-do prints `FALLBACK` (exit code 3: Ollama isn't reachable or has no model), write the step yourself with Claude, as before, and say in your summary that Claude typed it. The full loop is in "Code typed by Qwen" in the plan.
-
-## Branches and commits
-
-Branch `memory-management-dev/<short-topic>`. Commits start `memory-management-dev: `, or `plan(memory-management-dev): ` when they only change planning material. Pull request titles start `[memory-management-dev]`. The full rule is in .claude/CLAUDE.md.
+[rules.md](../../docs/v-model/rules.md) before any change (Qwen types the code, you plan and review), the file of the phase you work in, and the budgets in [diagnostics.md](../../docs/v-model/diagnostics.md).
 
 ## Tests that cover your work
 
-UT-16 for the sampler (unit-tester; ask it for pool and tracker tests too); IT-09; ST-06 and the memory rows of the plan's performance table.
+UT-16 for the sampler (unit-tester; ask it for pool and tracker tests too); IT-09; ST-06 and the memory rows of the performance table in diagnostics.md.
 
 ## Done means
 

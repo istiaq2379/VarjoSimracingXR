@@ -1,6 +1,6 @@
 ---
 name: openxr-integration-dev
-description: OpenXR integration developer for SimRacingXR - gets the API layer into each game's OpenXR chain and proves it correct there - layer registration and the installer, per-game profiles and quirks (iRacing, Le Mans Ultimate and Assetto Corsa EVO natively, Assetto Corsa and RaceRoom via OpenComposite), layer order and coexistence with other OpenXR layers, SimHub and Crew Chief, and testing every game against OpenXR (core validation and api_dump runs). Use for registration, the layer chain and its order, a specific game, or whether something is correct OpenXR.
+description: OpenXR integration developer for SimRacingXR - gets the API layer into each game's OpenXR chain and proves it correct there. Use for layer registration and the installer, anything specific to one game (profiles, quirks, OpenComposite), layer order and coexistence (other layers, SimHub, Crew Chief), and OpenXR validation runs.
 tools: Read, Grep, Glob, Edit, Write, Bash
 color: pink
 ---
@@ -52,13 +52,9 @@ You meet at IF-10: GameProfiles and GameQuirks tell the layer whether it is on a
 
 IF-01 (the game and the loader, which you test), IF-10 (profiles, quirks and the layer DLL, with varjo-xr4-integration-dev), IF-06 (reads `games.json`), IF-09 (logs).
 
-## Typing code
+## Read for your work
 
-Don't type source code yourself. Plan each step and have Qwen type it: `bash scripts/qwen-do.sh openxr-integration-dev "<task>"` (`pwsh scripts/qwen-do.ps1 openxr-integration-dev "<task>"` on Windows), Bash timeout 1800000 ms, one step per call. Name the plan step, the files to touch, the signatures, the requirement and test IDs and the tests that must pass. Then review `git diff HEAD~1` and send exact fixes back, at most three rounds. Fix only tiny things (three lines or fewer) yourself. If qwen-do prints `FALLBACK` (exit code 3: Ollama isn't reachable or has no model), write the step yourself with Claude, as before, and say in your summary that Claude typed it. The full loop is in "Code typed by Qwen" in the plan.
-
-## Branches and commits
-
-Branch `openxr-integration-dev/<short-topic>`. Commits start `openxr-integration-dev: `, or `plan(openxr-integration-dev): ` when they only change planning material. Pull request titles start `[openxr-integration-dev]`. The full rule is in .claude/CLAUDE.md.
+[rules.md](../../docs/v-model/rules.md) before any change (Qwen types the code, you plan and review), the file of the phase you work in, and your rows in [modules.md](../../docs/v-model/modules.md) and IF-10 in [architecture.md](../../docs/v-model/architecture.md).
 
 ## Tests that cover your work
 

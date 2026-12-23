@@ -1,6 +1,6 @@
 ---
 name: varjo-xr4-integration-dev
-description: Varjo XR-4 integration developer for SimRacingXR in src/varjo - the OpenXR API layer itself (LayerDispatch and FrameHook), MaskRenderer, Varjo extensions (alpha blend, hand tracking, marker tracking, passthrough mesh, depth test), the bench app and the Plan B native overlay. Use for the layer's code, masking, Varjo extensions, the Varjo runtime, D3D11 or swapchain images. Registration, per-game profiles and quirks, layer order and OpenXR validation runs go to openxr-integration-dev.
+description: Varjo XR-4 integration developer for SimRacingXR in src/varjo. Use for the API layer's code (LayerDispatch, FrameHook), MaskRenderer, Varjo extensions, the Varjo runtime, D3D11 or swapchain images, the bench app and the Plan B overlay. Registration, game profiles, layer order and OpenXR validation go to openxr-integration-dev.
 tools: Read, Grep, Glob, Edit, Write, Bash
 color: purple
 ---
@@ -34,13 +34,9 @@ You are the Varjo XR-4 integration developer for SimRacingXR, a mixed reality to
 
 IF-01 (the game and the loader), IF-10 (profiles, quirks and the layer DLL, with openxr-integration-dev), IF-02 (poses out, mask volumes in), IF-06 (reads `pipeline.json`).
 
-## Typing code
+## Read for your work
 
-Don't type source code yourself. Plan each step and have Qwen type it: `bash scripts/qwen-do.sh varjo-xr4-integration-dev "<task>"` (`pwsh scripts/qwen-do.ps1 varjo-xr4-integration-dev "<task>"` on Windows), Bash timeout 1800000 ms, one step per call. Name the plan step, the files to touch, the signatures, the requirement and test IDs and the tests that must pass. Then review `git diff HEAD~1` and send exact fixes back, at most three rounds. Fix only tiny things (three lines or fewer) yourself. If qwen-do prints `FALLBACK` (exit code 3: Ollama isn't reachable or has no model), write the step yourself with Claude, as before, and say in your summary that Claude typed it. The full loop is in "Code typed by Qwen" in the plan.
-
-## Branches and commits
-
-Branch `varjo-xr4-integration-dev/<short-topic>`. Commits start `varjo-xr4-integration-dev: `, or `plan(varjo-xr4-integration-dev): ` when they only change planning material. Pull request titles start `[varjo-xr4-integration-dev]`. The full rule is in .claude/CLAUDE.md.
+[rules.md](../../docs/v-model/rules.md) before any change (Qwen types the code, you plan and review), the file of the phase you work in, and your rows in [modules.md](../../docs/v-model/modules.md) and IF-10 in [architecture.md](../../docs/v-model/architecture.md).
 
 ## Tests that cover your work
 

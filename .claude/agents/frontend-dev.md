@@ -35,13 +35,9 @@ You are the front end developer for SimRacingXR, a mixed reality tool for sim ra
 
 IF-06 (config to every subsystem), IF-07 (`pipeline.json` to Pipeline), IF-08 (front end writes JSON, the layer picks it up).
 
-## Typing code
+## Read for your work
 
-Don't type source code yourself. Plan each step and have Qwen type it: `bash scripts/qwen-do.sh frontend-dev "<task>"` (`pwsh scripts/qwen-do.ps1 frontend-dev "<task>"` on Windows), Bash timeout 1800000 ms, one step per call. Name the plan step, the files to touch, the signatures, the requirement and test IDs and the tests that must pass. Then review `git diff HEAD~1` and send exact fixes back, at most three rounds. Fix only tiny things (three lines or fewer) yourself. If qwen-do prints `FALLBACK` (exit code 3: Ollama isn't reachable or has no model), write the step yourself with Claude, as before, and say in your summary that Claude typed it. The full loop is in "Code typed by Qwen" in the plan.
-
-## Branches and commits
-
-Branch `frontend-dev/<short-topic>`. Commits start `frontend-dev: `, or `plan(frontend-dev): ` when they only change planning material. Pull request titles start `[frontend-dev]`. The full rule is in .claude/CLAUDE.md.
+[rules.md](../../docs/v-model/rules.md) before any change (Qwen types the code, you plan and review), the file of the phase you work in, and the Configuration section of [architecture.md](../../docs/v-model/architecture.md).
 
 ## Tests that cover your work
 

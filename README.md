@@ -47,6 +47,6 @@ The first builds the bench app, the second the layer DLL with its manifest besid
 
 ## Where to look
 
-- [SimRacingXR V-model development plan](docs/SimRacingXR%20V-model%20development%20plan.md): requirements, architecture, modules, the build steps and gates, every test, and the performance budgets.
+- [SimRacingXR V-model development plan](docs/SimRacingXR%20V-model%20development%20plan.md): requirements, architecture, modules, the build steps and gates, every test, and the performance budgets. It is a short index; the content is in `docs/v-model/`, one file per phase and topic.
 - [Development path](docs/development-path.md): the review of the starting code and the licensing notes.
 - `.claude/agents/`: the ten Claude Code agents that build, test and review the work.
