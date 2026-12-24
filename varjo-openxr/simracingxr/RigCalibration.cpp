@@ -177,6 +177,7 @@ bool RigCalibration::handleKey(char key)
         case 'n':
             p->enabled = !p->enabled;
             m_configDirty = true;
+            if (!p->enabled && m_dragPrimitive == m_selected) m_dragPrimitive = -1;  // a hidden mask must not follow the hand
             printSelection();
             return true;
         case 'k':
