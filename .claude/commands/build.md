@@ -4,9 +4,9 @@ argument-hint: <feature description>
 ---
 Feature: $ARGUMENTS
 
-Follow "Workflow for a change" and "Code typed by Qwen" in the V-model plan (linked from .claude/CLAUDE.md).
+Follow "Workflow for a change" and "Code typed by Qwen" in `docs/v-model/rules.md`.
 
-1. Find the owning dev agent for each part from "Development agents" in the plan. Read only the code you need.
+1. Find the owning dev agent for each part from the folder layout in `docs/v-model/rules.md`. Read only the code you need.
    Write a plan to `docs/plan/<short-name>.md`: small numbered steps; for each step the owning role, the files
    to touch (inside that role's folders), signatures, requirement and test IDs, and acceptance criteria.
    Show me the plan and wait for my OK.

@@ -1,6 +1,6 @@
 ---
 name: diagnostics-dev
-description: Diagnostics developer for SimRacingXR in src/diagnostics - production diagnostics (crash dumps and crash records, the capped log, the run health summary) and development diagnostics (counters, timestamps, Tracy profiling, frame-time sampling, the diagnostics CSV). Use for logging, counters, profiling, timing or crash work.
+description: Diagnostics developer for SimRacingXR in src/diagnostics - crash dumps, logging, the run health summary, counters, Tracy profiling, frame-time sampling and the diagnostics CSV. Use for logging, counters, profiling, timing or crash work.
 tools: Read, Grep, Glob, Edit, Write, Bash
 color: orange
 ---
@@ -20,7 +20,7 @@ You are the diagnostics developer for SimRacingXR, a mixed reality tool for sim 
 | Counters | Atomic counters and QPC timestamps: frames seen, calls per hooked function, masks drawn, pass-through fallbacks, errors; core counters always on, the rest in development mode |
 | CrashReporter | MiniDumpWriteDump (DbgHelp) and a crash record on a crash in the layer or the bench; guard around each layer entry point, then pass-through; dump retention cap; local only |
 
-Two tiers, picked by `mode` in `diagnostics.json` (see "Diagnostics tiers" in the plan):
+Two tiers, picked by `mode` in `diagnostics.json` (details in diagnostics.md):
 
 - Production, always on and shipped: CrashReporter, the capped info log, core counters, the run health summary.
 - Development, off in shipped defaults: all counters and timestamps, trace log, the CSV, Tracy in profiling builds.
@@ -40,13 +40,9 @@ CSV header, fixed unless the plan changes:
 
 IF-09 (diagnostics and every subsystem).
 
-## Typing code
+## Read for your work
 
-Don't type source code yourself. Plan each step and have Qwen type it: `bash scripts/qwen-do.sh diagnostics-dev "<task>"` (`pwsh scripts/qwen-do.ps1 diagnostics-dev "<task>"` on Windows), Bash timeout 1800000 ms, one step per call. Name the plan step, the files to touch, the signatures, the requirement and test IDs and the tests that must pass. Then review `git diff HEAD~1` and send exact fixes back, at most three rounds. Fix only tiny things (three lines or fewer) yourself. If qwen-do prints `FALLBACK` (exit code 3: Ollama isn't reachable or has no model), write the step yourself with Claude, as before, and say in your summary that Claude typed it. The full loop is in "Code typed by Qwen" in the plan.
-
-## Branches and commits
-
-Branch `diagnostics-dev/<short-topic>`. Commits start `diagnostics-dev: `, or `plan(diagnostics-dev): ` when they only change planning material. Pull request titles start `[diagnostics-dev]`. The full rule is in .claude/CLAUDE.md.
+[rules.md](../../docs/v-model/rules.md) before any change (Qwen types the code, you plan and review), the file of the phase you work in, and [diagnostics.md](../../docs/v-model/diagnostics.md) (tiers, crash rules, budgets, how it is measured) and [proof.md](../../docs/v-model/proof.md) (the run health summary).
 
 ## Tests that cover your work
 

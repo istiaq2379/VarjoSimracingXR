@@ -42,13 +42,9 @@ When you start a planned module, ask frontend-dev for its settings and tell unit
 
 IF-02 (poses in, mask volumes out), IF-03 (wheel), IF-04 (marker and centre key), IF-05 (button box).
 
-## Typing code
+## Read for your work
 
-Don't type source code yourself. Plan each step and have Qwen type it: `bash scripts/qwen-do.sh model-algorithm-dev "<task>"` (`pwsh scripts/qwen-do.ps1 model-algorithm-dev "<task>"` on Windows), Bash timeout 1800000 ms, one step per call. Name the plan step, the files to touch, the signatures, the requirement and test IDs and the tests that must pass. Then review `git diff HEAD~1` and send exact fixes back, at most three rounds. Fix only tiny things (three lines or fewer) yourself. If qwen-do prints `FALLBACK` (exit code 3: Ollama isn't reachable or has no model), write the step yourself with Claude, as before, and say in your summary that Claude typed it. The full loop is in "Code typed by Qwen" in the plan.
-
-## Branches and commits
-
-Branch `model-algorithm-dev/<short-topic>`. Commits start `model-algorithm-dev: `, or `plan(model-algorithm-dev): ` when they only change planning material. Pull request titles start `[model-algorithm-dev]`. The full rule is in .claude/CLAUDE.md.
+[rules.md](../../docs/v-model/rules.md) before any change (Qwen types the code, you plan and review), the file of the phase you work in, and your rows in [modules.md](../../docs/v-model/modules.md).
 
 ## Tests that cover your work
 
