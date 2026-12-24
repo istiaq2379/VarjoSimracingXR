@@ -85,6 +85,21 @@ This run shows how the bench behaves on its own. With the layer off the layer wr
 
 22. Click **Unregister** to remove the layer from the registry. Write down the message. Leaving it registered is harmless: it loads only in apps the launcher starts with the layer on.
 
+## Part E: mask switches (bug fix)
+
+This checks that the cabin, wheel and button box masks switch separately; it can be run alone.
+
+23. Start the launcher, click **Start without layer**, put the headset on. Expect solid shapes.
+24. Click **All masks (M)**. Expect see-through cutouts; the bench log shows `Masks: cabin ON, wheel ON, button box ON`. With the cabin on, nearly everything around you is see-through.
+25. Click **Cabin (1)**. Expect the cabin closes and the dark background is back; the wheel and button box stay see-through; log `Masks: cabin OFF, wheel ON, button box ON`. Take the proof screenshot of the headset view here.
+26. Click **Wheel (2)** off then on. Expect only the wheel (rim and hub together) changes.
+27. Click **Button box (3)** off then on. Expect only the button box changes.
+28. Click the bench console, press `Tab` until the log names `button_box`, press `n` twice. Expect the button box disappears and comes back at once in the headset.
+29. With the cabin off press `w`, quit with `Esc`, start again, click **All masks (M)**. Expect the cabin is still off.
+30. Click **Cabin (1)** and press `w` in the bench console to save the cabin as on again. Quit with `Esc`.
+
+**Pass when:** each switch changes only its own mask, at once, in the headset, and the saved choice survives a restart.
+
 ## Fallback: the scripts, if the launcher fails
 
 Use these if the launcher won't start, crashes, or a button does nothing. Write down what failed and the exact error text. Run them in PowerShell from the unzipped folder (`cd C:\SimRacingXR\rig`).
