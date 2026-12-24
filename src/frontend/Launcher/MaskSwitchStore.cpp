@@ -6,16 +6,34 @@
 
 namespace srxr::frontend::maskswitch {
 
-MaskSwitchStore::MaskSwitchStore(std::filesystem::path file, IsFileFn isFile, ReadTextFn readText, ReplaceFileFn replace)
-    : file_(std::move(file)), isFile_(std::move(isFile)), readText_(std::move(readText)), replace_(std::move(replace))
+MaskSwitchStore::MaskSwitchStore(std::filesystem::path file, FileStateFn fileState, ReadTextFn readText, ReplaceFileFn replace,
+                                 std::function<void()> pause)
+    : file_(std::move(file)),
+      fileState_(std::move(fileState)),
+      readText_(std::move(readText)),
+      replace_(std::move(replace)),
+      pause_(std::move(pause))
 {
 }
 
 bool MaskSwitchStore::refresh()
 {
     problems_.clear();
-    if (file_.empty() || !isFile_(file_)) {
+    FileState state = file_.empty() ? FileState::Missing : fileState_(file_);
+    if (state == FileState::Missing && seen_) {
+        if (pause_) {
+            pause_();
+        }
+        state = fileState_(file_);
+    }
+    if (state == FileState::Unknown) {
+        problems_.push_back("can't tell whether the file is there, or it isn't a file");
+        return false;
+    }
+    seen_ = state == FileState::File;
+    if (!seen_) {
         switches_ = MaskSwitches{};
+        known_ = true;
         return true;
     }
     const std::optional<std::string> text = readText_(file_);
@@ -29,6 +47,7 @@ bool MaskSwitchStore::refresh()
         return false;
     }
     switches_ = *parsed.switches;
+    known_ = true;
     return true;
 }
 
@@ -39,7 +58,7 @@ bool MaskSwitchStore::toggle(MaskGroup group, std::string& error)
         return false;
     }
     if (!refresh()) {
-        error = problems_.front() + " (fix or delete it)";  // refresh always says why
+        error = problems_.front() + " (try again; if it stays, fix or delete it)";  // refresh always says why
         return false;
     }
     MaskSwitches next = switches_;
@@ -48,6 +67,7 @@ bool MaskSwitchStore::toggle(MaskGroup group, std::string& error)
         return false;
     }
     switches_ = next;
+    seen_ = true;
     problems_.clear();  // the bad lines are gone with the old file
     return true;
 }

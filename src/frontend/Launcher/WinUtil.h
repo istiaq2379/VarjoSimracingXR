@@ -59,6 +59,9 @@ std::vector<std::string> globalEnvironmentWarnings(const LayerVariables& variabl
 // 10 ms apart. The ReplaceFileFn (FileAccess.h) for the files the layer watches.
 bool replaceFile(const std::filesystem::path& from, const std::filesystem::path& to, std::string& error);
 
+// Waits (Sleep). For a few milliseconds at most on the UI thread.
+void pauseMs(unsigned int milliseconds);
+
 // Registers a system-wide hotkey (RegisterHotKey with MOD_NOREPEAT): Windows then posts
 // WM_HOTKEY with this id to hwnd, whichever program has focus. Call both on the thread
 // that owns hwnd. The error says when the combination is already taken.

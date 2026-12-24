@@ -117,7 +117,9 @@ button_box = on
 
 - A missing file or key means on. The launcher doesn't create the file before the first switch.
 - The boxes show what the file holds: it is read at the start, once a second while the section is drawn, and again before each switch. An edit by hand is kept, except its comments and any line that was ignored.
-- When the file can't be read or written, or is larger than 4096 bytes, nothing is switched and the boxes stay as they were.
+- When the file can't be read or written, or is larger than 4096 bytes, nothing is switched and the boxes stay as they were. The same holds when Windows can't say whether the file is there.
+- When the file can't be used from the start, the launcher doesn't know which masks are on in a game: the boxes are greyed out and marked "(unknown)" until the file is fixed or deleted.
+- A file that has just gone is looked for once more, 20 ms later, before it counts as missing: an editor may be replacing it.
 
 **The bench** has its own on/off state and doesn't take it from this file. When a bench started from this launcher runs, a switch also sends it its own key (1, 2 or 3), which flips that mask in the bench. The two can differ, for example after a key pressed in the bench's console.
 

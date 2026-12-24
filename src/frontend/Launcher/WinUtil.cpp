@@ -268,6 +268,11 @@ bool replaceFile(const std::filesystem::path& from, const std::filesystem::path&
     return false;
 }
 
+void pauseMs(unsigned int milliseconds)
+{
+    Sleep(milliseconds);
+}
+
 static_assert(recenter::kModAlt == MOD_ALT && recenter::kModCtrl == MOD_CONTROL && recenter::kModShift == MOD_SHIFT &&
                   recenter::kModWin == MOD_WIN,
               "RecenterHotkey.h's modifier bits must be Windows' MOD_ values");

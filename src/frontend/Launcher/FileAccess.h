@@ -21,6 +21,13 @@ using ReadTextFn = std::function<std::optional<std::string>(const std::filesyste
 
 // The std::filesystem versions, for the launcher and the tests.
 bool isFileStd(const std::filesystem::path& file);
+
+// For a file whose absence means something: tells "there is none" from "can't tell" (no
+// access, a folder with that name), which isFileStd doesn't.
+enum class FileState { File, Missing, Unknown };
+using FileStateFn = std::function<FileState(const std::filesystem::path& file)>;
+FileState fileStateStd(const std::filesystem::path& file);
+
 std::optional<std::string> readTextFileStd(const std::filesystem::path& file);
 // Reads no more than the first maxBytes, for a file that should be small.
 std::optional<std::string> readTextFileUpTo(const std::filesystem::path& file, std::size_t maxBytes);

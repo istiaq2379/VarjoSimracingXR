@@ -13,6 +13,7 @@
 #include <random>
 #include <string>
 #include <system_error>
+#include <vector>
 
 #include <fstream>
 #include <sstream>
@@ -23,6 +24,7 @@
 
 namespace fs = std::filesystem;
 using namespace srxr::frontend::maskswitch;
+using srxr::frontend::FileState;
 using srxr::frontend::readTextFileUpTo;
 
 namespace {
@@ -81,7 +83,13 @@ protected:
     MaskSwitchStore makeStore()
     {
         return MaskSwitchStore(
-            m_file, srxr::frontend::isFileStd,
+            m_file,
+            [this](const fs::path& file) {
+                if (m_states.empty()) return srxr::frontend::fileStateStd(file);
+                const FileState state = m_states.front();
+                m_states.erase(m_states.begin());
+                return state;
+            },
             [this](const fs::path& file) -> std::optional<std::string> {
                 if (m_failRead) return std::nullopt;
                 return readTextFileUpTo(file, kMaxBytes + 1);
@@ -93,7 +101,8 @@ protected:
                     return false;
                 }
                 return srxr::frontend::replaceFileStd(from, to, error);
-            });
+            },
+            [this] { ++m_pauses; });
     }
 
     // Nothing but the switches file in its folder: no temp file left behind.
@@ -108,6 +117,8 @@ protected:
     bool m_failRead = false;
     bool m_failReplace = false;
     int m_replaces = 0;
+    int m_pauses = 0;
+    std::vector<FileState> m_states;  // the next checks' answers; empty: the real file's
 };
 
 class ReadTextFileUpTo : public TempFolder
@@ -242,6 +253,63 @@ TEST_F(MaskSwitchStoreFile, UT31_ATooLargeFileRefusesTheToggleAndKeepsTheState)
     write(m_file, largest);
     EXPECT_TRUE(store.refresh());
     EXPECT_TRUE(store.switches() == kWheelOff);
+}
+
+TEST_F(MaskSwitchStoreFile, UT31_AFileMissingForAMomentOrInDoubtIsNotTakenAsAllOn)
+{
+    write(m_file, "cabin = off\n");
+    MaskSwitchStore store = makeStore();
+    ASSERT_TRUE(store.refresh());
+
+    // Can't tell: refused, nothing switched.
+    m_states = {FileState::Unknown};
+    std::string error;
+    EXPECT_FALSE(store.toggle(MaskGroup::Wheel, error));
+    EXPECT_FALSE(error.empty());
+    EXPECT_TRUE(store.switches() == kCabinOff);
+    EXPECT_EQ(0, m_replaces);
+
+    // Missing at one check, back at the next: its switches are kept.
+    m_states = {FileState::Missing, FileState::File};
+    ASSERT_TRUE(store.toggle(MaskGroup::Wheel, error)) << error;
+    EXPECT_EQ(1, m_pauses);
+    EXPECT_TRUE(store.switches() == kCabinAndWheelOff);
+
+    // Really gone: checked twice, then the toggle starts from all on.
+    fs::remove(m_file);
+    ASSERT_TRUE(store.toggle(MaskGroup::Wheel, error)) << error;
+    EXPECT_EQ(2, m_pauses);
+    EXPECT_TRUE(store.switches() == kWheelOff);
+}
+
+TEST_F(MaskSwitchStoreFile, UT31_TheStateIsUnknownUntilAReadHasSucceeded)
+{
+    write(m_file, std::string(kMaxBytes + 1, '#'));
+    MaskSwitchStore store = makeStore();
+    EXPECT_FALSE(store.known());
+    EXPECT_FALSE(store.refresh());
+    EXPECT_FALSE(store.known());
+    std::string error;
+    EXPECT_FALSE(store.toggle(MaskGroup::Wheel, error));
+    EXPECT_FALSE(store.known());
+
+    write(m_file, "cabin = off\n");
+    EXPECT_TRUE(store.refresh());
+    EXPECT_TRUE(store.known());
+    EXPECT_TRUE(store.switches() == kCabinOff);
+
+    // A later failure keeps the last state, which stays known.
+    m_failRead = true;
+    EXPECT_FALSE(store.refresh());
+    EXPECT_TRUE(store.known());
+    EXPECT_TRUE(store.switches() == kCabinOff);
+
+    // No file at all is a known state: every mask is on.
+    m_failRead = false;
+    fs::remove(m_file);
+    MaskSwitchStore fresh = makeStore();
+    EXPECT_TRUE(fresh.refresh());
+    EXPECT_TRUE(fresh.known());
 }
 
 TEST_F(MaskSwitchStoreFile, UT31_WithoutAPathNothingIsSwitched)

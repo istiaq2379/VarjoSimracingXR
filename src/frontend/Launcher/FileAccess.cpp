@@ -14,6 +14,19 @@ bool isFileStd(const std::filesystem::path& file)
     return std::filesystem::is_regular_file(file, ec);
 }
 
+FileState fileStateStd(const std::filesystem::path& file)
+{
+    std::error_code ec;  // also set for a missing file, so only the type counts
+    switch (std::filesystem::status(file, ec).type()) {
+    case std::filesystem::file_type::regular:
+        return FileState::File;
+    case std::filesystem::file_type::not_found:
+        return FileState::Missing;
+    default:
+        return FileState::Unknown;
+    }
+}
+
 std::optional<std::string> readTextFileStd(const std::filesystem::path& file)
 {
     std::ifstream in(file, std::ios::in | std::ios::binary);

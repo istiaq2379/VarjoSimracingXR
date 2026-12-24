@@ -90,6 +90,10 @@ void logBox(const char* id, const std::string& text, bool exists, const std::fil
     ImGui::EndChild();
 }
 
+// How long a mask-switches.cfg that has just gone gets to come back: an editor may be
+// replacing it. Fixed mechanics, not a setting; it runs on the UI thread, so it is short.
+constexpr unsigned int kMaskFileRecheckMs = 20;
+
 std::string localTimeText(std::time_t time)
 {
     std::tm local{};
@@ -123,9 +127,9 @@ LauncherApp::LauncherApp(void* hwnd, LauncherPaths paths)
       benchExeText_(pathToUtf8(paths.benchExe)),
       worker_(StatusInputs{paths.layerManifest, paths.benchConsoleLog, paths.layerLog}),
       // One byte more than the limit, so a file that is too large is seen as such.
-      maskStore_(maskswitch::switchesFilePath(win::dataRoot()), isFileStd,
+      maskStore_(maskswitch::switchesFilePath(win::dataRoot()), fileStateStd,
                  [](const std::filesystem::path& file) { return readTextFileUpTo(file, maskswitch::kMaxBytes + 1); },
-                 win::replaceFile)
+                 win::replaceFile, [] { win::pauseMs(kMaskFileRecheckMs); })
 {
     applyPaths();
 
@@ -649,10 +653,19 @@ void LauncherApp::drawMasks()
         maskStore_.refresh();
     }
 
+    const bool known = maskStore_.known();
+    if (!known) {
+        wrappedColored(kRed, "Which masks are on in games is unknown: " + pathToUtf8(maskStore_.file()) +
+                                 " can't be used. Fix or delete it; the switches work again then.");
+    }
     for (const maskswitch::MaskGroup group : maskswitch::kMaskGroups) {
         const maskswitch::GroupHotkey& key = maskHotkeys_[group];
-        bool on = maskswitch::isOn(maskStore_.switches(), group);
-        if (ImGui::Checkbox(maskswitch::displayName(group), &on)) {
+        bool on = known && maskswitch::isOn(maskStore_.switches(), group);
+        const std::string label = std::string(maskswitch::displayName(group)) + (known ? "" : " (unknown)");
+        ImGui::BeginDisabled(!known);
+        const bool clicked = ImGui::Checkbox(label.c_str(), &on);
+        ImGui::EndDisabled();
+        if (clicked) {
             toggleMaskGroup(group);  // the next frame shows what the file holds then
         }
         ImGui::SameLine();
