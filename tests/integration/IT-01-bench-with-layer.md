@@ -102,6 +102,18 @@ This checks that the cabin, wheel and button box masks switch separately; it can
 
 **Pass when:** each switch changes only its own mask, at once, in the headset, and the saved choice survives a restart.
 
+## Part F: the launcher's recenter hotkey (SR-04)
+
+It can be run alone. On this version it moves the rig only in the bench. In a game the layer counts the request, but it has no mask to move until M3.
+
+31. Start the launcher. The **Recenter** section shows `Hotkey: Ctrl+Alt+Home` and no red text. Click **Start with layer** and put the headset on.
+32. Sit in your driving position, look straight ahead and press the hotkey. Expect the rig to move to your head; the bench console shows `Recentred at ...`, and the layer log shows `Recenter request 1 received`.
+33. Minimise the launcher, turn about 45 degrees and press again. Expect the rig to follow and stay level. Restore the launcher: **Last request at** shows the time of that press.
+34. Click **Recenter now**. Expect the same result as the hotkey.
+35. In iRacing started with this layer, click into the game and press the hotkey. Nothing moves in the game. Expect one new `Recenter request` line in the layer log for each press; if none comes, iRacing blocks system hotkeys: write that down.
+
+**Pass when:** the hotkey and the button move the rig in the bench, also with the launcher minimised, and each press in iRacing gives one line in the layer log.
+
 ## Fallback: the scripts, if the launcher fails
 
 Use these if the launcher won't start, crashes, or a button does nothing. Write down what failed and the exact error text. Run them in PowerShell from the unzipped folder (`cd C:\SimRacingXR\rig`).
