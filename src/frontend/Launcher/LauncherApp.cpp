@@ -385,6 +385,31 @@ void LauncherApp::drawBench(const StatusSnapshot& s)
             benchError_ = error;
         }
     }
+    // The bench owns the mask state; it prints the result to its log, shown below.
+    struct MaskButton {
+        const char* label;
+        char key;
+        const char* tooltip;
+    };
+    static constexpr MaskButton kMaskButtons[] = {
+        {"All masks (M)", 'm', "Switches between see-through masks and solid shapes."},
+        {"Cabin (1)", '1', "Switches the cabin mask on or off. The bench log below shows the result."},
+        {"Wheel (2)", '2', "Switches the wheel mask on or off. The bench log below shows the result."},
+        {"Button box (3)", '3', "Switches the button box mask on or off. The bench log below shows the result."},
+    };
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextUnformatted("Masks:");
+    for (const MaskButton& b : kMaskButtons) {
+        ImGui::SameLine();
+        if (ImGui::Button(b.label)) {
+            benchError_.clear();
+            std::string error;
+            if (!bench_.sendKey(b.key, error)) {
+                benchError_ = error;
+            }
+        }
+        ImGui::SetItemTooltip("%s", b.tooltip);
+    }
     ImGui::EndDisabled();
     ImGui::TextColored(kGrey, "Quit the bench with Esc in its console window for a clean run.");
 
