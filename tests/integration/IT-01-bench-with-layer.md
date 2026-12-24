@@ -24,10 +24,12 @@
 | --- | --- |
 | `m` | Mask mode on and off: the rig shapes become cutouts that show the real world (passthrough) |
 | `p` | Passthrough on and off for the whole frame (leave it on) |
+| `1`, `2`, `3` | Part E: cabin, wheel or button box mask on and off |
+| `n` | Part E: the selected shape on and off |
 | `h` | Print the key list again |
 | `Esc` | Quit the bench. Use this, not the launcher's Stop and not the window's X, so the layer writes its last line |
 
-Don't press `w` (it saves the rig calibration) or the edit keys (Tab, g, r, s, x, y, z, +, -) in this test.
+Don't press `w` (it saves the rig calibration) or the edit keys (Tab, g, r, s, x, y, z, +, -) in this test, except where Part E says so.
 
 ## Part A: set up (once)
 
@@ -90,13 +92,13 @@ This run shows how the bench behaves on its own. With the layer off the layer wr
 This checks that the cabin, wheel and button box masks switch separately; it can be run alone.
 
 23. Start the launcher, click **Start without layer**, put the headset on. Expect solid shapes.
-24. Click **All masks (M)**. Expect see-through cutouts; the bench log shows `Masks: cabin ON, wheel ON, button box ON`. With the cabin on, nearly everything around you is see-through.
+24. Click **All masks (M)**. Expect see-through cutouts; the bench log shows `Masks: cabin ON, wheel ON, button box ON`. With the cabin on, nearly everything around you is see-through. If the log shows a mask as OFF, an earlier save turned it off: switch it on with its button first.
 25. Click **Cabin (1)**. Expect the cabin closes and the dark background is back; the wheel and button box stay see-through; log `Masks: cabin OFF, wheel ON, button box ON`. Take the proof screenshot of the headset view here.
 26. Click **Wheel (2)** off then on. Expect only the wheel (rim and hub together) changes.
 27. Click **Button box (3)** off then on. Expect only the button box changes.
 28. Click the bench console, press `Tab` until the log names `button_box`, press `n` twice. Expect the button box disappears and comes back at once in the headset.
 29. With the cabin off press `w`, quit with `Esc`, start again, click **All masks (M)**. Expect the cabin is still off.
-30. Click **Cabin (1)** and press `w` in the bench console to save the cabin as on again. Quit with `Esc`.
+30. Do this even if step 29 failed, or the cabin may stay off in later runs: if the log shows the cabin as OFF, click **Cabin (1)**. Then press `w` in the bench console to save it as on. Quit with `Esc`.
 
 **Pass when:** each switch changes only its own mask, at once, in the headset, and the saved choice survives a restart.
 
