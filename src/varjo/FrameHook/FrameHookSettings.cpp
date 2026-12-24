@@ -37,6 +37,9 @@ FrameHookSettings bootstrapFrameHookSettings()
     settings.logQueueLines = 64;              // 64 s of one-a-second summaries if the disk stalls
     settings.timingWindowNs = 1000000000;     // one summary a second
     settings.timingCapacityFrames = 256;      // covers a 1 s window up to 256 Hz
+    settings.recenterFile = &systemRecenterFile;
+    settings.recenterPollMs = 250;            // quick enough for a key press; a check costs microseconds
+    settings.recenterThread = true;
     return settings;
 }
 }  // namespace srxr

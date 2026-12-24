@@ -151,6 +151,9 @@ FrameHookLayer::FrameHookLayer(std::string layerName, FrameHookSettings settings
 {
 }
 
+// The watcher thread writes to m_log: join it before any member goes.
+FrameHookLayer::~FrameHookLayer() { stopRecenterWatcher(); }
+
 XrResult FrameHookLayer::negotiate(const XrNegotiateLoaderInfo* loaderInfo, const char* layerName, XrNegotiateApiLayerRequest* request)
 {
     if (loaderInfo == nullptr || request == nullptr || layerName == nullptr) {
@@ -258,6 +261,7 @@ XrResult FrameHookLayer::createApiLayerInstance(const XrInstanceCreateInfo* info
             stepAside("SimRacingXR layer: can't open its log; stepping aside, every call passes straight through\n");
             return result;
         }
+        startRecenterWatcher();  // never throws: without it there is only no recenter
         m_instance.store(*instance, std::memory_order_release);
     } catch (...) {
         // Everything in here is noexcept: from here the function can only return result.
@@ -279,8 +283,66 @@ XrResult FrameHookLayer::createApiLayerInstance(const XrInstanceCreateInfo* info
     return result;
 }
 
+void FrameHookLayer::startRecenterWatcher() noexcept
+{
+    try {
+        if (!m_settings.recenterFile) {
+            return;  // no request file (unit tests unless they set one)
+        }
+        if (m_settings.recenterPollMs == 0) {
+            m_log.writeOutsideFrame("Recenter off (poll period 0): the launcher's recenter requests are ignored");
+            return;
+        }
+        const RecenterFile file = m_settings.recenterFile();
+        if (!file.stamp) {
+            return;
+        }
+        auto watcher = std::make_unique<RecenterWatcher>(file.stamp, m_recenterRequests);
+        if (m_settings.recenterThread) {
+            std::string error;
+            if (!watcher->start(m_settings.recenterPollMs, [this](const std::string& line) { m_log.writeOutsideFrame("%s", line.c_str()); }, error)) {
+                m_log.writeOutsideFrame("Recenter unavailable (the watcher thread did not start: %s)", error.c_str());
+                return;
+            }
+        }
+        m_log.writeOutsideFrame("Recenter requests on: a change of %s is one request, checked every %u ms",
+            file.pathForLog.empty() ? "(no config folder)" : file.pathForLog.c_str(), m_settings.recenterPollMs);
+        std::lock_guard<std::mutex> lock(m_recenterMutex);
+        m_recenterWatcher = std::move(watcher);
+    } catch (...) {
+        noteCaughtException(EntryPoint::CreateApiLayerInstance);
+        try {
+            m_log.writeOutsideFrame("Recenter unavailable (setting up the watcher failed with an exception)");
+        } catch (...) {
+        }
+    }
+}
+
+void FrameHookLayer::stopRecenterWatcher() noexcept
+{
+    std::unique_ptr<RecenterWatcher> watcher;
+    try {
+        std::lock_guard<std::mutex> lock(m_recenterMutex);
+        watcher = std::move(m_recenterWatcher);
+    } catch (...) {
+        // Locking failed: nothing to take. The watcher's own destructor still joins it.
+    }
+    if (watcher) {
+        watcher->stop();  // wakes and joins the thread outside m_recenterMutex
+    }
+}
+
+void FrameHookLayer::pollRecenter()
+{
+    std::lock_guard<std::mutex> lock(m_recenterMutex);
+    if (m_recenterWatcher && m_recenterWatcher->poll()) {
+        m_log.writeOutsideFrame("%s", RecenterWatcher::requestLine(recenterRequests()).c_str());
+    }
+}
+
 void FrameHookLayer::stepAside(const char* cause) noexcept
 {
+    stopRecenterWatcher();
     m_nextWaitFrame.store(nullptr, std::memory_order_release);
     m_nextEndFrame.store(nullptr, std::memory_order_release);
     m_nextDestroyInstance.store(nullptr, std::memory_order_release);
@@ -519,6 +581,7 @@ void FrameHookLayer::teardown(XrInstance instance, XrResult destroyResult)
             std::lock_guard<std::mutex> timerLock(m_timerMutex);
             m_timer.reset();
         }
+        stopRecenterWatcher();  // before the log stops: the watcher writes to it
         // Stop the writer before returning: the loader may unload this DLL right after.
         try {
             m_log.writeOutsideFrame("OpenXR instance destroyed (%s); layer idle", XR_SUCCEEDED(destroyResult) ? "ok" : "the runtime returned an error");
