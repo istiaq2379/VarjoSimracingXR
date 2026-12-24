@@ -6,6 +6,7 @@
 // the layer never reads half of it.
 #pragma once
 
+#include <cstddef>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -21,6 +22,8 @@ using ReadTextFn = std::function<std::optional<std::string>(const std::filesyste
 // The std::filesystem versions, for the launcher and the tests.
 bool isFileStd(const std::filesystem::path& file);
 std::optional<std::string> readTextFileStd(const std::filesystem::path& file);
+// Reads no more than the first maxBytes, for a file that should be small.
+std::optional<std::string> readTextFileUpTo(const std::filesystem::path& file, std::size_t maxBytes);
 
 // ---- Writing -----------------------------------------------------------------------
 

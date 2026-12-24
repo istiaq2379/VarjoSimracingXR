@@ -126,7 +126,7 @@ LRESULT WINAPI wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
         break;
     case WM_DESTROY:
         if (gApp != nullptr) {
-            gApp->releaseRecenterHotkey();  // the window is gone when the app's destructor runs
+            gApp->releaseHotkeys();  // the window is gone when the app's destructor runs
         }
         PostQuitMessage(0);
         return 0;

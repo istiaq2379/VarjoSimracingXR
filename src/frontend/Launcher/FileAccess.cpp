@@ -28,6 +28,21 @@ std::optional<std::string> readTextFileStd(const std::filesystem::path& file)
     return text.str();
 }
 
+std::optional<std::string> readTextFileUpTo(const std::filesystem::path& file, std::size_t maxBytes)
+{
+    std::ifstream in(file, std::ios::in | std::ios::binary);
+    if (!in) {
+        return std::nullopt;
+    }
+    std::string text(maxBytes, '\0');
+    in.read(text.data(), static_cast<std::streamsize>(text.size()));
+    if (in.bad()) {
+        return std::nullopt;
+    }
+    text.resize(static_cast<std::size_t>(in.gcount()));
+    return text;
+}
+
 bool replaceFileStd(const std::filesystem::path& from, const std::filesystem::path& to, std::string& error)
 {
     std::error_code ec;

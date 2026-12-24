@@ -1,8 +1,8 @@
 # SimRacingXR_Launcher
 
-Owner: frontend-dev. Milestone M1: the bench runs on the Varjo XR-4 with our OpenXR API layer loaded. Plan IDs: IF-09 (status and run log from diagnostics), IF-10 (layer registration and the per-process enable variable), IT-01 (bench with the layer), and groundwork for the ConfigEditor (same Dear ImGui Win32 + D3D11 setup). The recenter hotkey serves SR-04, SR-14 and UT-36.
+Owner: frontend-dev. Milestone M1: the bench runs on the Varjo XR-4 with our OpenXR API layer loaded. Plan IDs: IF-09 (status and run log from diagnostics), IF-10 (layer registration and the per-process enable variable), IT-01 (bench with the layer), and groundwork for the ConfigEditor (same Dear ImGui Win32 + D3D11 setup). The recenter hotkey serves SR-04, SR-14 and UT-36; the mask switches for games serve SR-01, SR-14 and IF-08.
 
-A small window that shows at a glance whether the **Varjo XR-4** is running and whether **SimRacingXR** is running, registers the layer, starts the bench with or without it, recenters with its own hotkey, and writes the run log a pull request carries.
+A small window that shows at a glance whether the **Varjo XR-4** is running and whether **SimRacingXR** is running, registers the layer, starts the bench with or without it, recenters with its own hotkey, switches the masks in games on and off with hotkeys, and writes the run log a pull request carries.
 
 ## Where it looks
 
@@ -24,6 +24,7 @@ Per-user data goes under `%LOCALAPPDATA%\SimRacingXR` (the temp folder when LOCA
 | `logs\SimRacingXR_Layer.log` | The layer's own log (written by the layer, read here) |
 | `logs\run-YYYYMMDD-HHMMSS.log` | Run logs written by the launcher (UTC time stamp) |
 | `config\recenter.request` | One line, replaced at each recenter request (UTC time and a counter); the layer watches it (`.tmp`: a write in progress) |
+| `config\mask-switches.cfg` | Which masks are on in games; replaced at each switch and read by the layer (`.tmp`: a write in progress) |
 
 ## The window, top to bottom
 
@@ -93,7 +94,42 @@ SimRacingXR's own recenter. Its key is separate from the game's recenter key and
 
 A bad value, or a combination already taken, shows an error that names the file and the field or the combination; only the hotkey is off then, and **Recenter now** still works.
 
-### 5. Run log (IF-09, "Proof of a working change")
+### 5. Masks in games (SR-01, SR-14, IF-08)
+
+Switches the cabin, wheel and button box masks on and off while a game has focus. As with recenter, the launcher registers the keys with Windows, so no keyboard code runs in the game, and the launcher must stay open (minimised is fine).
+
+**The game layer in this version reads the switches but draws no masks until milestones M3 and M4**, so nothing changes in a game yet.
+
+| Control | What it does |
+| --- | --- |
+| Cabin, Wheel, Button box | Ticked: that mask is on. Clicking switches it, as its hotkey does. |
+| Hotkey | The active combination: `Ctrl+Shift+1`, `Ctrl+Shift+2`, `Ctrl+Shift+3` by default. In red instead: why there is none. |
+| Below the boxes | What the last switch did and when. In red: the file could not be read or written, or the bench did not get its key. In amber: lines of the file that were ignored. |
+
+**The file.** Each switch replaces `%LOCALAPPDATA%\SimRacingXR\config\mask-switches.cfg` in one step, as a recenter request does:
+
+```
+# comment
+cabin = on
+wheel = off
+button_box = on
+```
+
+- A missing file or key means on. The launcher doesn't create the file before the first switch.
+- The boxes show what the file holds: it is read at the start, once a second while the section is drawn, and again before each switch. An edit by hand is kept, except its comments and any line that was ignored.
+- When the file can't be read or written, or is larger than 4096 bytes, nothing is switched and the boxes stay as they were.
+
+**The bench** has its own on/off state and doesn't take it from this file. When a bench started from this launcher runs, a switch also sends it its own key (1, 2 or 3), which flips that mask in the bench. The two can differ, for example after a key pressed in the bench's console.
+
+**Changing the keys.** Set `maskHotkeys.cabin`, `.wheel` or `.buttonBox` in `launcher.json` and start the launcher again. The files looked at and the way to write a key are those of `recenter.hotkey` above.
+
+- A missing section or field gives the default. A bad value, or a combination another program has, turns off only that key and shows why; its box still works.
+- Two actions can't share a combination. The later one is refused, in the order recenter, cabin, wheel, button box.
+- Avoid `Ctrl+Alt` with a digit: `AltGr` on many keyboards sends it.
+
+In the code, `LauncherApp::toggleMaskGroup(group)` does all of this and knows nothing about hotkeys; the boxes and `LauncherApp::onHotkey(id)` both call it.
+
+### 6. Run log (IF-09, "Proof of a working change")
 
 | Control | What it does |
 | --- | --- |
@@ -112,11 +148,15 @@ For a pull request, copy the run log to `tests/results/runs/<branch with / as ->
 | File | What | Platform |
 | --- | --- | --- |
 | `LauncherLogic.{h,cpp}` | Bundle paths, the bench's environment block, command line and console header, headlines, run log checks and header | Portable C++17, unit-testable (`srxr_launcher_logic`) |
-| `FileAccess.{h,cpp}` | Reading a file and replacing one in one step, behind seams | Portable C++17, unit-testable (`srxr_launcher_logic`) |
-| `RecenterHotkey.{h,cpp}` | The recenter request file's path and text, the hotkey's text, and the `recenter` section of launcher.json with its lookup | Portable C++17, unit-testable (`srxr_recenter_logic`) |
+| `FileAccess.{h,cpp}` | Reading a file (also only its first bytes) and replacing one in one step, behind seams | Portable C++17, unit-testable (`srxr_launcher_logic`) |
+| `RecenterHotkey.{h,cpp}` | The recenter request file's path and text, the hotkey's text, and the `recenter` section of launcher.json | Portable C++17, unit-testable (`srxr_recenter_logic`) |
+| `LauncherSection.{h,cpp}` | Which launcher.json a section is taken from, for `recenter` and `maskHotkeys` | Portable C++17, unit-testable (`srxr_recenter_logic`) |
+| `MaskHotkeys.{h,cpp}` | The `maskHotkeys` section, its defaults, and refusing a hotkey used twice | Portable C++17, unit-testable (`srxr_recenter_logic`) |
+| `MaskSwitchFile.{h,cpp}` | The mask groups and the text of `mask-switches.cfg` | Portable C++17, unit-testable (`srxr_launcher_logic`) |
+| `MaskSwitchStore.{h,cpp}` | The state in `mask-switches.cfg` and the action that switches one group | Portable C++17, unit-testable (`srxr_launcher_logic`) |
 | `StatusWorker.{h,cpp}` | The once-a-second status query on its own thread | Windows |
 | `BenchProcess.{h,cpp}` | Starting, quitting and force-stopping the bench | Windows |
-| `WinUtil.{h,cpp}` | UTF-8/UTF-16, environment, file times, atomic file replace, the system hotkey, Explorer, clipboard | Windows |
+| `WinUtil.{h,cpp}` | UTF-8/UTF-16, environment, file times, atomic file replace, system hotkeys, Explorer, clipboard | Windows |
 | `LauncherApp.{h,cpp}` | The ImGui window | Windows |
 | `main.cpp` | Win32 window, D3D11 device, ImGui loop | Windows |
 

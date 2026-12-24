@@ -121,7 +121,11 @@ LauncherApp::LauncherApp(void* hwnd, LauncherPaths paths)
       build_(buildIdentity()),
       manifestText_(pathToUtf8(paths.layerManifest)),
       benchExeText_(pathToUtf8(paths.benchExe)),
-      worker_(StatusInputs{paths.layerManifest, paths.benchConsoleLog, paths.layerLog})
+      worker_(StatusInputs{paths.layerManifest, paths.benchConsoleLog, paths.layerLog}),
+      // One byte more than the limit, so a file that is too large is seen as such.
+      maskStore_(maskswitch::switchesFilePath(win::dataRoot()), isFileStd,
+                 [](const std::filesystem::path& file) { return readTextFileUpTo(file, maskswitch::kMaxBytes + 1); },
+                 win::replaceFile)
 {
     applyPaths();
 
@@ -139,11 +143,35 @@ LauncherApp::LauncherApp(void* hwnd, LauncherPaths paths)
                                    " and start the launcher again.";
         }
     }
+
+    maskStore_.refresh();  // what it finds wrong is shown; no file is created
+    registerMaskHotkeys(root);
 }
 
 LauncherApp::~LauncherApp()
 {
-    releaseRecenterHotkey();
+    releaseHotkeys();
+}
+
+// One by one: a key that can't be used turns off only itself.
+void LauncherApp::registerMaskHotkeys(const std::filesystem::path& dataRoot)
+{
+    maskHotkeys_ = maskswitch::loadMaskHotkeys(dataRoot, paths_.launcherDir, isFileStd, readTextFileStd);
+    maskswitch::refuseRepeatedHotkeys(maskHotkeys_, recenterConfig_.ok ? std::optional(recenterConfig_.hotkey) : std::nullopt);
+    for (const maskswitch::MaskGroup group : maskswitch::kMaskGroups) {
+        maskswitch::GroupHotkey& key = maskHotkeys_[group];
+        if (!key.hotkey) {
+            continue;
+        }
+        std::string error;
+        bool& active = maskHotkeyActive_[static_cast<std::size_t>(group)];
+        active = win::registerHotkey(hwnd_, maskHotkeyId(group), *key.hotkey, error);
+        if (!active) {
+            key.error = "can't use " + recenter::toString(*key.hotkey) + ": " + error + ". Set another one as " +
+                        maskswitch::kHotkeysSection + "." + maskswitch::hotkeyField(group) +
+                        " in launcher.json and start the launcher again.";
+        }
+    }
 }
 
 void LauncherApp::applyPaths()
@@ -173,6 +201,7 @@ void LauncherApp::draw()
     drawRegistration(s);
     drawBench(s);
     drawRecenter();
+    drawMasks();
     drawRunLog(s);
 
     ImGui::Separator();
@@ -479,8 +508,15 @@ bool LauncherApp::onHotkey(int id)
         requestRecenter();
         return true;
     default:
-        return false;
+        break;
     }
+    for (const maskswitch::MaskGroup group : maskswitch::kMaskGroups) {
+        if (id == maskHotkeyId(group)) {
+            toggleMaskGroup(group);
+            return true;
+        }
+    }
+    return false;
 }
 
 void LauncherApp::requestRecenter()
@@ -521,11 +557,18 @@ void LauncherApp::requestRecenter()
     }
 }
 
-void LauncherApp::releaseRecenterHotkey()
+void LauncherApp::releaseHotkeys()
 {
     if (recenterHotkeyActive_) {
         win::unregisterHotkey(hwnd_, kRecenterHotkeyId);
         recenterHotkeyActive_ = false;
+    }
+    for (const maskswitch::MaskGroup group : maskswitch::kMaskGroups) {
+        bool& active = maskHotkeyActive_[static_cast<std::size_t>(group)];
+        if (active) {
+            win::unregisterHotkey(hwnd_, maskHotkeyId(group));
+            active = false;
+        }
     }
 }
 
@@ -560,7 +603,86 @@ void LauncherApp::drawRecenter()
                           "later), but the layer has no mask to move until milestone M3.");
 }
 
-// ---- 5. Run log ---------------------------------------------------------------
+// ---- 5. Masks in games -----------------------------------------------------------
+//
+// The switches the game layer reads from mask-switches.cfg. The bench doesn't take its
+// masks from that file: it has its own on/off state, switched by its keys 1, 2 and 3.
+
+void LauncherApp::toggleMaskGroup(maskswitch::MaskGroup group)
+{
+    const std::string name = maskswitch::displayName(group);
+    const std::string at = localTimeText(std::time(nullptr));
+    maskInfo_.clear();
+    maskWriteError_.clear();
+    maskBenchError_.clear();
+
+    std::string error;
+    if (maskStore_.toggle(group, error)) {
+        maskInfo_ = name + " switched " + (maskswitch::isOn(maskStore_.switches(), group) ? "on" : "off") + " for games at " + at + ".";
+    } else {
+        maskWriteError_ = name + " not switched for games at " + at + ". " + pathToUtf8(maskStore_.file()) + ": " + error + ".";
+    }
+
+    // The bench, when this launcher started one and it still runs: its own key for this mask.
+    bench_.poll();
+    if (bench_.running()) {
+        const char key = static_cast<char>('1' + static_cast<int>(group));
+        std::string benchError;
+        if (bench_.sendKey(key, benchError)) {
+            maskInfo_ += std::string(maskInfo_.empty() ? "" : " ") + "Key " + key + " sent to the bench at " + at +
+                         ": it switches its own mask (the bench console shows the result).";
+        } else {
+            maskBenchError_ = name + ": key " + key + " not sent to the bench at " + at + ": " + benchError;
+        }
+    }
+}
+
+void LauncherApp::drawMasks()
+{
+    if (!ImGui::CollapsingHeader("Masks in games", ImGuiTreeNodeFlags_DefaultOpen)) {
+        return;
+    }
+    // A change made by hand shows up here too.
+    constexpr double kRefreshPeriodS = 1.0;
+    if (ImGui::GetTime() >= maskRefreshS_) {
+        maskRefreshS_ = ImGui::GetTime() + kRefreshPeriodS;
+        maskStore_.refresh();
+    }
+
+    for (const maskswitch::MaskGroup group : maskswitch::kMaskGroups) {
+        const maskswitch::GroupHotkey& key = maskHotkeys_[group];
+        bool on = maskswitch::isOn(maskStore_.switches(), group);
+        if (ImGui::Checkbox(maskswitch::displayName(group), &on)) {
+            toggleMaskGroup(group);  // the next frame shows what the file holds then
+        }
+        ImGui::SameLine();
+        if (maskHotkeyActive_[static_cast<std::size_t>(group)]) {
+            ImGui::Text("Hotkey: %s", recenter::toString(*key.hotkey).c_str());
+        } else {
+            wrappedColored(kRed, "No hotkey" + (key.error.empty() ? std::string() : ": " + key.error));
+        }
+    }
+    for (const std::string& problem : maskHotkeys_.problems) {
+        wrappedColored(kRed, "Mask hotkeys: " + problem);
+    }
+    for (const std::string& problem : maskStore_.problems()) {
+        wrappedColored(kAmber, pathToUtf8(maskStore_.file()) + ": " + problem);
+    }
+    if (!maskInfo_.empty()) {
+        wrapped(maskInfo_);
+    }
+    if (!maskWriteError_.empty()) {
+        wrappedColored(kRed, maskWriteError_);
+    }
+    if (!maskBenchError_.empty()) {
+        wrappedColored(kRed, maskBenchError_);
+    }
+    wrappedColored(kGrey, "The launcher must stay open (minimised is fine). The game layer in this version reads these switches but "
+                          "draws no masks until milestones M3 and M4. A bench started from this launcher gets the key too, but "
+                          "keeps its own on/off state, so it may not match the boxes.");
+}
+
+// ---- 6. Run log ---------------------------------------------------------------
 
 void LauncherApp::writeRunLog(const StatusSnapshot& s, const std::vector<std::string>& acceptedWarnings)
 {

@@ -3,10 +3,9 @@
 
 #include "JsonValue.h"
 #include "LauncherLogic.h"  // pathToUtf8, utcIso
-#include "SrxrCli.h"        // gameListSearchPaths
+#include "LauncherSection.h"
 
 #include <cstddef>
-#include <optional>
 
 namespace srxr::frontend::recenter {
 
@@ -278,34 +277,22 @@ ConfigLoad loadRecenterConfig(const std::filesystem::path& dataRoot, const std::
                               const IsFileFn& isFile, const ReadTextFn& readText)
 {
     ConfigLoad load;
-    std::string looked;
-    for (const std::filesystem::path& file : cli::gameListSearchPaths(dataRoot, exeDir)) {
-        const std::string name = pathToUtf8(file);
-        looked += (looked.empty() ? "" : ", ") + name;
-        if (!isFile(file)) {
-            continue;
-        }
-        const std::optional<std::string> text = readText(file);
-        if (!text) {
-            load.source = file;
-            load.error = "can't read " + name;
-            return load;
-        }
-        const SectionResult parsed = parseRecenterSection(*text);
-        if (parsed.sectionMissing) {
-            load.notes.push_back(name + " has no recenter section; looking further");
-            continue;
-        }
-        load.source = file;
-        if (!parsed.ok) {
-            load.error = name + " is refused: " + parsed.error;
-            return load;
-        }
+    SectionResult parsed;
+    const SectionLookup lookup =
+        findLauncherSection(kSection, dataRoot, exeDir, isFile, readText, [&parsed](const std::string& text) {
+            parsed = parseRecenterSection(text);
+            return !parsed.sectionMissing;
+        });
+    load.source = lookup.source;
+    load.notes = lookup.notes;
+    if (!lookup.found) {
+        load.error = lookup.error;
+    } else if (!parsed.ok) {
+        load.error = pathToUtf8(lookup.source) + " is refused: " + parsed.error;
+    } else {
         load.ok = true;
         load.hotkey = parsed.hotkey;
-        return load;
     }
-    load.error = "no launcher.json with a recenter section; looked for " + looked;
     return load;
 }
 

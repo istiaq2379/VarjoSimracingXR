@@ -56,9 +56,13 @@ function(srxr_frontend_warnings target)
 endfunction()
 
 # Portable: the launcher's decisions (paths, the bench's environment block, headlines,
-# run log checks) and its file helpers behind seams (FileAccess). Builds anywhere, so
-# unit tests link it on any platform.
-add_library(srxr_launcher_logic STATIC Launcher/LauncherLogic.cpp Launcher/FileAccess.cpp)
+# run log checks), its file helpers behind seams (FileAccess) and the mask switches
+# (MaskSwitchFile, MaskSwitchStore). Builds anywhere, so unit tests link it on any platform.
+add_library(srxr_launcher_logic STATIC
+    Launcher/LauncherLogic.cpp
+    Launcher/FileAccess.cpp
+    Launcher/MaskSwitchFile.cpp
+    Launcher/MaskSwitchStore.cpp)
 target_include_directories(srxr_launcher_logic PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/Launcher")
 target_link_libraries(srxr_launcher_logic PUBLIC srxr_openxr srxr_diagnostics)
 target_compile_features(srxr_launcher_logic PUBLIC cxx_std_17)
@@ -75,9 +79,12 @@ srxr_frontend_warnings(srxr_cli_logic)
 
 # Portable: the launcher's recenter hotkey without Windows (SR-04, SR-14, UT-36): its text,
 # launcher.json's recenter section (JsonValue and the lookup come from srxr_cli_logic)
-# and the request file's path and text. Builds anywhere, so unit tests link it on any
-# platform.
-add_library(srxr_recenter_logic STATIC Launcher/RecenterHotkey.cpp)
+# and the request file's path and text; and the mask hotkeys of its maskHotkeys section
+# (SR-01, SR-14). Builds anywhere, so unit tests link it on any platform.
+add_library(srxr_recenter_logic STATIC
+    Launcher/RecenterHotkey.cpp
+    Launcher/LauncherSection.cpp
+    Launcher/MaskHotkeys.cpp)
 target_include_directories(srxr_recenter_logic PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/Launcher")
 target_link_libraries(srxr_recenter_logic PUBLIC srxr_cli_logic srxr_launcher_logic)
 target_compile_features(srxr_recenter_logic PUBLIC cxx_std_17)
@@ -154,7 +161,7 @@ target_compile_definitions(SimRacingXR_Launcher PRIVATE
     SRXR_BUILD_COMMIT="${SRXR_BUILD_COMMIT}"
     SRXR_BUILD_BRANCH="${SRXR_BUILD_BRANCH}")
 srxr_frontend_warnings(SimRacingXR_Launcher)
-# The launcher reads its recenter hotkey from launcher.json, the copy srxr's post-build
+# The launcher reads its hotkeys from launcher.json, the copy srxr's post-build
 # step puts in the same folder (build folder\config). Building the launcher builds srxr
 # first, so that copy is there, and the two exes never copy the same file at the same
 # time in a parallel build.
