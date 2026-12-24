@@ -31,6 +31,7 @@
 #include <string>
 #include <thread>
 #include <vector>
+#include <optional>
 
 #include "FakeNextLayer.hpp"
 #include "FrameHookLayer.h"
@@ -1487,4 +1488,136 @@ TEST_F(FrameHook, UT28_HookedFramesDontAllocateAfterWarmUp)
     const uint64_t allocations = srxr_test::stopCountingAllocations();
     EXPECT_EQ(0, failures);
     EXPECT_EQ(0u, allocations);
+}
+
+// --- UT-15, the launcher's recenter requests -------------------------------------------
+// From FrameHookLayer.h ("Recenter") and FrameHookSettings.h: the layer counts and logs
+// requests for the instance it times, and a failure there costs only recenter. The
+// watcher itself is tested in RecenterWatcherTest.cpp.
+
+namespace
+{
+// A recenter.request whose stamp the test sets; the watcher thread may read it.
+struct FakeRequestFile {
+    std::shared_ptr<std::atomic<int64_t>> modified = std::make_shared<std::atomic<int64_t>>(0);  // 0: no file
+
+    srxr::RecenterFile file() const
+    {
+        srxr::RecenterFile out;
+        out.pathForLog = "fake recenter.request";
+        out.stamp = [m = modified]() -> std::optional<srxr::FileStamp> {
+            const int64_t value = m->load();
+            return value == 0 ? std::nullopt : std::optional<srxr::FileStamp>(srxr::FileStamp{value, 45});
+        };
+        return out;
+    }
+};
+}  // namespace
+
+class FrameHookRecenter : public FrameHookLayerFixture
+{
+protected:
+    srxr::FrameHookSettings recenterSettings(uint32_t pollMs, bool thread)
+    {
+        srxr::FrameHookSettings settings = settingsWithLog(goodLog());
+        settings.recenterFile = [file = m_file]() { return file.file(); };
+        settings.recenterPollMs = pollMs;
+        settings.recenterThread = thread;
+        return settings;
+    }
+    XrInstance createInstance(XrNegotiateApiLayerRequest& request)
+    {
+        const XrInstanceCreateInfo game = gameCreateInfo();
+        LoaderChain chain;
+        XrInstance instance = XR_NULL_HANDLE;
+        EXPECT_EQ(XR_SUCCESS, request.createApiLayerInstance(&game, &chain.createInfo, &instance));
+        return instance;
+    }
+    static void destroyInstance(const XrNegotiateApiLayerRequest& request, XrInstance instance)
+    {
+        const auto destroy = reinterpret_cast<PFN_xrDestroyInstance>(lookup(request, instance, "xrDestroyInstance"));
+        ASSERT_TRUE(destroy != nullptr);
+        EXPECT_EQ(XR_SUCCESS, destroy(instance));
+    }
+
+    FakeRequestFile m_file;
+};
+
+TEST_F(FrameHookRecenter, UT15_RequestsAreCountedAndLoggedForTheTimedInstanceOnly)
+{
+    m_file.modified->store(10);  // there before the game: no request
+    auto layer = makeActiveLayer(recenterSettings(250, false));
+    XrNegotiateApiLayerRequest request = emptyRequest();
+    ASSERT_EQ(XR_SUCCESS, negotiate(&request));
+    layer->pollRecenter();  // no instance yet: nothing happens
+    const XrInstance a = createInstance(request);
+    layer->pollRecenter();
+    EXPECT_EQ(0u, layer->recenterRequests());
+
+    m_file.modified->store(11);
+    layer->pollRecenter();
+    layer->pollRecenter();
+    EXPECT_EQ(1u, layer->recenterRequests());
+
+    // A second instance neither restarts nor stops the first one's watcher.
+    const XrInstance b = createInstance(request);
+    m_file.modified->store(12);
+    layer->pollRecenter();
+    EXPECT_EQ(2u, layer->recenterRequests());
+    destroyInstance(request, b);
+    m_file.modified->store(13);
+    layer->pollRecenter();
+    EXPECT_EQ(3u, layer->recenterRequests());
+
+    destroyInstance(request, a);
+    m_file.modified->store(14);
+    layer->pollRecenter();
+    EXPECT_EQ(3u, layer->recenterRequests());
+
+    const std::vector<std::string> lines = srxr_test::readLines(goodLog());
+    EXPECT_EQ(1u, srxr_test::linesContaining(lines, "Recenter requests on").size());
+    EXPECT_EQ(3u, srxr_test::linesContaining(lines, "Recenter request ").size() + layer->log().droppedLines());
+}
+
+TEST_F(FrameHookRecenter, UT15_ThreadCountsAndStopsWithTheInstance)
+{
+    auto layer = makeActiveLayer(recenterSettings(1, true));
+    XrNegotiateApiLayerRequest request = emptyRequest();
+    ASSERT_EQ(XR_SUCCESS, negotiate(&request));
+    const XrInstance instance = createInstance(request);
+    m_file.modified->store(10);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    while (layer->recenterRequests() == 0 && std::chrono::steady_clock::now() < deadline) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    EXPECT_EQ(1u, layer->recenterRequests());
+    destroyInstance(request, instance);
+    m_file.modified->store(11);
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    EXPECT_EQ(1u, layer->recenterRequests());
+
+    // A new instance watches again, and the layer can go while its thread runs.
+    createInstance(request);
+    m_file.modified->store(12);
+    srxr::setActiveLayerForTesting(nullptr);
+    layer.reset();
+}
+
+TEST_F(FrameHookRecenter, UT15_PeriodZeroOrAThrowingFileCostsOnlyRecenter)
+{
+    for (const bool throwing : {false, true}) {
+        SCOPED_TRACE(throwing);
+        srxr::FrameHookSettings settings = recenterSettings(throwing ? 250 : 0, false);
+        if (throwing) settings.recenterFile = []() -> srxr::RecenterFile { throw std::runtime_error("no file"); };
+        auto layer = makeActiveLayer(settings);
+        XrNegotiateApiLayerRequest request = emptyRequest();
+        ASSERT_EQ(XR_SUCCESS, negotiate(&request));
+        const XrInstance instance = createInstance(request);
+        m_file.modified->fetch_add(1);
+        layer->pollRecenter();
+        EXPECT_EQ(0u, layer->recenterRequests());
+        EXPECT_TRUE(lookup(request, instance, "xrEndFrame") != fakeFunction("xrEndFrame")) << "the frame hooks stay on";
+        destroyInstance(request, instance);
+        const std::vector<std::string> lines = srxr_test::readLines(goodLog());
+        EXPECT_EQ(1u, srxr_test::linesContaining(lines, throwing ? "Recenter unavailable" : "Recenter off").size());
+        srxr::setActiveLayerForTesting(nullptr);
+    }
 }
