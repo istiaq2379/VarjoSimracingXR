@@ -5,8 +5,14 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
+
+#include "MaskSettings.h"
 
 namespace srxr_test
 {
@@ -45,4 +51,28 @@ uint64_t stopCountingAllocations();
 void failNextAllocationOnThisThread();
 // Disarms a failure that no allocation used; true if it was still armed.
 bool cancelAllocationFailure();
+
+// A fake test-mask.cfg for the live box (MaskSettingsWatcher.h, UT-15 and UT-35): the
+// stamp and text a test sets, an environment map, and counts of what was asked. The
+// functions fakeMaskSettingsFile hands out share it and lock its mutex, so a test can
+// change it while a watcher thread polls.
+struct FakeMaskFile {
+    std::mutex mutex;
+    std::optional<srxr::MaskFileStamp> stamp;     // nullopt: no file
+    std::optional<std::string> text;              // what read returns (nullopt: can't be opened)
+    std::vector<std::optional<srxr::MaskFileStamp>> statQueue;  // when not empty, the next stats return these first
+    int failReads = 0;                            // the next this many reads return nullopt
+    std::map<std::string, std::string> env;       // the SRXR_MASK_* variables
+    int statCalls = 0;
+    int readCalls = 0;
+    int envCalls = 0;
+
+    // The file now holds text, written at time modified (its stamp: modified, text size).
+    void write(const std::string& newText, int64_t modified);
+    void remove();  // the file is gone
+    int reads();
+    int stats();
+};
+
+srxr::MaskSettingsFile fakeMaskSettingsFile(const std::shared_ptr<FakeMaskFile>& file);
 }  // namespace srxr_test

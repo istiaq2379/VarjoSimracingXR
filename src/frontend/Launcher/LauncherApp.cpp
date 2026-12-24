@@ -6,6 +6,7 @@
 #include "imgui.h"
 #include "misc/cpp/imgui_stdlib.h"
 
+#include <chrono>
 #include <ctime>
 #include <fstream>
 #include <sstream>
@@ -114,6 +115,15 @@ LauncherApp::LauncherApp(void* hwnd, LauncherPaths paths)
       worker_(StatusInputs{paths.layerManifest, paths.benchConsoleLog, paths.layerLog})
 {
     applyPaths();
+
+    const std::filesystem::path root = win::dataRoot();
+    testMaskConfig_ = testmask::loadPanelConfig(root, paths_.launcherDir, testmask::isFileStd, testmask::readTextFileStd);
+    testMaskFile_ = testmask::testMaskFilePath(root);
+    if (testMaskConfig_.ok) {
+        testMaskThrottle_.setInterval(testMaskConfig_.config.writeIntervalMs);
+        readTestMaskFile();
+    }
+
 }
 
 void LauncherApp::applyPaths()
@@ -142,6 +152,8 @@ void LauncherApp::draw()
     drawStatus(s);
     drawRegistration(s);
     drawBench(s);
+    drawTestMask();
+
     drawRunLog(s);
 
     ImGui::Separator();
@@ -410,7 +422,188 @@ void LauncherApp::drawBench(const StatusSnapshot& s)
     logBox("Layer log", s.layerLogTail, s.layerLogExists, paths_.layerLog);
 }
 
-// ---- 4. Run log ---------------------------------------------------------------
+
+// ---- 4. Test mask (M3) ------------------------------------------------------------
+//
+// Writes the layer's test-mask.cfg (TestMaskFile.h). The layer picks up the box's
+// centre, size and rotation while the game runs; mode needs a game restart.
+
+void LauncherApp::readTestMaskFile()
+{
+    const testmask::LoadResult r =
+        testmask::loadTestMaskFile(testMaskFile_, testMaskConfig_.config.defaults, testMaskConfig_.config.maxBoxSizeM);
+    testMaskFileExists_ = r.exists;
+    testMaskReadError_ = r.ok ? std::string() : (r.error.empty() ? std::string("unknown error") : r.error);
+    testMaskReadWarnings_ = r.warnings;
+    testMask_ = testmask::PanelState::fromValues(r.values);
+    testMaskThrottle_.discard();
+    testMaskWriteError_.clear();
+    testMaskInfo_.clear();
+}
+
+bool LauncherApp::writeTestMaskFile()
+{
+    const testmask::WriteResult r = testmask::writeTestMaskFile(testMaskFile_, testMask_.toValues(), win::replaceFile,
+                                                                testMaskConfig_.config.maxBoxSizeM);
+    if (!r.ok) {
+        testMaskWriteError_ = "Can't write " + pathToUtf8(testMaskFile_) + ": " + r.error + " (tried again after a moment)";
+        return false;
+    }
+    testMaskWriteError_.clear();
+    testMaskFileExists_ = true;
+    if (r.replacedUnreadable) {
+        testMaskInfo_ = "Replaced the unreadable test-mask.cfg with a new one; the old one is kept as " + pathToUtf8(r.backup) + ".";
+    }
+    testMaskReadError_.clear();
+    return true;
+}
+
+void LauncherApp::drawTestMask()
+{
+    if (!ImGui::CollapsingHeader("Test mask (M3)", ImGuiTreeNodeFlags_DefaultOpen)) {
+        return;
+    }
+    if (!testMaskConfig_.ok) {
+        wrappedColored(kRed, "Test mask panel unavailable: " + testMaskConfig_.error);
+        for (const std::string& note : testMaskConfig_.notes) {
+            wrappedColored(kGrey, note);
+        }
+        return;
+    }
+    if (testMaskFile_.empty()) {
+        wrappedColored(kRed, "No config folder: LOCALAPPDATA and the temp folder are both unset.");
+        return;
+    }
+    const testmask::PanelConfig& c = testMaskConfig_.config;
+    ImGui::PushID("testmask");
+
+    ImGui::Text("File:");
+    ImGui::SameLine();
+    ImGui::TextColored(kGrey, "%s", pathToUtf8(testMaskFile_).c_str());
+    if (!testMaskReadError_.empty()) {
+        wrappedColored(kAmber, "test-mask.cfg can't be read: " + testMaskReadError_ +
+                                   ". The sliders show the defaults. The file is left as it is until you change a value; "
+                                   "then it is replaced by a new one and the old one is kept as test-mask.cfg.bak.");
+    } else if (!testMaskFileExists_) {
+        wrappedColored(kGrey, "No test-mask.cfg yet: the layer uses its defaults (shown). Changing a value creates the file.");
+    }
+    for (const std::string& w : testMaskReadWarnings_) {
+        wrappedColored(kAmber, w);
+    }
+    wrappedColored(kGrey, "Size, tilt and position reach a running game at the layer's next check of the file (its live_reload_ms "
+                          "setting). Mode needs the game restarted. "
+                          "Ranges and defaults: " + pathToUtf8(testMaskConfig_.source) + " (testMaskPanel).");
+
+    bool changed = false;
+    bool editing = false;
+    const ImGuiSliderFlags clamp = ImGuiSliderFlags_AlwaysClamp;
+    ImGui::PushItemWidth(ImGui::GetFontSize() * 22.0f);
+
+    // Mode: the order of testmask::Mode.
+    int mode = static_cast<int>(testMask_.mode);
+    if (ImGui::Combo("Mode", &mode, "off\0passthrough\0mask\0")) {
+        testMask_.mode = static_cast<testmask::Mode>(mode);
+        changed = true;
+    }
+    ImGui::SameLine();
+    ImGui::TextColored(kAmber, "needs a game restart");
+
+    // Size: base per axis, times the uniform hole size factor.
+    ImGui::SeparatorText("Size");
+    changed |= ImGui::SliderFloat("Hole size", &testMask_.scalePercent, c.holeScalePercent.min, c.holeScalePercent.max, "%.0f %%",
+                                  clamp);
+    editing |= ImGui::IsItemActive();
+    static const char* const kSizeLabels[3] = {"Width", "Height", "Depth"};
+    for (int k = 0; k < 3; ++k) {
+        float cm = testMask_.baseSizeM[k] * 100.0f;
+        if (ImGui::SliderFloat(kSizeLabels[k], &cm, c.boxSizeCm.min, c.boxSizeCm.max, "%.1f cm", clamp)) {
+            testMask_.baseSizeM[k] = cm / 100.0f;
+            changed = true;
+        }
+        editing |= ImGui::IsItemActive();
+    }
+
+    // Tilt and turn: box_rotation_deg is yaw, pitch, roll.
+    ImGui::SeparatorText("Tilt and turn");
+    changed |= ImGui::SliderFloat("Pitch (tilt forward/back)", &testMask_.rotationDeg[1], c.pitchRollDeg.min, c.pitchRollDeg.max,
+                                  "%.1f deg", clamp);
+    editing |= ImGui::IsItemActive();
+    changed |= ImGui::SliderFloat("Roll (tilt sideways)", &testMask_.rotationDeg[2], c.pitchRollDeg.min, c.pitchRollDeg.max,
+                                  "%.1f deg", clamp);
+    editing |= ImGui::IsItemActive();
+    changed |= ImGui::SliderFloat("Yaw (turn)", &testMask_.rotationDeg[0], c.yawDeg.min, c.yawDeg.max, "%.1f deg", clamp);
+    editing |= ImGui::IsItemActive();
+
+    // Position, collapsed: box_center_m in the game's reference space.
+    if (ImGui::TreeNode("Position (box centre)")) {
+        ImGui::TextColored(kGrey, "x right, y up, z back (-z is forward), from the reference space origin (the recentred head).");
+        static const char* const kCenterLabels[3] = {"x (right)", "y (up)", "z (back)"};
+        for (int k = 0; k < 3; ++k) {
+            float cm = testMask_.centerM[k] * 100.0f;
+            if (ImGui::SliderFloat(kCenterLabels[k], &cm, c.boxCenterCm.min, c.boxCenterCm.max, "%.1f cm", clamp)) {
+                testMask_.centerM[k] = cm / 100.0f;
+                changed = true;
+            }
+            editing |= ImGui::IsItemActive();
+        }
+        ImGui::TreePop();
+    }
+    ImGui::PopItemWidth();
+
+    if (ImGui::Button("Reset to defaults")) {
+        const testmask::Mode keptMode = testMask_.mode;
+        testMask_ = testmask::PanelState::fromValues(c.defaults);
+        testMask_.mode = keptMode;
+        changed = true;
+    }
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Size, hole size, tilt and position back to the defaults. Mode is kept (it needs a game restart).");
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Reload from file")) {
+        readTestMaskFile();
+        changed = false;
+    }
+
+    // Throttled write: at most once per interval while a slider is held, once on release.
+    if (changed) {
+        testMaskThrottle_.changed();
+    }
+    const std::int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                   std::chrono::steady_clock::now().time_since_epoch())
+                                   .count();
+    // A failed write stays pending and is tried again after the interval (the error stays shown).
+    if (testMaskThrottle_.shouldWrite(nowMs, editing)) {
+        if (writeTestMaskFile()) {
+            testMaskThrottle_.written(nowMs);
+        } else {
+            testMaskThrottle_.failed(nowMs);
+        }
+    }
+
+    // What is written: sizes above the layer's limit are clamped to it (clampBoxSize).
+    testmask::BoxValues v = testMask_.toValues();
+    const bool sizeClamped = testmask::clampBoxSize(v, c.maxBoxSizeM);
+    ImGui::TextColored(kGrey, "box_size_m = %s (%.0f %% of the base)", testmask::managedValueText(testmask::kKeySize, v).c_str(),
+                       testMask_.scalePercent);
+    ImGui::TextColored(kGrey, "box_rotation_deg = %s   box_center_m = %s",
+                       testmask::managedValueText(testmask::kKeyRotation, v).c_str(),
+                       testmask::managedValueText(testmask::kKeyCenter, v).c_str());
+    if (sizeClamped) {
+        wrappedColored(kAmber, "A size is above the layer's limit of " + testmask::formatNumber(c.maxBoxSizeM, 2) +
+                                   " m and is written as " + testmask::formatNumber(c.maxBoxSizeM, 2) +
+                                   " m (the layer would refuse the whole file). Lower Hole size or the base size.");
+    }
+    if (!testMaskWriteError_.empty()) {
+        wrappedColored(kRed, testMaskWriteError_);
+    }
+    if (!testMaskInfo_.empty()) {
+        wrappedColored(kAmber, testMaskInfo_);
+    }
+    ImGui::PopID();
+}
+
+// ---- 5. Run log ---------------------------------------------------------------
 
 void LauncherApp::writeRunLog(const StatusSnapshot& s, const std::vector<std::string>& acceptedWarnings)
 {

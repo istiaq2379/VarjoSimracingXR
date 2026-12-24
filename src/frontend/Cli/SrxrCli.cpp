@@ -482,7 +482,9 @@ GameListResult parseGameList(std::string_view text)
         result.error = check.error();
         return result;
     };
-    if (!check.onlyKnownMembers(root, "", {"$schema", "version", "games"})) {
+    // testMaskPanel belongs to SimRacingXR_Launcher (TestMaskPanelConfig), which checks it.
+    if (!check.onlyKnownMembers(root, "", {"$schema", "version", "games", "testMaskPanel"})) {
+
         return done();
     }
     std::string schemaRef;

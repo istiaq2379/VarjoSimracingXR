@@ -14,5 +14,23 @@
       "mustNotBeRunning": ["iRacingUI.exe", "iRacingSim64DX11.exe"],
       "note": "srxr starts the iRacing UI, which starts the sim; the sim inherits the layer's variable. Choose OpenXR as the VR mode in iRacing. Paths unverified until the rig test (IT-02)."
     }
-  ]
+  ],
+  "testMaskPanel": {
+    "writeIntervalMs": 100,
+    "maxBoxSizeM": 5.0,
+    "defaults": {
+      "mode": "passthrough",
+      "boxCenterM": [0.0, -0.35, -0.5],
+      "boxSizeM": [0.6, 0.35, 0.4],
+      "boxRotationDeg": [0.0, 0.0, 0.0]
+    },
+    "ranges": {
+      "holeScalePercent": { "min": 25, "max": 300 },
+      "boxSizeCm": { "min": 5, "max": 150 },
+      "boxCenterCm": { "min": -150, "max": 150 },
+      "pitchRollDeg": { "min": -90, "max": 90 },
+      "yawDeg": { "min": -180, "max": 180 }
+    }
+  }
+
 }

@@ -16,7 +16,7 @@ project(SimRacingXRFrontend VERSION 0.1.0 LANGUAGES CXX)
 
 # Static C++ runtime (/MT, /MTd in Debug) for every target of a standalone build:
 # srxr_openxr, srxr_diagnostics, srxr_diagnostics_win, srxr_runlog, srxr_launcher_logic,
-# srxr_cli_logic, srxr_imgui, SimRacingXR_Launcher and srxr. A launcher built with VS 17.10 or later against
+# srxr_cli_logic, srxr_test_mask_logic, srxr_imgui, SimRacingXR_Launcher and srxr. A launcher built with VS 17.10 or later against
 
 # the DLL runtime crashes in std::mutex when the rig has an older msvcp140.dll. Set
 # before any add_subdirectory or FetchContent, since each target takes the value it
@@ -72,8 +72,20 @@ target_link_libraries(srxr_cli_logic PUBLIC srxr_launcher_logic srxr_openxr)
 target_compile_features(srxr_cli_logic PUBLIC cxx_std_17)
 srxr_frontend_warnings(srxr_cli_logic)
 
+# Portable: the launcher's Test mask (M3) panel without its UI: reading, merging and
+# atomically writing the layer's test-mask.cfg, the write throttle, the hole size
+# model, and the panel's ranges and defaults from launcher.json's testMaskPanel
+# section (JsonValue and the launcher.json lookup come from srxr_cli_logic). Builds
+# anywhere, so unit tests link it on any platform.
+add_library(srxr_test_mask_logic STATIC Launcher/TestMaskFile.cpp Launcher/TestMaskPanelConfig.cpp)
+target_include_directories(srxr_test_mask_logic PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/Launcher")
+target_link_libraries(srxr_test_mask_logic PUBLIC srxr_cli_logic srxr_launcher_logic)
+target_compile_features(srxr_test_mask_logic PUBLIC cxx_std_17)
+srxr_frontend_warnings(srxr_test_mask_logic)
+
 if(NOT SRXR_FRONTEND_BUILD_APP)
-    message(STATUS "SimRacingXR front end: SRXR_FRONTEND_BUILD_APP is OFF; only srxr_launcher_logic and srxr_cli_logic are built.")
+    message(STATUS "SimRacingXR front end: SRXR_FRONTEND_BUILD_APP is OFF; only srxr_launcher_logic, srxr_cli_logic and srxr_test_mask_logic are built.")
+
     return()
 endif()
 if(NOT WIN32)
@@ -136,10 +148,16 @@ add_executable(SimRacingXR_Launcher WIN32
     Launcher/StatusWorker.cpp
     Launcher/WinUtil.cpp)
 target_link_libraries(SimRacingXR_Launcher PRIVATE
-    srxr_launcher_logic srxr_openxr srxr_diagnostics srxr_diagnostics_win srxr_imgui shell32 user32 advapi32)
+    srxr_test_mask_logic srxr_cli_logic srxr_launcher_logic srxr_openxr srxr_diagnostics srxr_diagnostics_win srxr_imgui shell32 user32 advapi32)
+
 target_compile_definitions(SimRacingXR_Launcher PRIVATE
     UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN
     SRXR_LAUNCHER_VERSION="${SimRacingXRFrontend_VERSION}"
     SRXR_BUILD_COMMIT="${SRXR_BUILD_COMMIT}"
     SRXR_BUILD_BRANCH="${SRXR_BUILD_BRANCH}")
 srxr_frontend_warnings(SimRacingXR_Launcher)
+# The launcher reads the Test mask panel's ranges and defaults from launcher.json, the
+# copy srxr's post-build step puts in the same folder (build folder\config). Building
+# the launcher builds srxr first, so that copy is there, and the two exes never copy
+# the same file at the same time in a parallel build.
+add_dependencies(SimRacingXR_Launcher srxr)

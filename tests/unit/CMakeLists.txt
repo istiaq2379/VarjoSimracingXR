@@ -42,5 +42,4 @@ add_subdirectory(varjo)
 add_subdirectory(openxr)
 add_subdirectory(diagnostics)
 add_subdirectory(detection)
-
 add_subdirectory(frontend)

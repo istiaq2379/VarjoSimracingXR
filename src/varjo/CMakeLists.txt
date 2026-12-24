@@ -1,5 +1,6 @@
 # Varjo integration subsystem (varjo-xr4-integration-dev).
-# Today: FrameHook, the OpenXR API layer skeleton (IF-01, build step 3).
+# Today: FrameHook, the OpenXR API layer (IF-01, build step 3), and MaskRenderer, which
+# cuts the M3 test box into the game's frame (SR-01, UT-14, UT-15, IT-03).
 #
 # Builds on its own (cmake -S src/varjo -B build/varjo) or through add_subdirectory
 # from another project such as tests/unit.
@@ -34,21 +35,56 @@ else()
     set(SRXR_LAYER_ENABLE_ENV_ENTRY "")
 endif()
 
-# FrameHook core, as a static library so unit tests link the same code as the DLL.
+# srxr_detection (model-algorithm-dev's src/detection): MaskGeometry builds the box mesh,
+# RigMath has the pose types. Built on its own, this project adds it. Under a parent
+# project the parent may add src/detection itself, possibly after this folder (tests/unit
+# adds varjo first, then detection), so the add waits for the end of the parent's
+# top-level folder and happens only if nobody added it by then. target_link_libraries
+# below names the target before it exists; CMake resolves the name at generate time.
+get_filename_component(_srxr_src_dir "${CMAKE_CURRENT_SOURCE_DIR}/.." ABSOLUTE)
+function(_srxr_varjo_ensure_detection)
+    if(NOT TARGET srxr_detection)
+        get_property(_dir GLOBAL PROPERTY SRXR_VARJO_DETECTION_DIR)
+        add_subdirectory("${_dir}" "${CMAKE_BINARY_DIR}/srxr-varjo-detection" EXCLUDE_FROM_ALL)
+    endif()
+    get_property(_runtime GLOBAL PROPERTY SRXR_VARJO_STATIC_RUNTIME)
+    if(_runtime)
+        set_property(TARGET srxr_detection PROPERTY MSVC_RUNTIME_LIBRARY "${_runtime}")
+    endif()
+endfunction()
+if(NOT TARGET srxr_detection)
+    if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+        add_subdirectory("${_srxr_src_dir}/detection" "${CMAKE_CURRENT_BINARY_DIR}/detection" EXCLUDE_FROM_ALL)
+    else()
+        set_property(GLOBAL PROPERTY SRXR_VARJO_DETECTION_DIR "${_srxr_src_dir}/detection")
+        cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _srxr_varjo_ensure_detection)
+    endif()
+endif()
+
+# FrameHook core and the mask renderer, as a static library so unit tests link the
+# same code as the DLL. D3D11MaskRenderer.cpp is a stub off Windows. Nothing is
+# imported from d3d11.dll or d3dcompiler_47.dll: the renderer works through the game's
+# device and loads the shader compiler at session start (see D3D11MaskRenderer.h).
 add_library(srxr_framehook STATIC
     FrameHook/FrameHookLayer.cpp
+    FrameHook/FrameHookMasking.cpp
     FrameHook/FrameHookSettings.cpp
     FrameHook/FrameTimer.cpp
-    FrameHook/LayerLog.cpp)
+    FrameHook/LayerLog.cpp
+    FrameHook/MaskSettings.cpp
+    FrameHook/MaskSettingsWatcher.cpp
+    MaskRenderer/D3D11MaskRenderer.cpp
+    MaskRenderer/MaskFormats.cpp)
 target_include_directories(srxr_framehook PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/FrameHook"
+    "${CMAKE_CURRENT_SOURCE_DIR}/MaskRenderer"
     "${SRXR_OPENXR_INCLUDE}")
 target_compile_definitions(srxr_framehook PUBLIC
     XR_NO_PROTOTYPES  # a layer never calls the loader directly
     SRXR_LAYER_NAME="${SRXR_LAYER_NAME}")
 set_target_properties(srxr_framehook PROPERTIES POSITION_INDEPENDENT_CODE ON)
 find_package(Threads REQUIRED)
-target_link_libraries(srxr_framehook PUBLIC Threads::Threads)
+target_link_libraries(srxr_framehook PUBLIC Threads::Threads srxr_detection)
 if(MSVC)
     target_compile_options(srxr_framehook PRIVATE /W4 /permissive-)
 else()
@@ -62,6 +98,12 @@ if(SRXR_BUILD_LAYER_DLL)
     # Only for the DLL build; tests/unit turns the DLL off and keeps GoogleTest's /MD.
     if(MSVC)
         set_property(TARGET srxr_framehook ${SRXR_LAYER_TARGET} PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+        # srxr_detection goes into the DLL too, so it needs the same runtime.
+        if(TARGET srxr_detection)
+            set_property(TARGET srxr_detection PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+        else()
+            set_property(GLOBAL PROPERTY SRXR_VARJO_STATIC_RUNTIME "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+        endif()
     endif()
     target_link_libraries(${SRXR_LAYER_TARGET} PRIVATE srxr_framehook)
     # No "lib" prefix on any platform, so the manifest names the same file everywhere.
