@@ -50,11 +50,18 @@ struct FakeRenderer {
     int made = 0;  // renderers the factory made
     int destroyed = 0;
     int startCalls = 0;
-    srxr::MaskSessionDesc startDesc;  // positions and indices point at the copies below
+    srxr::MaskSessionDesc startDesc;  // positions, indices and (when given) alphas point at the copies below
     uint32_t meshVertexCount = 0;
     float meshPositions[3 * kMaxRecordedMeshVertices] = {};
+    float meshAlphas[kMaxRecordedMeshVertices] = {};
     uint32_t meshIndexCount = 0;
     uint32_t meshIndices[kMaxRecordedMeshIndices] = {};
+    bool updateMeshResult = true;  // set by the test: false makes updateMesh fail
+    int updateMeshCalls = 0;       // every call, failed ones included
+    int drawCallsAtLastUpdate = -1;  // drawCalls when the latest updateMesh came (the layer updates before a frame's first draw)
+    srxr::MaskMeshData lastUpdate; // the latest call's counts; its pointers are cleared (the layer may reuse its arrays)
+    float lastUpdatePositions[3 * kMaxRecordedMeshVertices] = {};  // copies of the latest call's first vertices
+    float lastUpdateAlphas[kMaxRecordedMeshVertices] = {};
     int addSwapchainCalls = 0;
     uint32_t swapchainCount = 0;
     FakeRendererSwapchain swapchains[kMaxFakeRendererSwapchains];

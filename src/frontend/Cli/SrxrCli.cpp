@@ -9,6 +9,8 @@
 
 namespace srxr::frontend::cli {
 
+namespace json = srxr::config::json;  // the reader moved to src/config (srxr_config)
+
 namespace {
 
 constexpr const char* kLayerFolder = "layer";
@@ -482,9 +484,9 @@ GameListResult parseGameList(std::string_view text)
         result.error = check.error();
         return result;
     };
-    // testMaskPanel belongs to SimRacingXR_Launcher (TestMaskPanelConfig), which checks it.
-    if (!check.onlyKnownMembers(root, "", {"$schema", "version", "games", "testMaskPanel"})) {
-
+    // testMaskPanel and rigMaskPanel belong to SimRacingXR_Launcher (TestMaskPanelConfig,
+    // RigMaskPanelConfig), which checks them.
+    if (!check.onlyKnownMembers(root, "", {"$schema", "version", "games", "testMaskPanel", "rigMaskPanel"})) {
         return done();
     }
     std::string schemaRef;

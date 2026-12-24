@@ -1,11 +1,13 @@
-// JsonValue: a small JSON reader for the front end's config files (SR-14, IF-06).
+// JsonValue: the small JSON reader and writer behind every config file (SR-14, IF-06).
 #include "JsonValue.h"
 
+#include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <locale>
 #include <sstream>
 
-namespace srxr::frontend::json {
+namespace srxr::config::json {
 
 namespace {
 
@@ -111,18 +113,26 @@ public:
     }
 
 private:
-    void position(std::size_t at, std::size_t& line, std::size_t& column) const
+    // Line and column of byte `at`. Positions are asked for in increasing order while
+    // reading, so the count carries on from the last one instead of starting over
+    // (a 1 MiB file stays linear); an earlier position starts from the top.
+    void position(std::size_t at, std::size_t& line, std::size_t& column)
     {
-        line = 1;
-        column = 1;
-        for (std::size_t k = 0; k < at && k < s_.size(); ++k) {
-            if (s_[k] == '\n') {
-                ++line;
-                column = 1;
+        if (at < posAt_) {
+            posAt_ = 0;
+            posLine_ = 1;
+            posColumn_ = 1;
+        }
+        for (; posAt_ < at && posAt_ < s_.size(); ++posAt_) {
+            if (s_[posAt_] == '\n') {
+                ++posLine_;
+                posColumn_ = 1;
             } else {
-                ++column;
+                ++posColumn_;
             }
         }
+        line = posLine_;
+        column = posColumn_;
     }
 
     bool readObject(Value& out, int depth)
@@ -354,12 +364,19 @@ private:
         std::istringstream in(out.text);
         in.imbue(std::locale::classic());
         in >> out.number;
+        if (in.fail() || !std::isfinite(out.number)) {
+            pos_ = start;
+            return fail("number out of the range of a double");
+        }
         return true;
     }
 
     std::string_view s_;
     std::size_t pos_ = 0;
     std::string error_;
+    std::size_t posAt_ = 0;  // position(): where the last count stopped
+    std::size_t posLine_ = 1;
+    std::size_t posColumn_ = 1;
 };
 
 }  // namespace
@@ -387,6 +404,69 @@ const Value* Value::find(std::string_view name) const
     return nullptr;
 }
 
+Value Value::makeNull() { return Value{}; }
+
+Value Value::makeBool(bool b)
+{
+    Value v;
+    v.type = Type::Bool;
+    v.boolean = b;
+    return v;
+}
+
+Value Value::makeNumber(double n)
+{
+    Value v;
+    v.type = Type::Number;
+    v.number = n;
+    v.integer = false;
+    return v;
+}
+
+Value Value::makeInteger(long long n)
+{
+    Value v;
+    v.type = Type::Number;
+    v.number = static_cast<double>(n);
+    v.integer = true;
+    v.text = std::to_string(n);
+    return v;
+}
+
+Value Value::makeString(std::string s)
+{
+    Value v;
+    v.type = Type::String;
+    v.text = std::move(s);
+    return v;
+}
+
+Value Value::makeArray()
+{
+    Value v;
+    v.type = Type::Array;
+    return v;
+}
+
+Value Value::makeObject()
+{
+    Value v;
+    v.type = Type::Object;
+    return v;
+}
+
+Value& Value::add(std::string name, Value value)
+{
+    members.emplace_back(std::move(name), std::move(value));
+    return members.back().second;
+}
+
+Value& Value::push(Value value)
+{
+    items.push_back(std::move(value));
+    return items.back();
+}
+
 ParseResult parse(std::string_view text)
 {
     ParseResult result;
@@ -408,4 +488,160 @@ ParseResult parse(std::string_view text)
     return result;
 }
 
-}  // namespace srxr::frontend::json
+namespace {
+
+double readBack(const std::string& text)
+{
+    std::istringstream in(text);
+    in.imbue(std::locale::classic());
+    double back = 0.0;
+    in >> back;
+    return back;
+}
+
+void writeString(std::string& out, const std::string& text)
+{
+    out += '"';
+    for (const char c : text) {
+        switch (c) {
+        case '"': out += "\\\""; break;
+        case '\\': out += "\\\\"; break;
+        case '\b': out += "\\b"; break;
+        case '\f': out += "\\f"; break;
+        case '\n': out += "\\n"; break;
+        case '\r': out += "\\r"; break;
+        case '\t': out += "\\t"; break;
+        default:
+            if (static_cast<unsigned char>(c) < 0x20) {
+                char escaped[8];
+                std::snprintf(escaped, sizeof escaped, "\\u%04x", static_cast<unsigned>(static_cast<unsigned char>(c)));
+                out += escaped;
+            } else {
+                out += c;
+            }
+        }
+    }
+    out += '"';
+}
+
+// Arrays of numbers only (a position, a size) go on one line: [0, -0.35, -0.5].
+bool isFlatNumberArray(const Value& value)
+{
+    if (value.items.empty()) {
+        return true;
+    }
+    for (const Value& item : value.items) {
+        if (item.type != Type::Number) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void writeValue(std::string& out, const Value& value, int indent)
+{
+    const std::string pad(static_cast<std::size_t>(indent) * 2, ' ');
+    const std::string innerPad(static_cast<std::size_t>(indent + 1) * 2, ' ');
+    switch (value.type) {
+    case Type::Null: out += "null"; break;
+    case Type::Bool: out += value.boolean ? "true" : "false"; break;
+    case Type::Number: {
+        if (value.integer && !value.text.empty()) {
+            out += value.text;
+            break;
+        }
+        std::string text = formatNumber(value.number);
+        if (!value.integer && text.find_first_of(".en") == std::string::npos) {
+            text += ".0";  // a fraction stays a fraction when read back: 1.0, not 1
+        }
+        out += text;
+        break;
+    }
+    case Type::String: writeString(out, value.text); break;
+    case Type::Array:
+        if (isFlatNumberArray(value)) {
+            out += '[';
+            for (std::size_t k = 0; k < value.items.size(); ++k) {
+                if (k > 0) {
+                    out += ", ";
+                }
+                writeValue(out, value.items[k], indent + 1);
+            }
+            out += ']';
+            break;
+        }
+        out += "[\n";
+        for (std::size_t k = 0; k < value.items.size(); ++k) {
+            out += innerPad;
+            writeValue(out, value.items[k], indent + 1);
+            out += k + 1 < value.items.size() ? ",\n" : "\n";
+        }
+        out += pad + "]";
+        break;
+    case Type::Object:
+        if (value.members.empty()) {
+            out += "{}";
+            break;
+        }
+        out += "{\n";
+        for (std::size_t k = 0; k < value.members.size(); ++k) {
+            out += innerPad;
+            writeString(out, value.members[k].first);
+            out += ": ";
+            writeValue(out, value.members[k].second, indent + 1);
+            out += k + 1 < value.members.size() ? ",\n" : "\n";
+        }
+        out += pad + "}";
+        break;
+    }
+}
+
+}  // namespace
+
+std::string formatNumber(double number)
+{
+    if (!std::isfinite(number)) {
+        return "null";
+    }
+    if (number == 0.0) {
+        return std::signbit(number) ? "-0.0" : "0";
+    }
+    std::string text;
+    for (int precision = 1; precision <= 17; ++precision) {
+        std::ostringstream out;
+        out.imbue(std::locale::classic());
+        out.precision(precision);
+        out << number;
+        text = out.str();
+        if (readBack(text) == number) {
+            break;
+        }
+    }
+    // The shortest form above may use an exponent for whole numbers (1e+02 for 100). In
+    // the range people type, write plain decimals instead, still the shortest that read
+    // back the same: 100, 360, -400, 0.0001. Very small or large numbers keep the exponent.
+    const double magnitude = std::fabs(number);
+    if (text.find_first_of("eE") != std::string::npos && magnitude >= 1.0e-4 && magnitude < 1.0e15) {
+        for (int decimals = 0; decimals <= 20; ++decimals) {
+            std::ostringstream out;
+            out.imbue(std::locale::classic());
+            out << std::fixed;
+            out.precision(decimals);
+            out << number;
+            if (readBack(out.str()) == number) {
+                return out.str();
+            }
+        }
+    }
+    return text;
+}
+
+std::string write(const Value& value)
+{
+    std::string out;
+    writeValue(out, value, 0);
+    out += '\n';
+    return out;
+}
+
+}  // namespace srxr::config::json

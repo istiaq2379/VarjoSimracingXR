@@ -1,6 +1,7 @@
 # Varjo integration subsystem (varjo-xr4-integration-dev).
 # Today: FrameHook, the OpenXR API layer (IF-01, build step 3), and MaskRenderer, which
-# cuts the M3 test box into the game's frame (SR-01, UT-14, UT-15, IT-03).
+# cuts the masks into the game's frame: rig.json's masks, live (M4), or the M3 test box
+# (SR-01, SR-14, UT-14, UT-15, IT-03).
 #
 # Builds on its own (cmake -S src/varjo -B build/varjo) or through add_subdirectory
 # from another project such as tests/unit.
@@ -61,6 +62,14 @@ if(NOT TARGET srxr_detection)
     endif()
 endif()
 
+# srxr_config (frontend-dev's src/config): ConfigLoader and RigConfig, so the layer reads
+# rig.json (M4, IF-06). Added here only when no other project added it already
+# (src/frontend and tests/unit check the same). It links srxr_detection, which the block
+# above provides, and embeds schemas/rig.schema.json and config/rig.json at configure time.
+if(NOT TARGET srxr_config)
+    add_subdirectory("${_srxr_src_dir}/config" "${CMAKE_CURRENT_BINARY_DIR}/config" EXCLUDE_FROM_ALL)
+endif()
+
 # FrameHook core and the mask renderer, as a static library so unit tests link the
 # same code as the DLL. D3D11MaskRenderer.cpp is a stub off Windows. Nothing is
 # imported from d3d11.dll or d3dcompiler_47.dll: the renderer works through the game's
@@ -71,7 +80,9 @@ add_library(srxr_framehook STATIC
     FrameHook/FrameHookSettings.cpp
     FrameHook/FrameTimer.cpp
     FrameHook/LayerLog.cpp
+    FrameHook/LayerMasks.cpp
     FrameHook/MaskSettings.cpp
+    FrameHook/RigMasks.cpp
     FrameHook/MaskSettingsWatcher.cpp
     MaskRenderer/D3D11MaskRenderer.cpp
     MaskRenderer/MaskFormats.cpp)
@@ -84,7 +95,7 @@ target_compile_definitions(srxr_framehook PUBLIC
     SRXR_LAYER_NAME="${SRXR_LAYER_NAME}")
 set_target_properties(srxr_framehook PROPERTIES POSITION_INDEPENDENT_CODE ON)
 find_package(Threads REQUIRED)
-target_link_libraries(srxr_framehook PUBLIC Threads::Threads srxr_detection)
+target_link_libraries(srxr_framehook PUBLIC Threads::Threads srxr_detection srxr_config)
 if(MSVC)
     target_compile_options(srxr_framehook PRIVATE /W4 /permissive-)
 else()
@@ -98,6 +109,8 @@ if(SRXR_BUILD_LAYER_DLL)
     # Only for the DLL build; tests/unit turns the DLL off and keeps GoogleTest's /MD.
     if(MSVC)
         set_property(TARGET srxr_framehook ${SRXR_LAYER_TARGET} PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+        # srxr_config goes into the DLL too (rig.json, M4), so it needs the same runtime.
+        set_property(TARGET srxr_config PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
         # srxr_detection goes into the DLL too, so it needs the same runtime.
         if(TARGET srxr_detection)
             set_property(TARGET srxr_detection PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")

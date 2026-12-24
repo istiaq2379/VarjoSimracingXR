@@ -124,6 +124,19 @@ LauncherApp::LauncherApp(void* hwnd, LauncherPaths paths)
         readTestMaskFile();
     }
 
+    // Masks (rig.json): the folder the layer reads (no temp fallback, unlike test-mask.cfg).
+    rigLimits_ = rigmask::embeddedRigLimits();
+    if (rigLimits_.ok) {
+        rigPanel_ = rigmask::loadRigPanelConfig(root, paths_.launcherDir, testmask::isFileStd, testmask::readTextFileStd,
+                                                rigLimits_.limits);
+    }
+    rigFolder_ = config::resolveConfigFolderFromSystem();
+    if (rigLimits_.ok && rigPanel_.ok && rigFolder_.ok && rigChecker_.ok()) {
+        rigFile_ = config::configFile(rigFolder_, config::kRigFileName);
+        rigEditor_.emplace(rigLimits_.limits);
+        rigThrottle_.setInterval(rigPanel_.config.writeIntervalMs);
+        readRigFile();
+    }
 }
 
 void LauncherApp::applyPaths()
@@ -153,7 +166,7 @@ void LauncherApp::draw()
     drawRegistration(s);
     drawBench(s);
     drawTestMask();
-
+    drawRigMasks();
     drawRunLog(s);
 
     ImGui::Separator();
@@ -422,11 +435,12 @@ void LauncherApp::drawBench(const StatusSnapshot& s)
     logBox("Layer log", s.layerLogTail, s.layerLogExists, paths_.layerLog);
 }
 
-
-// ---- 4. Test mask (M3) ------------------------------------------------------------
+// ---- 4. Layer mode (test-mask.cfg, M3) --------------------------------------------------
 //
-// Writes the layer's test-mask.cfg (TestMaskFile.h). The layer picks up the box's
-// centre, size and rotation while the game runs; mode needs a game restart.
+// Writes the layer's test-mask.cfg (TestMaskFile.h). Since M4 the panel shows only the
+// mode key (needs a game restart): the layer ignores the box_* keys while rig.json holds
+// the masks, so their sliders are gone. The box values read from the file are written
+// back unchanged.
 
 void LauncherApp::readTestMaskFile()
 {
@@ -460,11 +474,11 @@ bool LauncherApp::writeTestMaskFile()
 
 void LauncherApp::drawTestMask()
 {
-    if (!ImGui::CollapsingHeader("Test mask (M3)", ImGuiTreeNodeFlags_DefaultOpen)) {
+    if (!ImGui::CollapsingHeader("Layer mode (test-mask.cfg)", ImGuiTreeNodeFlags_DefaultOpen)) {
         return;
     }
     if (!testMaskConfig_.ok) {
-        wrappedColored(kRed, "Test mask panel unavailable: " + testMaskConfig_.error);
+        wrappedColored(kRed, "Layer mode unavailable: " + testMaskConfig_.error);
         for (const std::string& note : testMaskConfig_.notes) {
             wrappedColored(kGrey, note);
         }
@@ -474,7 +488,6 @@ void LauncherApp::drawTestMask()
         wrappedColored(kRed, "No config folder: LOCALAPPDATA and the temp folder are both unset.");
         return;
     }
-    const testmask::PanelConfig& c = testMaskConfig_.config;
     ImGui::PushID("testmask");
 
     ImGui::Text("File:");
@@ -482,23 +495,17 @@ void LauncherApp::drawTestMask()
     ImGui::TextColored(kGrey, "%s", pathToUtf8(testMaskFile_).c_str());
     if (!testMaskReadError_.empty()) {
         wrappedColored(kAmber, "test-mask.cfg can't be read: " + testMaskReadError_ +
-                                   ". The sliders show the defaults. The file is left as it is until you change a value; "
+                                   ". The mode shown is the default. The file is left as it is until you change the mode; "
                                    "then it is replaced by a new one and the old one is kept as test-mask.cfg.bak.");
     } else if (!testMaskFileExists_) {
-        wrappedColored(kGrey, "No test-mask.cfg yet: the layer uses its defaults (shown). Changing a value creates the file.");
+        wrappedColored(kGrey, "No test-mask.cfg yet: the layer uses its defaults (shown). Changing the mode creates the file.");
     }
     for (const std::string& w : testMaskReadWarnings_) {
         wrappedColored(kAmber, w);
     }
-    wrappedColored(kGrey, "Size, tilt and position reach a running game at the layer's next check of the file (its live_reload_ms "
-                          "setting). Mode needs the game restarted. "
-                          "Ranges and defaults: " + pathToUtf8(testMaskConfig_.source) + " (testMaskPanel).");
 
     bool changed = false;
-    bool editing = false;
-    const ImGuiSliderFlags clamp = ImGuiSliderFlags_AlwaysClamp;
-    ImGui::PushItemWidth(ImGui::GetFontSize() * 22.0f);
-
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 12.0f);
     // Mode: the order of testmask::Mode.
     int mode = static_cast<int>(testMask_.mode);
     if (ImGui::Combo("Mode", &mode, "off\0passthrough\0mask\0")) {
@@ -507,65 +514,16 @@ void LauncherApp::drawTestMask()
     }
     ImGui::SameLine();
     ImGui::TextColored(kAmber, "needs a game restart");
-
-    // Size: base per axis, times the uniform hole size factor.
-    ImGui::SeparatorText("Size");
-    changed |= ImGui::SliderFloat("Hole size", &testMask_.scalePercent, c.holeScalePercent.min, c.holeScalePercent.max, "%.0f %%",
-                                  clamp);
-    editing |= ImGui::IsItemActive();
-    static const char* const kSizeLabels[3] = {"Width", "Height", "Depth"};
-    for (int k = 0; k < 3; ++k) {
-        float cm = testMask_.baseSizeM[k] * 100.0f;
-        if (ImGui::SliderFloat(kSizeLabels[k], &cm, c.boxSizeCm.min, c.boxSizeCm.max, "%.1f cm", clamp)) {
-            testMask_.baseSizeM[k] = cm / 100.0f;
-            changed = true;
-        }
-        editing |= ImGui::IsItemActive();
-    }
-
-    // Tilt and turn: box_rotation_deg is yaw, pitch, roll.
-    ImGui::SeparatorText("Tilt and turn");
-    changed |= ImGui::SliderFloat("Pitch (tilt forward/back)", &testMask_.rotationDeg[1], c.pitchRollDeg.min, c.pitchRollDeg.max,
-                                  "%.1f deg", clamp);
-    editing |= ImGui::IsItemActive();
-    changed |= ImGui::SliderFloat("Roll (tilt sideways)", &testMask_.rotationDeg[2], c.pitchRollDeg.min, c.pitchRollDeg.max,
-                                  "%.1f deg", clamp);
-    editing |= ImGui::IsItemActive();
-    changed |= ImGui::SliderFloat("Yaw (turn)", &testMask_.rotationDeg[0], c.yawDeg.min, c.yawDeg.max, "%.1f deg", clamp);
-    editing |= ImGui::IsItemActive();
-
-    // Position, collapsed: box_center_m in the game's reference space.
-    if (ImGui::TreeNode("Position (box centre)")) {
-        ImGui::TextColored(kGrey, "x right, y up, z back (-z is forward), from the reference space origin (the recentred head).");
-        static const char* const kCenterLabels[3] = {"x (right)", "y (up)", "z (back)"};
-        for (int k = 0; k < 3; ++k) {
-            float cm = testMask_.centerM[k] * 100.0f;
-            if (ImGui::SliderFloat(kCenterLabels[k], &cm, c.boxCenterCm.min, c.boxCenterCm.max, "%.1f cm", clamp)) {
-                testMask_.centerM[k] = cm / 100.0f;
-                changed = true;
-            }
-            editing |= ImGui::IsItemActive();
-        }
-        ImGui::TreePop();
-    }
-    ImGui::PopItemWidth();
-
-    if (ImGui::Button("Reset to defaults")) {
-        const testmask::Mode keptMode = testMask_.mode;
-        testMask_ = testmask::PanelState::fromValues(c.defaults);
-        testMask_.mode = keptMode;
-        changed = true;
-    }
-    if (ImGui::IsItemHovered()) {
-        ImGui::SetTooltip("Size, hole size, tilt and position back to the defaults. Mode is kept (it needs a game restart).");
-    }
     ImGui::SameLine();
     if (ImGui::Button("Reload from file")) {
         readTestMaskFile();
         changed = false;
     }
+    wrappedColored(kGrey, "mask cuts the masks of rig.json (below) into the game's frames; passthrough leaves the frames alone. "
+                          "The layer's other keys (box_anchor, near_m, far_m, live_reload_ms, ...) stay as written in the file. "
+                          "Its box_* keys are ignored while rig.json holds the masks, so the M3 box sliders are gone.");
 
-    // Throttled write: at most once per interval while a slider is held, once on release.
+    // A mode change is one click: written at once (the throttle only delays while editing).
     if (changed) {
         testMaskThrottle_.changed();
     }
@@ -573,26 +531,12 @@ void LauncherApp::drawTestMask()
                                    std::chrono::steady_clock::now().time_since_epoch())
                                    .count();
     // A failed write stays pending and is tried again after the interval (the error stays shown).
-    if (testMaskThrottle_.shouldWrite(nowMs, editing)) {
+    if (testMaskThrottle_.shouldWrite(nowMs, false)) {
         if (writeTestMaskFile()) {
             testMaskThrottle_.written(nowMs);
         } else {
             testMaskThrottle_.failed(nowMs);
         }
-    }
-
-    // What is written: sizes above the layer's limit are clamped to it (clampBoxSize).
-    testmask::BoxValues v = testMask_.toValues();
-    const bool sizeClamped = testmask::clampBoxSize(v, c.maxBoxSizeM);
-    ImGui::TextColored(kGrey, "box_size_m = %s (%.0f %% of the base)", testmask::managedValueText(testmask::kKeySize, v).c_str(),
-                       testMask_.scalePercent);
-    ImGui::TextColored(kGrey, "box_rotation_deg = %s   box_center_m = %s",
-                       testmask::managedValueText(testmask::kKeyRotation, v).c_str(),
-                       testmask::managedValueText(testmask::kKeyCenter, v).c_str());
-    if (sizeClamped) {
-        wrappedColored(kAmber, "A size is above the layer's limit of " + testmask::formatNumber(c.maxBoxSizeM, 2) +
-                                   " m and is written as " + testmask::formatNumber(c.maxBoxSizeM, 2) +
-                                   " m (the layer would refuse the whole file). Lower Hole size or the base size.");
     }
     if (!testMaskWriteError_.empty()) {
         wrappedColored(kRed, testMaskWriteError_);
@@ -603,7 +547,366 @@ void LauncherApp::drawTestMask()
     ImGui::PopID();
 }
 
-// ---- 5. Run log ---------------------------------------------------------------
+// ---- 5. Masks (rig.json, M4) --------------------------------------------------------------
+//
+// Edits %LOCALAPPDATA%\SimRacingXR\config\rig.json through RigMaskEditor (all decisions
+// there). The layer watches the file and applies a change while the game runs (its
+// live_reload_ms). Every write is the whole RigConfig, checked as the layer checks it.
+
+void LauncherApp::readRigFile()
+{
+    rigRead_ = rigmask::readRigFile(rigFile_, rigChecker_);
+    rigDisk_ = rigmask::DiskState{rigRead_.state != rigmask::FileState::Missing, rigRead_.text};
+    if (rigEditor_ && (rigRead_.state == rigmask::FileState::Loaded || rigRead_.state == rigmask::FileState::Missing)) {
+        rigEditor_->load(std::move(rigRead_.config));
+        rigNotices_ = rigEditor_->notices();
+    } else {
+        rigNotices_.clear();
+    }
+    rigRead_.config = config::RigConfig();
+    rigThrottle_.discard();
+    rigConflict_ = false;
+    rigWriteError_.clear();
+    rigInfo_.clear();
+}
+
+bool LauncherApp::writeRigFile(bool overwrite)
+{
+    const rigmask::RigWriteResult r = rigmask::writeRigFile(rigFile_, rigEditor_->config(), rigChecker_, win::replaceFile,
+                                                            overwrite ? nullptr : &rigDisk_);
+    if (r.conflict) {
+        rigConflict_ = true;
+        rigWriteError_ = r.error + ". Reload it (your unwritten changes are dropped) or overwrite it with the panel's values.";
+        return false;
+    }
+    if (!r.ok) {
+        rigWriteError_ = "Can't write " + pathToUtf8(rigFile_) + ": " + r.error + (r.refused ? "" : " (tried again after a moment)");
+        return false;
+    }
+    rigConflict_ = false;
+    rigWriteError_.clear();
+    rigDisk_ = rigmask::DiskState{true, r.text};
+    rigRead_.state = rigmask::FileState::Loaded;
+    rigRead_.hasComments = false;
+    return true;
+}
+
+void LauncherApp::drawRigMasks()
+{
+    if (!ImGui::CollapsingHeader("Masks (rig.json)", ImGuiTreeNodeFlags_DefaultOpen)) {
+        return;
+    }
+    if (!rigLimits_.ok) {
+        wrappedColored(kRed, "Masks panel unavailable: " + rigLimits_.error);
+        return;
+    }
+    if (!rigPanel_.ok) {
+        wrappedColored(kRed, "Masks panel unavailable: " + rigPanel_.error);
+        for (const std::string& note : rigPanel_.notes) {
+            wrappedColored(kGrey, note);
+        }
+        return;
+    }
+    if (!rigChecker_.ok()) {
+        wrappedColored(kRed, "Masks panel unavailable: can't check rig.json: " + rigChecker_.error());
+        return;
+    }
+    if (!rigFolder_.ok || !rigEditor_) {
+        wrappedColored(kRed, "Masks panel unavailable: no config folder (" + rigFolder_.error +
+                                 "). The layer has none either and cuts the M3 test box from test-mask.cfg.");
+        return;
+    }
+    ImGui::PushID("rigmasks");
+
+    ImGui::Text("File:");
+    ImGui::SameLine();
+    ImGui::TextColored(kGrey, "%s", pathToUtf8(rigFile_).c_str());
+    wrappedColored(kGrey, "The layer applies a change while the game runs, at its next check of the file (live_reload_ms), when "
+                          "Mode is mask. The panel writes the whole file: comments in rig.json are lost. "
+                          "Ranges: " + pathToUtf8(rigPanel_.source) + " (rigMaskPanel); limits: rig.schema.json.");
+
+    if (rigRead_.state == rigmask::FileState::Unreadable || rigRead_.state == rigmask::FileState::Refused) {
+        if (rigRead_.state == rigmask::FileState::Unreadable) {
+            wrappedColored(kRed, "rig.json can't be read: " + rigRead_.error);
+        } else {
+            wrappedColored(kRed, "rig.json is refused: " + rigRead_.error);
+            wrappedColored(kGrey, "The layer refuses it too and keeps the masks it had (at game start: the built-in default). "
+                                  "Fix the field in an editor and press Reload, or replace the file with the default.");
+            if (ImGui::Button("Replace with defaults")) {
+                const rigmask::RigReplaceResult r = rigmask::replaceRigWithDefaults(rigFile_, win::replaceFile);
+                if (r.ok) {
+                    readRigFile();
+                    rigInfo_ = "Replaced rig.json with the default" +
+                               (r.backup.empty() ? std::string(".") : "; the old one is kept as " + pathToUtf8(r.backup) + ".");
+                } else {
+                    rigWriteError_ = "Can't replace rig.json: " + r.error;
+                }
+            }
+            ImGui::SetItemTooltip("Keeps the current file as rig.json.bak, then writes the shipped default.");
+            ImGui::SameLine();
+        }
+        if (ImGui::Button("Reload from file")) {
+            readRigFile();
+        }
+        if (!rigWriteError_.empty()) {
+            wrappedColored(kRed, rigWriteError_);
+        }
+        ImGui::PopID();
+        return;
+    }
+    if (rigRead_.state == rigmask::FileState::Missing) {
+        wrappedColored(kGrey, "No rig.json yet: the layer uses the built-in default (shown). Changing a value creates the file.");
+    } else if (rigRead_.hasComments) {
+        wrappedColored(kAmber, "This rig.json has comments: they are lost at the first change written from here.");
+    }
+
+    rigmask::RigMaskEditor& ed = *rigEditor_;
+    const rigmask::RigLimits& lim = rigLimits_.limits;
+    const rigmask::RigPanelConfig& c = rigPanel_.config;
+    const config::RigProfile* rig = ed.activeRig();
+    if (rig == nullptr) {
+        wrappedColored(kRed, "active_rig names no rig.");
+        ImGui::PopID();
+        return;
+    }
+
+    bool changed = false;
+    bool editing = false;
+    auto noteEdit = [&](bool configChanged) {
+        if (configChanged) {
+            changed = true;
+            rigNotices_ = ed.notices();  // the clamps of this edit; none clears the old ones
+        }
+    };
+    // A double slider; returns the new value when moved.
+    auto slider = [&](const char* label, double value, double lo, double hi, const char* format, double& out) {
+        double v = value;
+        const bool moved = ImGui::SliderScalar(label, ImGuiDataType_Double, &v, &lo, &hi, format, ImGuiSliderFlags_AlwaysClamp);
+        editing |= ImGui::IsItemActive();
+        if (moved) {
+            out = v;
+        }
+        return moved;
+    };
+    auto sliderInt = [&](const char* label, int value, int lo, int hi, int& out) {
+        int v = value;
+        const bool moved = ImGui::SliderInt(label, &v, lo, hi, "%d", ImGuiSliderFlags_AlwaysClamp);
+        editing |= ImGui::IsItemActive();
+        if (moved) {
+            out = v;
+        }
+        return moved;
+    };
+
+    ImGui::Text("Rig: %s (%s)", rig->name.empty() ? rig->id.c_str() : rig->name.c_str(), rig->id.c_str());
+    if (ed.config().rigs.size() > 1) {
+        ImGui::SameLine();
+        ImGui::TextColored(kGrey, "(the other rigs in the file are kept; active_rig in the file picks the rig)");
+    }
+    ImGui::PushItemWidth(ImGui::GetFontSize() * 22.0f);
+
+    // Fitted wheel and button box, "(none)" first.
+    auto deviceCombo = [&](const char* label, const std::vector<config::DeviceConfig>& devices,
+                           const std::optional<std::string>& active, bool wheel) {
+        std::string preview = "(none)";
+        for (const config::DeviceConfig& d : devices) {
+            if (active && d.id == *active) {
+                preview = d.name.empty() ? d.id : d.name + " (" + d.id + ")";
+            }
+        }
+        if (ImGui::BeginCombo(label, preview.c_str())) {
+            std::optional<std::optional<std::string>> pick;
+            if (ImGui::Selectable("(none)", !active)) {
+                pick = std::optional<std::string>();
+            }
+            for (const config::DeviceConfig& d : devices) {
+                const std::string text = d.name.empty() ? d.id : d.name + " (" + d.id + ")";
+                const bool isActive = active && d.id == *active;
+                if (ImGui::Selectable(text.c_str(), isActive)) {
+                    pick = std::optional<std::string>(d.id);
+                }
+                if (isActive) {
+                    ImGui::SetItemDefaultFocus();
+                }
+            }
+            ImGui::EndCombo();
+            if (pick) {
+                noteEdit(wheel ? ed.setActiveWheel(*pick) : ed.setActiveButtonBox(*pick));
+            }
+        }
+    };
+    deviceCombo("Wheel fitted", rig->wheels, rig->activeWheel, true);
+    rig = ed.activeRig();
+    deviceCombo("Button box fitted", rig->buttonBoxes, rig->activeButtonBox, false);
+    rig = ed.activeRig();
+
+    // Every mask of the rig, the fitted wheel and the fitted button box: on/off and select.
+    ImGui::SeparatorText("Masks");
+    const std::vector<rigmask::MaskListEntry> list = rigmask::listMasks(ed.config());
+    if (list.empty()) {
+        ImGui::TextColored(kGrey, "No masks in the rig, the fitted wheel or the fitted button box.");
+    }
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        const rigmask::MaskListEntry& e = list[i];
+        ImGui::PushID(static_cast<int>(i));
+        bool on = e.enabled;
+        if (ImGui::Checkbox("##on", &on)) {
+            noteEdit(ed.setEnabled(e.ref, on));
+        }
+        ImGui::SetItemTooltip("On: the layer draws this mask. Off: kept in the file, not drawn.");
+        ImGui::SameLine();
+        const std::string text = e.label + "  [" + config::toString(e.shape) + ", " + e.id + "]";
+        const bool isSelected = ed.selected() && *ed.selected() == e.ref;
+        if (ImGui::Selectable(text.c_str(), isSelected)) {
+            ed.select(e.ref);
+        }
+        ImGui::PopID();
+    }
+
+    // The selected mask.
+    if (const config::MaskConfig* m = ed.selectedMask()) {
+        const std::string title = "Selected: " + (m->name.empty() ? m->id : m->name);
+        ImGui::SeparatorText(title.c_str());
+        double v = 0.0;
+        int n = 0;
+
+        if (slider("Hole size", ed.scalePercent(), c.holeScalePercent.min, c.holeScalePercent.max, "%.0f %%", v)) {
+            noteEdit(ed.setScalePercent(v));
+        }
+        ImGui::SetItemTooltip("Grows or shrinks the whole shape: each size is its base size below times this factor.");
+        for (int k = 0; k < rigmask::sizeSlotCount(m->shape); ++k) {
+            const testmask::Range& r = rigmask::isRadiusSlot(m->shape, k) ? c.radiusCm : c.sizeCm;
+            if (slider(rigmask::sizeSlotLabel(m->shape, k), ed.baseSizeCm(k), r.min, r.max, "%.1f cm", v)) {
+                noteEdit(ed.setBaseSizeCm(k, v));
+            }
+        }
+        for (int k = 0; k < rigmask::segmentSlotCount(m->shape); ++k) {
+            if (sliderInt(rigmask::segmentSlotLabel(m->shape, k), rigmask::segmentSlot(*m, k), lim.segments.min, lim.segments.max, n)) {
+                noteEdit(ed.setSegments(k, n));
+            }
+        }
+        if (slider("Margin", m->marginM * 100.0, c.marginCm.min, c.marginCm.max, "%.1f cm", v)) {
+            noteEdit(ed.setMarginCm(v));
+        }
+        ImGui::SetItemTooltip("Grows the mask on every side by this much.");
+
+        // rotation_deg is yaw, pitch, roll.
+        if (slider("Pitch (tilt forward/back)", m->rotationDeg[1], c.pitchRollDeg.min, c.pitchRollDeg.max, "%.1f deg", v)) {
+            noteEdit(ed.setRotationDeg(1, v));
+        }
+        if (slider("Roll (tilt sideways)", m->rotationDeg[2], c.pitchRollDeg.min, c.pitchRollDeg.max, "%.1f deg", v)) {
+            noteEdit(ed.setRotationDeg(2, v));
+        }
+        if (slider("Yaw (turn)", m->rotationDeg[0], c.yawDeg.min, c.yawDeg.max, "%.1f deg", v)) {
+            noteEdit(ed.setRotationDeg(0, v));
+        }
+        if (ImGui::TreeNode("Position (centre)")) {
+            ImGui::TextColored(kGrey, "Rig space: x right, y up, z back (-z is forward), from the reference space origin.");
+            static const char* const kAxes[3] = {"x (right)", "y (up)", "z (back)"};
+            for (int k = 0; k < 3; ++k) {
+                if (slider(kAxes[k], m->positionM[static_cast<std::size_t>(k)] * 100.0, c.positionCm.min, c.positionCm.max, "%.1f cm", v)) {
+                    noteEdit(ed.setPositionCm(k, v));
+                }
+            }
+            ImGui::TreePop();
+        }
+
+        // Per-mask overrides of the rig's soft edge and blend.
+        bool ownSoft = m->softM.has_value();
+        if (ImGui::Checkbox("Own soft edge", &ownSoft)) {
+            noteEdit(ed.setSoftOverrideCm(ownSoft ? std::optional<double>(rig->edges.softM * 100.0) : std::nullopt));
+        }
+        if (m->softM) {
+            ImGui::SameLine();
+            if (slider("##ownsoft", *m->softM * 100.0, 0.0, lim.softM.max * 100.0, "%.1f cm", v)) {
+                noteEdit(ed.setSoftOverrideCm(v));
+            }
+        }
+        bool ownBlend = m->realWorld.has_value();
+        if (ImGui::Checkbox("Own real world blend", &ownBlend)) {
+            noteEdit(ed.setBlendOverridePercent(ownBlend ? std::optional<double>(rig->realWorld * 100.0) : std::nullopt));
+        }
+        if (m->realWorld) {
+            ImGui::SameLine();
+            if (slider("##ownblend", *m->realWorld * 100.0, lim.realWorld.min * 100.0, lim.realWorld.max * 100.0, "%.0f %%", v)) {
+                noteEdit(ed.setBlendOverridePercent(v));
+            }
+        }
+    }
+
+    // The whole rig.
+    rig = ed.activeRig();
+    ImGui::SeparatorText("Whole rig");
+    {
+        double v = 0.0;
+        int n = 0;
+        if (slider("Soft edge", rig->edges.softM * 100.0, 0.0, lim.softM.max * 100.0, "%.1f cm", v)) {
+            noteEdit(ed.setRigSoftCm(v));
+        }
+        ImGui::SetItemTooltip("Each mask fades out over this distance from its edge outwards; 0 is a hard edge.");
+        if (sliderInt("Soft edge steps", rig->edges.steps, lim.steps.min, lim.steps.max, n)) {
+            noteEdit(ed.setRigSteps(n));
+        }
+        if (slider("Real world blend", rig->realWorld * 100.0, lim.realWorld.min * 100.0, lim.realWorld.max * 100.0, "%.0f %%", v)) {
+            noteEdit(ed.setRigBlendPercent(v));
+        }
+        ImGui::SetItemTooltip("How much of the real world shows inside a mask: 100 %% only the real world, 0 %% only the game.");
+    }
+    ImGui::PopItemWidth();
+
+    if (ImGui::Button("Reload from file")) {
+        readRigFile();
+        changed = false;
+    }
+    ImGui::SetItemTooltip("Reads rig.json again (e.g. after editing it by hand), dropping changes not yet written.");
+    if (rigConflict_) {
+        ImGui::SameLine();
+        if (ImGui::Button("Overwrite with the panel's values")) {
+            if (writeRigFile(true)) {
+                rigThrottle_.discard();
+            }
+        }
+    }
+
+    // Throttled write: at most once per interval while a slider is held, once on release.
+    // While the file changed outside the panel, nothing is written until Reload or Overwrite.
+    if (changed) {
+        rigThrottle_.changed();
+    }
+    const std::int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                                   std::chrono::steady_clock::now().time_since_epoch())
+                                   .count();
+    if (!rigConflict_ && rigThrottle_.shouldWrite(nowMs, editing)) {
+        if (writeRigFile(false)) {
+            rigThrottle_.written(nowMs);
+        } else {
+            rigThrottle_.failed(nowMs);
+        }
+    }
+
+    // What the layer will draw.
+    const config::ActiveMasks active = config::activeMasks(ed.config());
+    if (active.masks.empty()) {
+        wrappedColored(kAmber, "No mask is on: the layer draws none and leaves the frames unmasked (no_masks).");
+    } else {
+        ImGui::TextColored(kGrey, "The layer draws %zu mask%s.", active.masks.size(), active.masks.size() == 1 ? "" : "s");
+    }
+    for (const std::string& w : rigmask::layerWarnings(ed.config())) {
+        wrappedColored(kAmber, w);
+    }
+    for (const std::string& note : rigNotices_) {
+        wrappedColored(kAmber, "Clamped to rig.schema.json: " + note);
+    }
+    if (!rigWriteError_.empty()) {
+        wrappedColored(kRed, rigWriteError_);
+    }
+    if (!rigInfo_.empty()) {
+        wrappedColored(kAmber, rigInfo_);
+    }
+    ImGui::PopID();
+}
+
+// ---- 6. Run log ---------------------------------------------------------------
 
 void LauncherApp::writeRunLog(const StatusSnapshot& s, const std::vector<std::string>& acceptedWarnings)
 {

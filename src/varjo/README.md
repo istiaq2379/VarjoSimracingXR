@@ -4,7 +4,7 @@ Owner: varjo-xr4-integration-dev. Design, IDs and rules are in the [V-model plan
 
 ## FrameHook: the OpenXR API layer
 
-`FrameHook/` and `MaskRenderer/` build `SimRacingXR_Layer.dll` and its manifest `SimRacingXR_Layer.json`, side by side in the build output. By default (mode passthrough) the layer passes every OpenXR call through unchanged. Mode mask cuts the M3 test box (see M3 below). It times the game's `xrWaitFrame` and `xrEndFrame` and writes one summary line a second to `%LOCALAPPDATA%\SimRacingXR\logs\SimRacingXR_Layer.log`.
+`FrameHook/` and `MaskRenderer/` build `SimRacingXR_Layer.dll` and its manifest `SimRacingXR_Layer.json`, side by side in the build output. By default (mode passthrough) the layer passes every OpenXR call through unchanged. Mode mask cuts the masks from rig.json, live (see M4 below), or the M3 test box when there is no config folder (see M3). It times the game's `xrWaitFrame` and `xrEndFrame` and writes one summary line a second to `%LOCALAPPDATA%\SimRacingXR\logs\SimRacingXR_Layer.log`.
 
 Build on Windows (Visual Studio 2022, x64):
 
@@ -17,15 +17,56 @@ Registration is openxr-integration-dev's (IF-10). For build step 3 the manifest 
 
 If the layer's setup fails, it hooks nothing for that run and every call goes straight through. It does this when it can't open its log (normally `%LOCALAPPDATA%\SimRacingXR\logs\SimRacingXR_Layer.log`), when the next layer or runtime has no `xrDestroyInstance`, or when its setup throws. The cause and the log path go to the debugger output, which DebugView shows. An exception caught in any call is reported once in the log (and in the debugger output, except from xrWaitFrame and xrEndFrame, where that could stall a frame), then counted in the log's summary line; the game always gets the downstream result.
 
+## M4: masks from rig.json, live
+
+In mode mask the masks come from `%LOCALAPPDATA%\SimRacingXR\config\rig.json` (SR-01, SR-14; IF-06, IF-08; UT-14, UT-15). Its format, defaults and checks are frontend-dev's ([src/config/README.md](../config/README.md)); the layer reads it through srxr_config (`FrameHook/RigMasks.h`):
+
+- **At game start** (when the game creates its OpenXR instance) the layer resolves the config folder, loads rig.json through ConfigLoader (schema and extra checks; a bad file is refused with the field named, a missing file means the built-in default, which is the M3 test box with a hard edge (`soft_m` 0), as in M3), and turns the active rig's enabled masks, then the active wheel's and button box's, into the mask list. activeMasks has already inflated each primitive by its `margin_m`, so the layer sets `marginM` to 0 and nothing is inflated twice. The log names the folder, ConfigLoader's lines, each mask (or why it was refused) and the mesh totals.
+- **test-mask.cfg** still sets `mode`, `box_anchor` (the space rig space is in, until Anchoring), `near_m`, `far_m`, `force_alpha_one`, `pose_match_*` and `live_reload_ms`. Its `box_center_m`, `box_size_m` and `box_rotation_deg` are ignored while rig.json holds the masks, and one log line says so: the launcher's Test mask sliders don't move rig.json's masks.
+- **No config folder** (no usable LOCALAPPDATA): the log says so and the layer uses the M3 test box and its live box, as in M3.
+
+**Live.** Every `live_reload_ms` (default 250 ms; 0 turns it off) a watcher thread stats rig.json. When it changed and its stamp holds still across the read, the watcher loads it through the same ConfigLoader. An accepted file becomes the new mask list: the watcher builds the mesh and its alphas in its own storage and hands it over through a `MaskMeshStore` (`LayerMasks.h`): one copy behind a mutex, sized once at the cap. `publish` checks the whole mesh there, on the watcher thread (every alpha in 0..1, every index below the vertex count), so the render thread never loops over it. The release hook, at the first draw of each frame, tries that lock; when a newer mesh is there it uploads it in steps into the renderer's second set of GPU buffers (both sets made at session start at the cap), at most `maskUploadBytesPerFrame` bytes a frame (256 KiB by default, `FrameHookSettings.cpp`), one step per frame under the lock. The draws keep the mesh in use until the last step is in, then switch at the first draw of that frame. So a change shows within a few frames (the largest mesh the cap allows, about 2.6 MB, in about ten), both eyes of a frame always use the same mesh, no frame pays for more than one step, and nothing is allocated or waited for on the frame path. When the watcher holds the lock, that frame does no step and the next frame tries again; a mesh published while an upload is under way starts the upload again with the newer one. A file that can't be read (locked by the editor, say) is read again at the next check, and the cause is logged once. A refused file (bad JSON, a schema error, a duplicate id) is logged once per distinct error with the field named, and the masks in use stay; so they do when the file is empty or goes away. Applied changes are logged at most once a second (ConfigLoader's line, a line per mask, then `Rig masks now (live): ...`), plus the settled state once it holds still for that long.
+
+**No masks.** A rig.json whose masks are all off (or all refused) is allowed: the mesh is empty, nothing is drawn, and frames go down as the game sent them, with `no_masks` in the summary's `unmasked because`. Turning a mask back on masks again from the next frame. At session start with the test box (no config folder) an empty mesh still falls back to pass-through for the session.
+
+### The mask list
+
+M4 draws a list of masks instead of one box (SR-01, SR-07, SR-11, SR-14; IF-02; UT-14, UT-15). Each mask is a `LayerMask` (`FrameHook/LayerMasks.h`): a MaskGeometry box, cylinder or torus with its pose, in the mask anchor's space, plus:
+
+| Field | Meaning |
+| --- | --- |
+| `marginM` | Grows the mask on every side, metres (negative shrinks). MaskGeometry inflates sizes and radii; faces are never pushed out |
+| `realWorld` | 0..1, how much of the real world shows inside: the layer writes alpha `1 - realWorld` there. 1 is M3's hole (alpha 0), 0 draws nothing |
+| `softM`, `softSteps` | A soft edge: alpha rises from `1 - realWorld` at the surface towards 1 over `softM` metres outward, in `softSteps` rings |
+| `radialSegments`; `majorSegments`, `minorSegments` | Mesh segments for a cylinder; for a torus |
+
+From rig.json, `softM` is the mask's `soft_m` (else the rig's `edges.soft_m`), `softSteps` the rig's `edges.steps`, `realWorld` the mask's `real_world` (else the rig's). Without a config folder the list is the M3 test box from the settings above (`layerMasksFromSettings`: margin 0, no soft edge, `realWorld` 1), so the layer behaves exactly as M3.
+
+**How a soft edge is drawn.** `buildMaskMesh` (at instance creation and on each rig.json change) turns the list into one mesh with one alpha per vertex. For each mask it appends the core shell (the primitive inflated by `marginM`) with alpha `a0 = 1 - realWorld`, then for ring i = 1 .. `softSteps` the same primitive inflated by `marginM + softM * i / softSteps` with alpha `a0 + (1 - a0) * i / (softSteps + 1)`. The renderer writes alpha with blend op MIN (source and destination factor ONE, colour not written), with no depth test. At each pixel the smallest alpha of every shell in front of or behind it wins, so overlapping shells and overlapping masks combine without any draw order, and beyond the last ring the game's alpha (1 after the force-alpha-one pass) stands. The mesh's indices hold every core shell first, then every ring (`coreIndexCount`), and the renderer draws them as two ranges. Core shells: no culling, so if you sit inside a mask's core it covers your whole view, as the M3 box did. Rings: back faces culled. From outside a closed shell its front faces cover exactly its silhouette, so for an eye outside the mask culling changes nothing (it would not either if the winding were the other way round: the back faces cover the same silhouette). From inside a ring, the faces around you are back faces and drop out, so a head within `softM` of a mask no longer tints the whole view with that ring's alpha; the inner rings and the core are drawn as usual.
+
+**`force_alpha_one` and MIN.** The force-alpha-one pass still runs first and writes alpha 1 in the eye's rectangle with no blending, so MIN starts from 1. With `force_alpha_one = false` the mask still only lowers alpha: a game pixel whose alpha is already below the mask's keeps the game's value, and outside the masks the game's own alpha stands.
+
+**Skipped.** A mask with `real_world` 0 would write alpha 1 everywhere it covers, which the MIN blend ignores, so it is left out with a log line (`skipped: real_world is 0`) and counted in the totals line as skipped, not refused.
+
+**Refusals.** A mask is refused on its own, with a log line saying why, when a value is bad (`realWorld` outside 0..1, `softM` below 0, a soft edge with 0 steps, a segment count below 3, an invalid primitive), when MaskGeometry refuses to inflate its core or a ring (a size would reach 0, or a torus tube its axis), or when it would take the mesh past the cap. The other masks are still drawn. If none is left, frames go unmasked with `no_masks` (rig.json; see above), or, with the test box, masking falls back to pass-through for the session with `no mask could be drawn` as the cause in every summary line.
+
+**Mesh cap.** The combined mesh holds at most 65536 vertices and 393216 indices (`kMaxMaskVertices`, `kMaxMaskIndices` in `LayerMasks.h`). `kMaxMaskVertices` is rig.json's own cap, `config::kMaxMaskMeshVertices` (`RigConfig.h`), which checkRigDocument and the launcher hold to, so the two can't drift apart. It is a fixed safety limit on the GPU buffers and the draw (SR-07's 0.5 ms), not a tuning value. Masks are taken in list order, and one that would pass the cap is refused. Sizes per shell: a box 8 vertices and 36 indices, a cylinder `2N + 2` and `12N`, a torus `M * N` and `6 * M * N`; a mask with k rings needs k + 1 shells.
+
+**Renderer.** `MaskSessionDesc::alphas` carries one float per vertex (0..1). `nullptr` means alpha 0 everywhere, which is M3's call. D3D11MaskRenderer puts the alphas in a second vertex buffer (input slot 1, `MASKALPHA`), passes them through the vertex shader, and its pixel shader writes `float4(0, 0, 0, alpha)` through the MIN blend state. A mesh that fails `checkMaskMesh` (an alpha outside 0..1 or NaN, an index not below the vertex count, a missing array, an index count not a multiple of 3) fails `startSession`. It still targets feature level 10_0 with vs_4_0 and ps_4_0, so UT-14 runs on WARP.
+
+`MaskSessionDesc::vertexCapacity` and `indexCapacity` give room for later meshes: two sets of the three mesh buffers (positions, alphas, indices) are made `D3D11_USAGE_DEFAULT` at that size at session start, the first with the initial mesh at the front and zeros after it (0, the default, means exactly the initial mesh, as M3 called it). A capacity need not be a multiple of 3. With capacities the initial mesh may be empty. A new mesh goes in with `beginMeshUpload` (counts and arrays checked against the capacities only: the contents were checked when the mesh was published), `stepMeshUpload(byteBudget)` (copies up to the budget into the set the draws don't use with `UpdateSubresource`, inside its own GPU timestamp queries, reported apart as the upload's GPU time) and, once a step returns Ready, `finishMeshUpload` (the draws switch sets). `updateMesh(MaskMeshData)` does all three at once after the full check (UT-14 calls it directly). None allocates or waits. With rig.json the layer passes the cap as the capacities (twice about 2.6 MB of GPU buffers); with the test box it passes none. A failed upload turns masking off for the session (SR-11).
+
+**Log.** At instance creation, one line per mask (shape, sizes and position, margin, soft width and rings, `real_world` and its alpha, vertex and index counts, or why it was refused or skipped) and a totals line (`Rig masks: ...` or `Test box mask: ...`); at session start `Masking armed` with where the masks come from, the masks drawn and refused, the shells, the mesh's vertex and index totals and the room for later meshes. On each applied rig.json change the same per-mask lines and `Rig masks now (live): ...`. In a summary window where a mesh was uploading, the mask line adds `| mesh upload steps N restarts R cpu ms mean ... max ... gpu ms mean ... max ... (n)`: the steps' CPU time comes on top of `draw cpu ms` in those frames (SR-07 counts both), and the GPU time is the copies' own.
+
 ## M3: the first hole (mode mask)
 
-M3 cuts one hard-coded box into iRacing's frame so your real hands show through it while you drive (build step 3, IT-03; SR-01, SR-07, SR-11, SR-14). The route is the plan's first: alpha in the game frame. The layer writes alpha 0 inside the box into the game's own swapchain image and leaves the colour alone. It then submits the frame with `XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND`, with `BLEND_TEXTURE_SOURCE_ALPHA` and `UNPREMULTIPLIED_ALPHA` set on the projection layer, so the Varjo compositor shows the passthrough camera where alpha is 0. The passthrough mesh route and Plan B come later, and only if this one fails IT-03.
+Since M4 the test box below is used only when the layer has no config folder for rig.json (see M4); its `box_*` keys are ignored otherwise. M3 cuts one hard-coded box into iRacing's frame so your real hands show through it while you drive (build step 3, IT-03; SR-01, SR-07, SR-11, SR-14). The route is the plan's first: alpha in the game frame. The layer writes alpha 0 inside the box into the game's own swapchain image and leaves the colour alone. It then submits the frame with `XR_ENVIRONMENT_BLEND_MODE_ALPHA_BLEND`, with `BLEND_TEXTURE_SOURCE_ALPHA` and `UNPREMULTIPLIED_ALPHA` set on the projection layer, so the Varjo compositor shows the passthrough camera where alpha is 0. The passthrough mesh route and Plan B come later, and only if this one fails IT-03.
 
 Masking is off by default: an M3 build behaves like M2 (frames timed, passed through unchanged) until you turn masking on.
 
 ### Turning masking on
 
-Either one works. Both are read when the game creates its OpenXR instance. After that only the box's centre, size and rotation follow the file while the game runs (see "Live box" below); for any other key, restart the game.
+Either one works. Both are read when the game creates its OpenXR instance. After that only the box's centre, size and rotation follow the file while the game runs (see "Live box" below); for any other test-mask.cfg key, restart the game. The masks themselves, with a config folder, come from rig.json and follow it live (see M4): no restart for them.
 
 - A settings file, `%LOCALAPPDATA%\SimRacingXR\config\test-mask.cfg`:
 
@@ -56,7 +97,7 @@ If the file has a bad line, the layer refuses the whole file and uses the defaul
 
 Keys marked Live follow the file while the game runs. All the others are read once, at instance creation.
 
-These are bootstrap settings: `test-mask.cfg` (`live_reload_ms` included), the `SRXR_MASK_*` variables, the live box's log rate limit (one `Mask box now` line a second, `maskReloadLogIntervalNs` in `FrameHookSettings.cpp`), and the renderer's fixed count of four GPU timing queries in flight (`kTimingSlots` in `D3D11MaskRenderer.cpp`). They have no JSON Schema yet. They move into pipeline.json (`render.route`), games.json, rig.json and diagnostics.json, with their schemas, once ConfigLoader exists (frontend-dev, IF-06, M4). The plan's rule, a new setting needs a schema change, is met then.
+These are bootstrap settings: `test-mask.cfg` (`live_reload_ms` included), the `SRXR_MASK_*` variables, the live box's and rig.json's log rate limit (one line a second, `maskReloadLogIntervalNs` in `FrameHookSettings.cpp`), the mesh upload's byte budget per frame (256 KiB, `maskUploadBytesPerFrame` in `FrameHookSettings.cpp`), and the renderer's fixed count of four GPU timing queries in flight (`kTimingSlots` in `D3D11MaskRenderer.cpp`). They have no JSON Schema yet. ConfigLoader exists since M4 and the masks already come from rig.json through it; these settings move into pipeline.json (`render.route`), games.json and diagnostics.json, with their schemas, when frontend-dev adds those files (IF-06). The plan's rule, a new setting needs a schema change, is met then.
 
 ### Live box (the launcher's sliders)
 
@@ -72,15 +113,15 @@ In mode mask, `box_center_m`, `box_size_m` and `box_rotation_deg` follow `test-m
 
 ### How it works
 
-- **xrCreateSession:** the layer takes the game's `ID3D11Device` from `XrGraphicsBindingD3D11KHR`. It checks with `xrEnumerateEnvironmentBlendModes` that the system offers `ALPHA_BLEND`, builds the box mesh with srxr_detection's MaskGeometry, and creates every GPU resource once: shaders, states, the mesh buffers and the timing queries.
-- **xrCreateSwapchain:** the layer enumerates the images itself and creates one render target view per image and array slice. TYPELESS textures get a typed view of the game's format (sRGB included: alpha is never gamma-converted). A colour swapchain without an alpha channel (for example R11G11B10) or with MSAA can't be masked. That only matters if the game submits it as an eye.
+- **xrCreateSession:** the layer takes the game's `ID3D11Device` from `XrGraphicsBindingD3D11KHR`. It checks with `xrEnumerateEnvironmentBlendModes` that the system offers `ALPHA_BLEND`, builds one mesh from the session's mask list with srxr_detection's MaskGeometry (core shells and soft rings, one alpha per vertex; see M4 below), and creates every GPU resource once: shaders, states, the mesh and alpha buffers and the timing queries.
+- **xrCreateSwapchain:** the layer enumerates the images itself and creates one render target view per image and array slice. TYPELESS textures get a typed view of the game's format (sRGB included: alpha is never gamma-converted). A colour swapchain without an alpha channel (for example R11G11B10), with MSAA, or whose view format the device can't blend (the mask blends alpha with MIN) can't be masked. That only matters if the game submits it as an eye.
 - **xrAcquireSwapchainImage** and **xrWaitSwapchainImage** track which image the game holds. The mask only goes into the oldest acquired image, and only once the game has waited on it. **xrLocateViews** keeps the eye poses and fields of view the game renders with. It keeps only locates in the space of the previous frame's projection layer and ignores the others (a culling locate in another space, say).
 - **xrReleaseSwapchainImage** is where the mask is drawn, just before the call goes down, while the game still owns the image. The image leaves the layer's record only once the release succeeds. If the release fails, the layer no longer knows which image the game holds, so it stops drawing into that swapchain and masking falls back. The OpenXR spec gives the application the image only until it releases it, so xrEndFrame is too late. The draw goes on the game's immediate context inside the layer's own `ID3DDeviceContextState`, so none of the game's D3D11 state changes. Which eye sits where (swapchain, array slice, rectangle) is only known from the projection layer at xrEndFrame. The layer therefore uses the layout from the previous frame.
 - **xrEndFrame:** a frame is submitted masked only when both eyes were drawn this frame with exactly the layout the game submits. The layer copies the game's frame info and projection layer into storage it owns, so the game's structs are never changed and nothing is allocated per frame. Every other frame goes down exactly as the game sent it.
 
 ### Errors fall back to pass-through (SR-11)
 
-Each of these turns masking off for the rest of the session: no D3D11 binding (D3D12 or Vulkan), `ALPHA_BLEND` not offered, the renderer failing to start (no D3D11.1, no `d3dcompiler_47.dll`, a D3D11 call failing), an eye swapchain the renderer can't draw into, a failed draw (device removed, say), a failed `xrReleaseSwapchainImage`, or the runtime refusing a masked frame. The cause is logged once and repeated in every mask summary line. The game always gets the downstream result.
+Each of these turns masking off for the rest of the session: no D3D11 binding (D3D12 or Vulkan), `ALPHA_BLEND` not offered, no mask left to draw (every mask refused, see M4), the renderer failing to start (no D3D11.1, no `d3dcompiler_47.dll`, a D3D11 call failing), an eye swapchain the renderer can't draw into, a failed draw (device removed, say), a failed `xrReleaseSwapchainImage`, or the runtime refusing a masked frame. The cause is logged once and repeated in every mask summary line. The game always gets the downstream result.
 
 The runtime counts as refusing the mask only when the masked xrEndFrame fails with `XR_ERROR_VALIDATION_FAILURE`, `XR_ERROR_ENVIRONMENT_BLEND_MODE_UNSUPPORTED` or `XR_ERROR_LAYER_INVALID`. The layer then sends the game's own frame. Masking falls back only if that frame succeeds. If the game's frame fails too, the game gets that result and masking stays on. Any other error from the masked frame goes back to the game as it is, and masking stays on.
 
@@ -99,6 +140,7 @@ Some frames simply can't be masked. These go down unchanged without ending maski
 | `lock_busy` | The mask lock was busy (see below) |
 | `image_not_waited` | The game released an image the layer didn't see it wait on |
 | `swapchain_untracked` | The layer lost track of which image is released (too many acquired, or a failed release) |
+| `no_masks` | The mesh in use is empty: every rig.json mask is off or refused (M4) |
 
 The mask lock is held while the mask is drawn. Acquire, wait and release take it normally: they run on the game's render thread, which is also where the draw runs. xrLocateViews, xrEndFrame and the summary line only try it. A miss leaves that frame unmasked (or puts off the summary to the next second) and counts in `lock misses`.
 
@@ -109,7 +151,8 @@ Besides M2's timing line, mode mask writes these lines:
 ```
 Mask settings used: mode=mask box_anchor=reference_space box_center_m=0.000,-0.350,-0.500 ...
 Live box on: box_center_m, box_size_m and box_rotation_deg follow the settings file, checked every 250 ms; the other keys need a game restart
-Masking armed: D3D11 session, ALPHA_BLEND offered, box mesh 8 vertices 36 indices, ...
+Mask 1 'test_box': box half extents 0.300, 0.175, 0.200 m at 0.000, -0.350, -0.500 m, margin 0.0000 m, soft 0.0000 m in 0 rings, real_world 1.00 (alpha 0.00), 8 vertices 36 indices
+Masking armed: D3D11 session, ALPHA_BLEND offered, 1 masks drawn (0 refused), 1 shells, mesh 8 vertices 36 indices (cap 65536, 393216), anchor reference_space, force_alpha_one true
 Swapchain ready for masking: format 29, 2208x2112, array 1, 3 images
 Masking on: first masked frame submitted with ALPHA_BLEND and source alpha (box anchor reference_space)
 mask on | masked 90 of 90 frames | unmasked because - | draw cpu ms mean 0.0400 max 0.0900 | gpu ms mean 0.0300 max 0.0500 (88) | pose mismatch 0 | lock misses 0
@@ -135,5 +178,6 @@ If the box shows black instead of passthrough, the runtime is ignoring alpha: ch
 - The first frame of a session (and the first after the game changes its swapchain layout) is not masked. The layout is learned from each xrEndFrame, and the image may not be written after its release.
 - D3D11 only. D3D12 and DXVK (Vulkan) games log the cause and pass through. They come in M14 and M15.
 - One session and one stereo projection layer (the game's first). More than 16 swapchains, or more than 16 composition layers in a frame, are passed through unmasked.
-- One box, from the settings above. Only its centre, size and rotation are live. rig.json's primitives replace it in M4.
-- Hard mask edges, with no anti-aliasing.
+- rig.json's masks sit in rig space, which is the game's reference space (or the first head pose with `box_anchor = first_head_pose`) until Anchoring; wheel masks don't turn with the wheel until RigKinematics. With the test box (no config folder) only its centre, size and rotation are live.
+- A rig.json mask whose soft edge would make a torus tube reach its axis is refused (rig.json's own check covers only `minor_radius_m + margin_m`).
+- Edges are hard unless a mask has a soft edge, and then they step in rings (no anti-aliasing within a ring).

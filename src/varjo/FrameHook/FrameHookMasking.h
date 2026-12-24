@@ -7,12 +7,14 @@
 // swapchains are created; the per-frame hooks only read and write fixed fields.
 
 #include "FrameHookLayer.h"
+#include "LayerMasks.h"
 #include "MaskGeometry.h"
 #include "MaskMath.h"
 #include "MaskRenderer.h"
 
 #include <atomic>
 #include <memory>
+#include <vector>
 
 namespace srxr
 {
@@ -55,7 +57,16 @@ struct FrameHookLayer::MaskSession {
     MaskState state = MaskState::Inactive;
     char cause[192] = {};
     std::unique_ptr<MaskRenderer> renderer;
-    detection::Mesh mesh;  // the box, in anchor space
+    // The mesh the renderer draws (FrameHookLayer::m_meshStore's generation it came from),
+    // latched by the first draw of each frame, so both eyes of a frame use the same mesh.
+    uint64_t meshGeneration = 0;
+    uint64_t meshSerial = 0;  // the frame the mesh was last checked in; 0: not yet
+    uint32_t meshVertices = 0;
+    uint32_t meshIndices = 0;  // 0: no mask to draw (frames go unmasked, reason no_masks)
+    uint64_t meshUploads = 0;  // new meshes switched to this session
+    // The mesh being uploaded in steps (MaskRenderer::beginMeshUpload); 0: none.
+    uint64_t uploadGeneration = 0;
+    uint64_t uploadRestarts = 0;  // uploads dropped for a newer mesh this session
 
     Swapchain swapchains[kMaxSwapchains];
     bool reportedSwapchainOverflow = false;
@@ -97,6 +108,10 @@ struct FrameHookLayer::MaskSession {
     uint32_t windowPoseMismatch = 0;
     int64_t windowDrawNsSum = 0;
     int64_t windowDrawNsMax = 0;
+    uint32_t windowUploadSteps = 0;  // frames that ran an upload step
+    uint32_t windowUploadRestarts = 0;
+    int64_t windowUploadNsSum = 0;
+    int64_t windowUploadNsMax = 0;
 
     // Lock-free counters: written where the mask lock may be missed.
     std::atomic<uint32_t> frameReasons{0};     // UnmaskedReason bits noted in the frame in progress
@@ -107,14 +122,20 @@ struct FrameHookLayer::MaskSession {
     std::atomic<uint64_t> lockMisses{0};
     std::atomic<uint64_t> lockMissFrames{0};
 
-    // Back to the state before a session, keeping the mesh's capacity.
+    // Back to the state before a session.
     void reset()
     {
         session = XR_NULL_HANDLE;
         state = MaskState::Inactive;
         cause[0] = '\0';
         renderer.reset();
-        mesh.clear();
+        meshGeneration = 0;
+        meshSerial = 0;
+        meshVertices = 0;
+        meshIndices = 0;
+        meshUploads = 0;
+        uploadGeneration = 0;
+        uploadRestarts = 0;
         for (Swapchain& swapchain : swapchains) {
             swapchain = Swapchain{};
         }
@@ -140,6 +161,10 @@ struct FrameHookLayer::MaskSession {
         windowPoseMismatch = 0;
         windowDrawNsSum = 0;
         windowDrawNsMax = 0;
+        windowUploadSteps = 0;
+        windowUploadRestarts = 0;
+        windowUploadNsSum = 0;
+        windowUploadNsMax = 0;
         frameReasons.store(0);
         windowReasons.store(0);
         sessionReasons.store(0);

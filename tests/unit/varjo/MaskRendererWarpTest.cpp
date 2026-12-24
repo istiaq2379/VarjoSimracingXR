@@ -28,8 +28,10 @@
 #include <d3d11.h>
 #include <d3d11_1.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -490,4 +492,307 @@ TEST_F(MaskRendererWarp, UT14_StartRefusesNoDeviceAndEndSessionIsSafeTwice)
     EXPECT_EQ(0u, timing.gpuSamples);
     m_renderer->endSession();
     m_renderer->endSession();
+}
+
+// --- UT-14, M4: per-vertex alpha, MIN blending, capacities and updateMesh (0574eb9) ----------------
+// From MaskRenderer.h (MaskSessionDesc alphas, vertexCapacity, indexCapacity; MaskMeshData;
+// updateMesh) and src/varjo/README.md (M4, Renderer): each vertex writes its own alpha
+// (nullptr: 0), blended with MIN so the smallest alpha at a pixel wins in any draw order
+// and a mask only ever lowers the image's alpha; with capacities the initial mesh may be
+// empty and draws nothing; updateMesh replaces the mesh for the following draws (larger
+// within the capacities, smaller, empty) and refuses a mesh that doesn't fit or is
+// malformed (missing array, index count not a multiple of 3, alpha outside 0..1),
+// keeping the previous one; startSession refuses alphas outside 0..1 and an empty mesh
+// without capacities; updateMesh before startSession is refused.
+//
+// Meshes are boxes centred 1 m ahead of the eye on its axis, half size h: the near face is
+// the silhouette, at NDC +-h / (1 - h). Nested boxes give nested squares.
+
+namespace
+{
+struct BoxLayer {
+    float half;   // the box's half size, metres
+    float alpha;  // the alpha its vertices write
+};
+
+float ndcHalf(float half) { return half / (1.0f - half); }
+
+// Appends a box centred at (0, 0, -1) with half size h, and its alpha per vertex.
+void appendCentredBox(float h, float alpha, std::vector<float>& positions, std::vector<uint32_t>& indices, std::vector<float>& alphas)
+{
+    const uint32_t base = static_cast<uint32_t>(positions.size() / 3);
+    for (int i = 0; i < 8; ++i) {
+        positions.push_back(kBoxPositions[3 * i] / 0.25f * h);
+        positions.push_back(kBoxPositions[3 * i + 1] / 0.25f * h);
+        positions.push_back(-1.0f + (kBoxPositions[3 * i + 2] + 1.0f) / 0.25f * h);
+        alphas.push_back(alpha);
+    }
+    for (uint32_t i : kBoxIndices) indices.push_back(base + i);
+}
+
+struct MeshArrays {
+    std::vector<float> positions;
+    std::vector<uint32_t> indices;
+    std::vector<float> alphas;
+
+    srxr::MaskMeshData data() const
+    {
+        srxr::MaskMeshData d;
+        d.positions = positions.empty() ? nullptr : positions.data();
+        d.vertexCount = static_cast<uint32_t>(positions.size() / 3);
+        d.indices = indices.empty() ? nullptr : indices.data();
+        d.indexCount = static_cast<uint32_t>(indices.size());
+        d.alphas = alphas.empty() ? nullptr : alphas.data();
+        return d;
+    }
+};
+
+MeshArrays meshOf(const std::vector<BoxLayer>& boxes)
+{
+    MeshArrays m;
+    for (const BoxLayer& b : boxes) appendCentredBox(b.half, b.alpha, m.positions, m.indices, m.alphas);
+    return m;
+}
+
+class MaskRendererWarpMesh : public MaskRendererWarp
+{
+protected:
+    bool startWith(const MeshArrays& mesh, bool forceAlphaOne, uint32_t vertexCapacity, uint32_t indexCapacity, srxr::MaskRendererError& error)
+    {
+        srxr::MaskSessionDesc desc;
+        desc.nativeDevice = m_device.get();
+        const srxr::MaskMeshData d = mesh.data();
+        desc.positions = d.positions;
+        desc.vertexCount = d.vertexCount;
+        desc.indices = d.indices;
+        desc.indexCount = d.indexCount;
+        desc.alphas = d.alphas;
+        desc.forceAlphaOne = forceAlphaOne;
+        desc.vertexCapacity = vertexCapacity;
+        desc.indexCapacity = indexCapacity;
+        return m_renderer->startSession(desc, error);
+    }
+
+    // A fresh kSize x kSize test image as swapchain key, drawn with one eye over all of it, read back.
+    std::vector<Pixel> drawFresh(uint64_t key)
+    {
+        ComPtr<ID3D11Texture2D> texture;
+        makeTexture(texture, DXGI_FORMAT_R8G8B8A8_UNORM, kSize, kSize);
+        if (texture.get() == nullptr) return {};
+        void* textures[] = {texture.get()};
+        srxr::MaskRendererError error;
+        EXPECT_TRUE(m_renderer->addSwapchain(key, swapchainDesc(DXGI_FORMAT_R8G8B8A8_UNORM, kSize, kSize), textures, 1, error)) << error.text;
+        const srxr::MaskEyeDraw eye = eyeDraw(0, 0, kSize, kSize);
+        EXPECT_TRUE(m_renderer->draw(key, 0, &eye, 1, error)) << error.text;
+        const std::vector<std::vector<Pixel>> got = readBack(texture.get());
+        m_renderer->removeSwapchain(key);
+        return got.empty() ? std::vector<Pixel>{} : got[0];
+    }
+
+    // Colour never changes. A pixel well inside one or more boxes has the smallest of their
+    // alphas (as bytes, +-1), or the original alpha when that is smaller and forceAlphaOne is
+    // off; well outside every box 255 (forceAlphaOne) or the original. Pixels within 2 px
+    // of a box's edge are only checked for colour.
+    void checkBoxes(const std::vector<Pixel>& got, const std::vector<BoxLayer>& boxes, bool forceAlphaOne)
+    {
+        ASSERT_EQ(static_cast<size_t>(kSize) * kSize, got.size());
+        int failures = 0, checked = 0;
+        const float edge = 2.0f * 2.0f / kSize;
+        for (int y = 0; y < kSize; ++y) {
+            for (int x = 0; x < kSize; ++x) {
+                const Pixel& o = m_original[0][static_cast<size_t>(y) * kSize + x];
+                const Pixel& g = got[static_cast<size_t>(y) * kSize + x];
+                const bool colourSame = g.c[0] == o.c[0] && g.c[1] == o.c[1] && g.c[2] == o.c[2];
+                if (!colourSame && failures++ < 5) ADD_FAILURE() << "colour changed at " << x << ", " << y;
+                const float nx = (x + 0.5f) / kSize * 2.0f - 1.0f;
+                const float ny = 1.0f - (y + 0.5f) / kSize * 2.0f;
+                const float a = std::max(nx < 0 ? -nx : nx, ny < 0 ? -ny : ny);
+                bool nearEdge = false;
+                int expected = forceAlphaOne ? 255 : o.c[3];
+                for (const BoxLayer& b : boxes) {
+                    const float t = ndcHalf(b.half);
+                    if (a > t - edge && a < t + edge) nearEdge = true;
+                    if (a < t) expected = std::min(expected, static_cast<int>(b.alpha * 255.0f + 0.5f));
+                }
+                if (nearEdge) continue;
+                ++checked;
+                const int diff = static_cast<int>(g.c[3]) - expected;
+                if ((diff > 1 || diff < -1) && failures++ < 5) {
+                    ADD_FAILURE() << "pixel " << x << ", " << y << ": alpha " << int(g.c[3]) << ", expected " << expected;
+                }
+            }
+        }
+        EXPECT_EQ(0, failures) << checked << " pixels' alpha checked";
+        EXPECT_GT(checked, kSize * kSize / 2);
+    }
+
+    static constexpr int kSize = 96;
+};
+}  // namespace
+
+TEST_F(MaskRendererWarpMesh, UT14_EmptyInitialMeshWithCapacitiesDrawsNothingThenUpdateCutsTheBox)
+{
+    srxr::MaskRendererError error;
+    ASSERT_TRUE(startWith(MeshArrays(), true, 64, 256, error)) << error.text;
+    checkBoxes(drawFresh(1), {}, true);  // alpha 1 in the eye, no hole
+
+    const MeshArrays box = meshOf({{0.25f, 0.0f}});
+    ASSERT_TRUE(m_renderer->updateMesh(box.data(), error)) << error.text;
+    checkBoxes(drawFresh(2), {{0.25f, 0.0f}}, true);
+}
+
+TEST_F(MaskRendererWarpMesh, UT14_UpdateMeshToLargerSmallerAndEmpty)
+{
+    srxr::MaskRendererError error;
+    ASSERT_TRUE(startWith(meshOf({{0.25f, 0.0f}}), true, 64, 256, error)) << error.text;
+    checkBoxes(drawFresh(1), {{0.25f, 0.0f}}, true);
+    {
+        SCOPED_TRACE("larger: two nested boxes, 16 vertices");
+        const MeshArrays larger = meshOf({{0.4f, 0.0f}, {0.15f, 0.0f}});
+        ASSERT_TRUE(m_renderer->updateMesh(larger.data(), error)) << error.text;
+        checkBoxes(drawFresh(2), {{0.4f, 0.0f}, {0.15f, 0.0f}}, true);
+    }
+    {
+        SCOPED_TRACE("smaller: one small box");
+        const MeshArrays smaller = meshOf({{0.15f, 0.0f}});
+        ASSERT_TRUE(m_renderer->updateMesh(smaller.data(), error)) << error.text;
+        checkBoxes(drawFresh(3), {{0.15f, 0.0f}}, true);
+    }
+    {
+        SCOPED_TRACE("empty: nothing cut");
+        ASSERT_TRUE(m_renderer->updateMesh(srxr::MaskMeshData{}, error)) << error.text;
+        checkBoxes(drawFresh(4), {}, true);
+    }
+    {
+        SCOPED_TRACE("up to the capacity: 7 boxes, 56 vertices, 252 indices");
+        std::vector<BoxLayer> seven;
+        for (int i = 0; i < 7; ++i) seven.push_back({0.1f + 0.04f * static_cast<float>(i), 0.0f});
+        const MeshArrays fits = meshOf(seven);
+        ASSERT_TRUE(m_renderer->updateMesh(fits.data(), error)) << error.text;
+        checkBoxes(drawFresh(5), seven, true);
+    }
+}
+
+TEST_F(MaskRendererWarpMesh, UT14_RealWorldHalfWritesAlphaHalfInside)
+{
+    srxr::MaskRendererError error;
+    ASSERT_TRUE(startWith(meshOf({{0.25f, 0.5f}}), true, 0, 0, error)) << error.text;
+    checkBoxes(drawFresh(1), {{0.25f, 0.5f}}, true);
+}
+
+TEST_F(MaskRendererWarpMesh, UT14_OverlappingMasksTakeTheMinimumInAnyOrder)
+{
+    srxr::MaskRendererError error;
+    // A soft ring (alpha 0.5) around a core (alpha 0): the core drawn last, then first.
+    ASSERT_TRUE(startWith(meshOf({{0.4f, 0.5f}, {0.2f, 0.0f}}), true, 64, 256, error)) << error.text;
+    checkBoxes(drawFresh(1), {{0.4f, 0.5f}, {0.2f, 0.0f}}, true);
+    const MeshArrays reversed = meshOf({{0.2f, 0.0f}, {0.4f, 0.5f}});
+    ASSERT_TRUE(m_renderer->updateMesh(reversed.data(), error)) << error.text;
+    checkBoxes(drawFresh(2), {{0.2f, 0.0f}, {0.4f, 0.5f}}, true);
+    // Three levels.
+    const MeshArrays three = meshOf({{0.45f, 0.75f}, {0.3f, 0.25f}, {0.15f, 0.0f}});
+    ASSERT_TRUE(m_renderer->updateMesh(three.data(), error)) << error.text;
+    checkBoxes(drawFresh(3), {{0.45f, 0.75f}, {0.3f, 0.25f}, {0.15f, 0.0f}}, true);
+}
+
+TEST_F(MaskRendererWarpMesh, UT14_WithoutForceAlphaOneAMaskOnlyLowersTheGamesAlpha)
+{
+    // The game's alpha is 200 (0.78): a mask writing 0.9 leaves it, one writing 0.25 lowers it.
+    srxr::MaskRendererError error;
+    ASSERT_TRUE(startWith(meshOf({{0.4f, 0.9f}, {0.2f, 0.25f}}), false, 0, 0, error)) << error.text;
+    checkBoxes(drawFresh(1), {{0.4f, 0.9f}, {0.2f, 0.25f}}, false);
+}
+
+TEST_F(MaskRendererWarpMesh, UT14_RefusedUpdatesKeepThePreviousMesh)
+{
+    srxr::MaskRendererError error;
+    ASSERT_TRUE(startWith(meshOf({{0.25f, 0.0f}}), true, 16, 72, error)) << error.text;
+    const MeshArrays threeBoxes = meshOf({{0.1f, 0.0f}, {0.2f, 0.0f}, {0.3f, 0.0f}});  // 24 vertices > 16
+    const MeshArrays twoBoxes = meshOf({{0.1f, 0.0f}, {0.2f, 0.0f}});                // 16 vertices and 72 indices fit
+    const MeshArrays good = meshOf({{0.15f, 0.0f}});
+    struct Case {
+        const char* what;
+        srxr::MaskMeshData mesh;
+    };
+    std::vector<Case> cases;
+    cases.push_back({"vertices over capacity", threeBoxes.data()});
+    std::vector<uint32_t> moreIndices = twoBoxes.indices;
+    moreIndices.insert(moreIndices.end(), {0, 1, 2});  // 75 > 72
+    srxr::MaskMeshData tooManyIndices = twoBoxes.data();
+    tooManyIndices.indices = moreIndices.data();
+    tooManyIndices.indexCount = static_cast<uint32_t>(moreIndices.size());
+    cases.push_back({"indices over capacity", tooManyIndices});
+    srxr::MaskMeshData noAlphas = good.data();
+    noAlphas.alphas = nullptr;
+    cases.push_back({"missing alphas", noAlphas});
+    srxr::MaskMeshData noPositions = good.data();
+    noPositions.positions = nullptr;
+    cases.push_back({"missing positions", noPositions});
+    srxr::MaskMeshData noIndices = good.data();
+    noIndices.indices = nullptr;
+    cases.push_back({"missing indices", noIndices});
+    srxr::MaskMeshData notTriangles = good.data();
+    notTriangles.indexCount = 35;
+    cases.push_back({"index count not a multiple of 3", notTriangles});
+    MeshArrays above = good;
+    above.alphas[3] = 1.5f;
+    cases.push_back({"alpha above 1", above.data()});
+    MeshArrays below = good;
+    below.alphas[0] = -0.1f;
+    cases.push_back({"alpha below 0", below.data()});
+    MeshArrays notANumber = good;
+    notANumber.alphas[7] = std::numeric_limits<float>::quiet_NaN();
+    cases.push_back({"alpha NaN", notANumber.data()});
+    uint64_t key = 1;
+    for (const Case& c : cases) {
+        SCOPED_TRACE(c.what);
+        error = srxr::MaskRendererError{};
+        EXPECT_FALSE(m_renderer->updateMesh(c.mesh, error));
+        EXPECT_NE('\0', error.text[0]);
+        checkBoxes(drawFresh(key++), {{0.25f, 0.0f}}, true);  // the start mesh still draws
+    }
+    // A good one still goes in after all that.
+    ASSERT_TRUE(m_renderer->updateMesh(good.data(), error)) << error.text;
+    checkBoxes(drawFresh(key++), {{0.15f, 0.0f}}, true);
+}
+
+TEST_F(MaskRendererWarpMesh, UT14_NoCapacityMeansExactlyTheInitialMesh)
+{
+    srxr::MaskRendererError error;
+    ASSERT_TRUE(startWith(meshOf({{0.25f, 0.0f}}), true, 0, 0, error)) << error.text;
+    const MeshArrays two = meshOf({{0.1f, 0.0f}, {0.2f, 0.0f}});
+    EXPECT_FALSE(m_renderer->updateMesh(two.data(), error));
+    EXPECT_NE('\0', error.text[0]);
+    const MeshArrays same = meshOf({{0.15f, 0.0f}});
+    EXPECT_TRUE(m_renderer->updateMesh(same.data(), error)) << error.text;
+    checkBoxes(drawFresh(1), {{0.15f, 0.0f}}, true);
+}
+
+TEST_F(MaskRendererWarpMesh, UT14_StartRefusesBadAlphasAndUpdateBeforeStart)
+{
+    srxr::MaskRendererError error;
+    const MeshArrays good = meshOf({{0.25f, 0.0f}});
+    EXPECT_FALSE(m_renderer->updateMesh(good.data(), error)) << "updateMesh before startSession";
+    EXPECT_NE('\0', error.text[0]);
+
+    MeshArrays bad = meshOf({{0.25f, 0.0f}});
+    bad.alphas[2] = 2.0f;
+    error = srxr::MaskRendererError{};
+    EXPECT_FALSE(startWith(bad, true, 0, 0, error));
+    EXPECT_NE('\0', error.text[0]);
+    m_renderer->endSession();
+
+    // Empty without capacities is refused (MaskSessionDesc: empty only when capacities are given).
+    m_renderer = srxr::makeD3D11MaskRenderer();
+    error = srxr::MaskRendererError{};
+    EXPECT_FALSE(startWith(MeshArrays(), true, 0, 0, error));
+    EXPECT_NE('\0', error.text[0]);
+    m_renderer->endSession();
+
+    // alphas nullptr: every vertex writes 0 (the M3 hole).
+    m_renderer = srxr::makeD3D11MaskRenderer();
+    MeshArrays noAlphas = meshOf({{0.25f, 0.0f}});
+    noAlphas.alphas.clear();
+    ASSERT_TRUE(startWith(noAlphas, true, 0, 0, error)) << error.text;
+    checkBoxes(drawFresh(1), {{0.25f, 0.0f}}, true);
 }

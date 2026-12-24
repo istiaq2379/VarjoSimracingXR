@@ -1,0 +1,67 @@
+{
+  "$schema": "../schemas/rig.schema.json",
+  "version": 1,
+  "active_rig": "rig_a",
+  "rigs": [
+    {
+      "id": "rig_a",
+      "name": "Rig A",
+      "active_wheel": "wheel_1",
+      "active_button_box": "box_1",
+      "edges": { "soft_m": 0.0, "steps": 4 },
+      "real_world": 1.0,
+      "masks": [
+        {
+          "id": "test_box",
+          "name": "Hands and wheel (the M3 test box)",
+          "enabled": true,
+          "shape": "box",
+          "position_m": [0.0, -0.35, -0.5],
+          "rotation_deg": [0.0, 0.0, 0.0],
+          "size_m": [0.6, 0.35, 0.4],
+          "margin_m": 0.0
+        }
+      ],
+      "wheels": [
+        {
+          "id": "wheel_1",
+          "name": "Wheel 1",
+          "masks": [
+            {
+              "id": "rim",
+              "name": "Wheel rim",
+              "enabled": false,
+              "shape": "torus",
+              "position_m": [0.0, -0.3, -0.45],
+              "rotation_deg": [0.0, 70.0, 0.0],
+              "major_radius_m": 0.15,
+              "minor_radius_m": 0.02,
+              "major_segments": 48,
+              "minor_segments": 12,
+              "margin_m": 0.01
+            }
+          ]
+        }
+      ],
+      "button_boxes": [
+        {
+          "id": "box_1",
+          "name": "Button box 1",
+          "masks": [
+            {
+              "id": "buttons",
+              "name": "Button box",
+              "enabled": false,
+              "shape": "box",
+              "position_m": [0.3, -0.4, -0.45],
+              "rotation_deg": [0.0, 0.0, 0.0],
+              "size_m": [0.2, 0.1, 0.08],
+              "margin_m": 0.01,
+              "real_world": 0.5
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
