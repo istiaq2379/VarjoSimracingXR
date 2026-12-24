@@ -36,10 +36,15 @@ endif()
 
 # FrameHook core, as a static library so unit tests link the same code as the DLL.
 add_library(srxr_framehook STATIC
+    FrameHook/ConfigFile.cpp
     FrameHook/FrameHookLayer.cpp
     FrameHook/FrameHookSettings.cpp
     FrameHook/FrameTimer.cpp
-    FrameHook/LayerLog.cpp)
+    FrameHook/LayerLog.cpp
+    FrameHook/MaskSwitches.cpp
+    FrameHook/MaskSwitchWatcher.cpp
+    FrameHook/ModulePin.cpp
+    FrameHook/RecenterWatcher.cpp)
 target_include_directories(srxr_framehook PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/FrameHook"
     "${SRXR_OPENXR_INCLUDE}")

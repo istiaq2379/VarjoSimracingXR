@@ -7,6 +7,7 @@
 // size until it covers the real seat / wheel / button box, then persist it to disk.
 // Hand gestures provide the same edits by direct manipulation: pinch near a primitive to
 // grab and move it, pinch with both hands to resize it, make a fist to cancel a drag.
+// Keys 1, 2 and 3 switch the cabin, wheel and button box masks, whatever is selected.
 class RigCalibration
 {
 public:
@@ -30,6 +31,8 @@ private:
 
     MaskPrimitive* selected();
     void printSelection() const;
+    void toggleMaskGroup(int index);
+    void printMaskStates() const;
     int findPrimitiveNear(const XrVector3f& point) const;
 
     RigConfig m_config;

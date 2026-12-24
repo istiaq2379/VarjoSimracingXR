@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://simracingxr.local/schemas/launcher.schema.json",
-  "title": "SimRacingXR launcher game list (launcher.json)",
-  "description": "The games srxr can start with the SimRacingXR OpenXR layer (milestone M2, M8d; SR-14). Read from %LOCALAPPDATA%\\SimRacingXR\\config\\launcher.json, else from config\\launcher.json beside srxr.exe. games.json and GameProfiles (M13, UT-17) replace this list later.",
+  "title": "SimRacingXR launcher settings and game list (launcher.json)",
+  "description": "The games srxr can start with the SimRacingXR OpenXR layer (milestone M2, M8d; SR-14). Read from %LOCALAPPDATA%\\SimRacingXR\\config\\launcher.json, else from config\\launcher.json beside srxr.exe. games.json and GameProfiles (M13, UT-17) replace this list later. recenter holds SimRacingXR_Launcher's recenter hotkey and maskHotkeys its mask hotkeys, each read from the first of the same two files that has the section.",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "games"],
@@ -21,9 +21,44 @@
       "minItems": 1,
       "description": "One entry per game. Ids must be unique (srxr checks this; JSON Schema can't).",
       "items": { "$ref": "#/$defs/game" }
+    },
+    "recenter": {
+      "$ref": "#/$defs/recenter",
+      "description": "SimRacingXR's own recenter key, separate from the game's. SimRacingXR_Launcher registers it with Windows while it is open and writes %LOCALAPPDATA%\\SimRacingXR\\config\\recenter.request for the layer. Ignored by srxr. When the person's copy of launcher.json lacks it, the launcher takes it from the bundled config\\launcher.json."
+    },
+    "maskHotkeys": {
+      "$ref": "#/$defs/maskHotkeys",
+      "description": "The keys that switch the cabin, wheel and button box masks on and off in games. SimRacingXR_Launcher registers them with Windows while it is open and writes %LOCALAPPDATA%\\SimRacingXR\\config\\mask-switches.cfg for the layer. Ignored by srxr. When the person's copy of launcher.json lacks it, the launcher takes it from the bundled config\\launcher.json; when that lacks it too, the defaults hold."
     }
   },
   "$defs": {
+    "recenter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["hotkey"],
+      "properties": {
+        "hotkey": {
+          "type": "string",
+          "minLength": 1,
+          "default": "Ctrl+Alt+Home",
+          "description": "Names joined by '+', in any case, read when the launcher starts. Modifiers: Ctrl, Alt, Shift, Win. Exactly one key: A-Z, 0-9, F1-F24, Home, End, PageUp, PageDown, Insert, Delete, Up, Down, Left, Right, Space, Numpad0-Numpad9. At least one of Ctrl, Alt or Win, except for F13-F24, which can stand alone; not Ctrl+Alt+Delete, and not Shift with a Numpad key. The launcher checks this; a refused value turns off only the hotkey."
+        }
+      }
+    },
+    "maskHotkeys": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cabin": { "$ref": "#/$defs/maskHotkey", "default": "Ctrl+Shift+1" },
+        "wheel": { "$ref": "#/$defs/maskHotkey", "default": "Ctrl+Shift+2" },
+        "buttonBox": { "$ref": "#/$defs/maskHotkey", "default": "Ctrl+Shift+3" }
+      }
+    },
+    "maskHotkey": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Written as recenter.hotkey, and read when the launcher starts. A missing one gets its default; a refused one turns off only itself. Two actions can't share a hotkey: the later one is refused, in the order recenter, cabin, wheel, buttonBox (the launcher checks this; JSON Schema can't). Avoid Ctrl+Alt with a digit: AltGr on many keyboards sends it."
+    },
     "fileName": {
       "type": "string",
       "minLength": 1,

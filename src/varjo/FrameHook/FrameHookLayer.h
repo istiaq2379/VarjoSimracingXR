@@ -28,6 +28,24 @@
 // points off the frame path also in the debugger output (never from xrWaitFrame or
 // xrEndFrame, where OutputDebugString could stall the frame).
 //
+// Recenter (SR-01, SR-04): for the instance it times, the layer also runs a RecenterWatcher
+// thread that counts and logs the launcher's recenter requests (changes of the file
+// recenter.request; the layer reads no keyboard). It only counts: there is no mask to move
+// until M3, which reads recenterRequests. The thread starts once the log runs and is joined
+// before the log stops. If it can't start, only recenter is lost. Nothing is added to the
+// per-frame calls.
+//
+// Mask switches (SR-01): a MaskSwitchWatcher runs the same way beside it. It reads the
+// launcher's mask-switches.cfg when the instance is created and again when it changes, and
+// publishes the switches for maskSwitches(). They are only logged today: there is no mask to
+// switch until M3 and M4. If it can't be set up, only later changes, or at worst all the
+// switches, are lost (every mask then counts as on); the game and recenter go on.
+//
+// The DLL stays loaded until the process ends once a watcher thread is about to start: it
+// is pinned first (ModulePin.h), so it can't be unloaded under a running thread when the
+// xrDestroyInstance hook that joins the threads never runs. If it can't be pinned, neither thread
+// starts: recenter is off, and the mask switches are read only when the instance is created.
+//
 // SR-11: the game's calls and results always pass through unchanged. If the
 // layer's own setup fails (the log can't be opened, xrDestroyInstance can't be
 // found downstream, or anything throws), it steps aside for that instance and
@@ -42,6 +60,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <utility>
@@ -50,6 +69,9 @@
 #include "FrameHookSettings.h"
 #include "FrameTimer.h"
 #include "LayerLog.h"
+#include "MaskSwitchWatcher.h"
+#include "MaskSwitches.h"
+#include "RecenterWatcher.h"
 
 namespace srxr
 {
@@ -61,6 +83,7 @@ public:
     // layerName must match the manifest. Allocates the timer and log queue here,
     // never on the per-frame path.
     FrameHookLayer(std::string layerName, FrameHookSettings settings, ClockNs clock);
+    ~FrameHookLayer();
 
     // The loader entry points, in the order the loader uses them.
     XrResult negotiate(const XrNegotiateLoaderInfo* loaderInfo, const char* layerName, XrNegotiateApiLayerRequest* request);
@@ -82,8 +105,27 @@ public:
     // Timing samples skipped because the wait and end hooks ran at the same moment on two threads.
     uint64_t timerLockMisses() const { return m_timerLockMisses.load(std::memory_order_relaxed); }
 
+    // Recenter requests counted so far, over all instances this layer timed. Lock-free.
+    uint32_t recenterRequests() const noexcept { return m_recenterRequests.load(std::memory_order_acquire); }
+    // One check of the request file now, a request's line to the log. The watcher thread does
+    // this every recenterPollMs; with FrameHookSettings::recenterThread false tests call this
+    // instead. Does nothing without a watcher (no timed instance, no recenterFile,
+    // recenterPollMs 0). Never call it on the frame path.
+    void pollRecenter();
+
+    // The launcher's mask switches for the instance this layer times; every mask on without
+    // one. Lock-free, so the frame path can call it: once per frame, for one consistent state.
+    MaskSwitches maskSwitches() const noexcept { return unpackMaskSwitches(m_maskSwitches.load(std::memory_order_acquire)); }
+    // One check of the switches file now, its lines to the log. As pollRecenter, for
+    // FrameHookSettings::maskSwitchThread false. Never call it on the frame path.
+    void pollMaskSwitches();
+
 private:
     bool startLog(const XrInstanceCreateInfo& info);  // false: setup failed, step aside
+    void startRecenterWatcher() noexcept;  // the timed instance only, once the log runs; a failure costs only recenter
+    void stopRecenterWatcher() noexcept;   // joins the thread; safe when none runs
+    void startMaskSwitchWatcher() noexcept;  // the same for the mask switches; reads the file once before it returns
+    void stopMaskSwitchWatcher() noexcept;   // joins the thread, then every mask is on; safe when none runs
     void stepAside(const char* cause) noexcept;
     void recordEndFrame(int64_t entered, int64_t before, int64_t after);
     void teardown(XrInstance instance, XrResult destroyResult);
@@ -117,6 +159,18 @@ private:
 
     std::atomic<uint64_t> m_caughtExceptions{0};
     std::atomic<uint32_t> m_reportedEntryPoints{0};  // one bit per EntryPoint already reported
+
+    // Written by the watcher, readable anywhere without a lock. Declared before the
+    // watcher, which refers to it.
+    std::atomic<uint32_t> m_recenterRequests{0};
+    static_assert(std::atomic<uint32_t>::is_always_lock_free, "the frame path must never take a lock to read the request count");
+    std::mutex m_recenterMutex;  // m_recenterWatcher itself: setup, teardown, pollRecenter; never per frame
+    std::unique_ptr<RecenterWatcher> m_recenterWatcher;
+
+    // The same for the mask switches: packMaskSwitches, where 0 is every mask on.
+    std::atomic<uint32_t> m_maskSwitches{0};
+    std::mutex m_maskSwitchMutex;  // m_maskSwitchWatcher itself; never per frame
+    std::unique_ptr<MaskSwitchWatcher> m_maskSwitchWatcher;
 
     LayerLog m_log;
 };

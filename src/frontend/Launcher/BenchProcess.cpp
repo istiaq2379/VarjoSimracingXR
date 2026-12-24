@@ -55,14 +55,16 @@ HANDLE allocateKeyConsole(const std::filesystem::path& consoleLog, std::vector<s
         warnings.push_back("Can't allocate a console for the bench's keys: " + win::errorText(GetLastError()));
         return nullptr;
     }
-    SetConsoleTitleW(L"SimRacingXR bench - keys: Esc quits, V view offset, P passthrough, A anchor, D delete anchors");
+    SetConsoleTitleW(L"SimRacingXR bench - keys: Esc quits, V view offset, P passthrough, A anchor, D delete anchors, C recentre, "
+                     L"M masks, 1 cabin, 2 wheel, 3 button box");
     {
         ScopedHandle out(CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
                                      OPEN_EXISTING, 0, nullptr));
         if (out.h) {
             const std::wstring note =
                 L"SimRacingXR bench (started by SimRacingXR_Launcher)\r\n"
-                L"Click here and press keys for the bench: Esc quits cleanly; V, P, A, D as in the bench.\r\n"
+                L"Click here and press keys for the bench: Esc quits cleanly; V, P, A, D and C (recentre) as in the bench.\r\n"
+                L"M switches all masks between see-through and solid; 1 cabin, 2 wheel, 3 button box mask on or off.\r\n"
                 L"Its output goes to " + consoleLog.wstring() + L" and the launcher shows it.\r\n"
                 L"Closing this window ends the bench without a clean shutdown.\r\n";
             DWORD written = 0;
@@ -266,13 +268,22 @@ bool BenchProcess::start(const BenchStartRequest& r, std::string& error, std::ve
 
 bool BenchProcess::sendEscape(std::string& error)
 {
+    return sendKey('\x1B', error);
+}
+
+bool BenchProcess::sendKey(char key, std::string& error)
+{
+    // For Esc, letters and digits the virtual key code is the upper-case ASCII code.
+    const char upper = key >= 'a' && key <= 'z' ? static_cast<char>(key - 'a' + 'A') : key;
+    const WORD virtualKey = static_cast<WORD>(upper);
+    const std::string name = virtualKey == VK_ESCAPE ? "Esc" : std::string(1, upper);
     poll();
     if (!process_) {
         error = "The launcher has no running bench.";
         return false;
     }
     if (!AttachConsole(processId_)) {
-        error = "Can't reach the bench's console: " + win::errorText(GetLastError()) + ". Press Esc in its console window.";
+        error = "Can't reach the bench's console: " + win::errorText(GetLastError()) + ". Press " + name + " in its console window.";
         return false;
     }
     bool ok = false;
@@ -285,15 +296,16 @@ bool BenchProcess::sendEscape(std::string& error)
                 keys[i].EventType = KEY_EVENT;
                 keys[i].Event.KeyEvent.bKeyDown = i == 0 ? TRUE : FALSE;
                 keys[i].Event.KeyEvent.wRepeatCount = 1;
-                keys[i].Event.KeyEvent.wVirtualKeyCode = VK_ESCAPE;
-                keys[i].Event.KeyEvent.wVirtualScanCode = static_cast<WORD>(MapVirtualKeyW(VK_ESCAPE, MAPVK_VK_TO_VSC));
-                keys[i].Event.KeyEvent.uChar.UnicodeChar = 0x1B;
+                keys[i].Event.KeyEvent.wVirtualKeyCode = virtualKey;
+                keys[i].Event.KeyEvent.wVirtualScanCode = static_cast<WORD>(MapVirtualKeyW(virtualKey, MAPVK_VK_TO_VSC));
+                keys[i].Event.KeyEvent.uChar.UnicodeChar = static_cast<WCHAR>(key);
             }
             DWORD written = 0;
             ok = WriteConsoleInputW(in.h, keys, 2, &written) && written == 2;
         }
         if (!ok) {
-            error = "Can't send Esc to the bench: " + win::errorText(GetLastError()) + ". Press Esc in its console window.";
+            error = "Can't send " + name + " to the bench: " + win::errorText(GetLastError()) + ". Press " + name +
+                    " in its console window.";
         }
     }
     FreeConsole();

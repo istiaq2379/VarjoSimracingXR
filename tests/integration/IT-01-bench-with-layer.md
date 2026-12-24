@@ -24,10 +24,12 @@
 | --- | --- |
 | `m` | Mask mode on and off: the rig shapes become cutouts that show the real world (passthrough) |
 | `p` | Passthrough on and off for the whole frame (leave it on) |
+| `1`, `2`, `3` | Part E: cabin, wheel or button box mask on and off |
+| `n` | Part E: the selected shape on and off |
 | `h` | Print the key list again |
 | `Esc` | Quit the bench. Use this, not the launcher's Stop and not the window's X, so the layer writes its last line |
 
-Don't press `w` (it saves the rig calibration) or the edit keys (Tab, g, r, s, x, y, z, +, -) in this test.
+Don't press `w` (it saves the rig calibration) or the edit keys (Tab, g, r, s, x, y, z, +, -) in this test, except where Part E says so.
 
 ## Part A: set up (once)
 
@@ -84,6 +86,91 @@ This run shows how the bench behaves on its own. With the layer off the layer wr
 ## Part D: tidy up (if you want)
 
 22. Click **Unregister** to remove the layer from the registry. Write down the message. Leaving it registered is harmless: it loads only in apps the launcher starts with the layer on.
+
+## Part E: mask switches (bug fix)
+
+This checks that the cabin, wheel and button box masks switch separately; it can be run alone.
+
+23. Start the launcher, click **Start without layer**, put the headset on. Expect solid shapes.
+24. Click **All masks (M)**. Expect see-through cutouts; the bench log shows `Masks: cabin ON, wheel ON, button box ON`. With the cabin on, nearly everything around you is see-through. If the log shows a mask as OFF, an earlier save turned it off: switch it on with its button first.
+25. Click **Cabin (1)**. Expect the cabin closes and the dark background is back; the wheel and button box stay see-through; log `Masks: cabin OFF, wheel ON, button box ON`. Take the proof screenshot of the headset view here.
+26. Click **Wheel (2)** off then on. Expect only the wheel (rim and hub together) changes.
+27. Click **Button box (3)** off then on. Expect only the button box changes.
+28. Click the bench console, press `Tab` until the log names `button_box`, press `n` twice. Expect the button box disappears and comes back at once in the headset.
+29. With the cabin off press `w`, quit with `Esc`, start again, click **All masks (M)**. Expect the cabin is still off.
+30. Do this even if step 29 failed, or the cabin may stay off in later runs: if the log shows the cabin as OFF, click **Cabin (1)**. Then press `w` in the bench console to save it as on. Quit with `Esc`.
+
+**Pass when:** each switch changes only its own mask, at once, in the headset, and the saved choice survives a restart.
+
+## Part F: the launcher's recenter hotkey (SR-04)
+
+It can be run alone, once the layer is registered from this build (step 6). On this version it moves the rig only in the bench. In a game the layer counts the request, but it has no mask to move until M3.
+
+31. Start the launcher. The **Recenter** section shows `Hotkey: Ctrl+Alt+Home` and no red text. Click **Start with layer** and put the headset on.
+32. Sit in your driving position, look straight ahead and press the hotkey. Expect the rig to move to your head; the bench console shows `Recentred at ...`, and the layer log shows `Recenter request 1 received`.
+33. Minimise the launcher, turn about 45 degrees and press again. Expect the rig to follow and stay level. Restore the launcher: **Last request at** shows the time of that press.
+34. Click **Recenter now**. Expect the same result as the hotkey.
+35. This step does need iRacing: quit the bench first (Esc), then start it with `.\srxr.exe launch iracing` and join a test drive. Click into the game and press the hotkey a few times, a second apart. Nothing moves in the game. Expect one new `Recenter request` line in the layer log for each press.
+    - No line, and **Last request at** in the launcher didn't change: the hotkey never reached the launcher, so iRacing may block system hotkeys. Click **Recenter now** and write down whether that gives a line.
+    - No line, but the time did change: look for `Recenter requests on` in the layer log. If it is missing, an older layer is loaded.
+
+**Pass when:** the hotkey and the button move the rig in the bench, also with the launcher minimised, and each press in iRacing gives one line in the layer log.
+
+## Part G: mask switches in a game (bug fix)
+
+This checks the launcher hotkeys `Ctrl+Shift+1` (cabin), `Ctrl+Shift+2` (wheel) and `Ctrl+Shift+3` (button box). It can be run alone, once the layer is registered from this build (step 6).
+
+**In iRacing nothing changes in the headset, and that is correct.** The layer reads and logs the switches, but it draws no masks until M3 and M4 are rebased onto this version. In the game you check only the layer log.
+
+**The bench, with another window in front**
+
+36. Start the launcher, but not the bench. Expect the **Masks in games** section to show three ticked boxes, their three hotkeys and no red text. If a box isn't ticked, tick it.
+37. Click **Start without layer**.
+38. Click **All masks (M)** and put the headset on. Expect see-through cutouts and `Masks: cabin ON, wheel ON, button box ON` in the bench log. If one is OFF, see step 24.
+39. Open Notepad and click in it, so it has the focus.
+40. Press `Ctrl+Shift+1`. Expect the cabin mask to close, and the bench log to show `Masks: cabin OFF, wheel ON, button box ON`.
+41. Press `Ctrl+Shift+1` again. Expect the cabin mask to come back.
+42. Press `Ctrl+Shift+2` twice, about two seconds apart. Expect only the wheel to go and come back.
+43. Press `Ctrl+Shift+3` twice, about two seconds apart. Expect only the button box to go and come back.
+
+**The bench, with the launcher minimised**
+
+44. Minimise the launcher.
+45. Click in Notepad again.
+46. Press each of the three hotkeys once, about two seconds apart. Expect the three masks to go one by one.
+47. Press each of them once more. Expect the three masks to come back.
+48. Restore the launcher. Expect three ticked boxes, and `Button box switched on for games at ...` below them.
+49. Quit the bench with `Esc` in its console window.
+
+**iRacing, with the layer**
+
+50. Start iRacing with `.\srxr.exe launch iracing`. Leave the launcher open.
+51. Join a test drive and click into the game.
+52. Press `Ctrl+Shift+1`, `Ctrl+Shift+2`, `Ctrl+Shift+3`, then `Ctrl+Shift+2` again, about two seconds apart. Expect no change in the headset.
+53. In the launcher, click **Open logs folder** and open `SimRacingXR_Layer.log`. Search for `Mask switches:`. Expect one line from the game start, then one line for each press, in this order:
+
+    ```
+    Mask switches: cabin off, wheel on, button box on (from ...mask-switches.cfg)
+    Mask switches: cabin off, wheel off, button box on (from ...mask-switches.cfg)
+    Mask switches: cabin off, wheel off, button box off (from ...mask-switches.cfg)
+    Mask switches: cabin off, wheel on, button box off (from ...mask-switches.cfg)
+    ```
+
+    - Lines are missing and the boxes in the launcher didn't change: the hotkey never reached the launcher. Click a box instead and write down whether that gives a line.
+    - The boxes changed, but there is no `Mask switches:` line at all: an older layer is loaded.
+54. Quit iRacing normally.
+55. Copy `SimRacingXR_Layer.log` to `C:\SimRacingXR\it01\mask-switches\`.
+
+**The launcher remembers**
+
+56. Close the launcher.
+57. Start the launcher again. Expect **Wheel** ticked, **Cabin** and **Button box** not ticked. Take a screenshot.
+
+**Clean up**
+
+58. Do this even if a step failed: tick every box that isn't ticked. Expect three ticked boxes. Otherwise those masks stay off in later runs.
+
+**Pass when:** each hotkey switches only its own mask in the bench, also with the launcher minimised; each press in iRacing gives the right line in the layer log; and the launcher shows the same boxes after a restart.
 
 ## Fallback: the scripts, if the launcher fails
 

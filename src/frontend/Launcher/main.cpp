@@ -34,6 +34,7 @@ ID3D11RenderTargetView* gTarget = nullptr;
 bool gOccluded = false;
 UINT gResizeWidth = 0;
 UINT gResizeHeight = 0;
+srxr::frontend::LauncherApp* gApp = nullptr;  // set while the app exists, for WM_HOTKEY
 
 void createRenderTarget()
 {
@@ -116,7 +117,17 @@ LRESULT WINAPI wndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
             return 0;
         }
         break;
+    case WM_HOTKEY:
+        // Handled here, not in draw(): this also runs while the window is minimised or
+        // hidden (nothing is drawn) and while it is dragged (Windows runs the loop).
+        if (gApp != nullptr && gApp->onHotkey(static_cast<int>(wParam))) {
+            return 0;
+        }
+        break;
     case WM_DESTROY:
+        if (gApp != nullptr) {
+            gApp->releaseHotkeys();  // the window is gone when the app's destructor runs
+        }
         PostQuitMessage(0);
         return 0;
     default:
@@ -197,6 +208,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
                                                                  srxr::diagnostics::defaultLayerLogFile());
         auto app = std::make_unique<sf::LauncherApp>(hwnd, paths);
         app->setHeadlineFont(headline);
+        gApp = app.get();
 
         const float clear[4] = {0.10f, 0.10f, 0.11f, 1.0f};
         bool done = false;
@@ -237,6 +249,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int)
             const HRESULT hr = gSwapChain->Present(1, 0);
             gOccluded = hr == DXGI_STATUS_OCCLUDED;
         }
+        gApp = nullptr;
         // app (and its status thread) end here, before ImGui and the device.
     }
 

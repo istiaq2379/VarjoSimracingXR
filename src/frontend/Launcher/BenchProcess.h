@@ -5,7 +5,7 @@
 // disable variables are set only in the bench's own environment block, never in the
 // launcher's, never user-wide. stdout and stderr go to bench-console.log through one
 // inherited file handle (the only handle the bench inherits, apart from its console
-// input). The bench reads its keys (Esc quits, V, P, A, D) from a console, so the
+// input). The bench reads its keys (Esc quits, V, P, A, D, C, M, 1 to 3) from a console, so the
 // launcher gives it one: a console window that shows where the output goes and
 // passes keys to the bench; it closes when the bench exits. When that console can't
 // be made, the bench starts with a console of its own and no redirection (its keys
@@ -47,6 +47,10 @@ public:
     // Sends Esc to the bench's console, as a person pressing it: the bench quits
     // cleanly and the layer writes "OpenXR instance destroyed (ok)".
     bool sendEscape(std::string& error);
+
+    // Sends one key (Esc, a letter or a digit, as ASCII) to the bench's console, as a
+    // person pressing it. True means the key was delivered, not that the bench acted on it.
+    bool sendKey(char key, std::string& error);
 
     // TerminateProcess on the bench this launcher started, and nothing else. The
     // layer can't write its shutdown line, so the run log shows no clean shutdown.

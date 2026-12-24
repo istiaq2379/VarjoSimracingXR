@@ -29,6 +29,7 @@ Read [rules.md](v-model/rules.md) before any change, then the file of the phase 
 | [diagnostics.md](v-model/diagnostics.md) | Diagnostics tiers, CPU and GPU memory and performance (budgets), How it is measured |
 | [proof.md](v-model/proof.md) | Proof of a working change: screenshots, run log, run health summary |
 | [testing.md](v-model/testing.md) | Which file holds each test, When each level runs, Test environment, Open questions |
+| [m3-m4-mask-switch-hookup.md](v-model/m3-m4-mask-switch-hookup.md) | What the M3 and M4 branches need to use the mask switches and recenter after their rebase |
 | [agents.md](v-model/agents.md) | Development agents (job, folders, tests), Agent dependencies |
 
 ## Implementation phases and gates
