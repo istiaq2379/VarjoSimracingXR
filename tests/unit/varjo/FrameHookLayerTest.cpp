@@ -3243,8 +3243,11 @@ std::string rigJson(double boxWidth, bool boxOn, bool rimOn, double softM = 0.02
     return text;
 }
 
-constexpr uint32_t kDefaultRigVertices = 5 * 8;    // the built-in default: the test box, core and 4 soft rings
+constexpr uint32_t kDefaultRigVertices = 5 * 8;    // rigJson's test box at the default soft edge: core and 4 soft rings
 constexpr uint32_t kDefaultRigIndices = 5 * 36;
+// The built-in default (config/rig.json): the test box hard-edged (soft_m 0, 80b6a6b), the core only.
+constexpr uint32_t kBuiltInRigVertices = 8;
+constexpr uint32_t kBuiltInRigIndices = 36;
 }  // namespace
 
 class FrameHookMaskRig : public FrameHookMask
@@ -3297,22 +3300,21 @@ TEST_F(FrameHookMaskRig, UT15_BuiltInDefaultStartsTheRendererWithTheRigMeshAndTh
     ASSERT_FALSE(HasFatalFailure());
     const srxr_test::FakeRenderer& r = srxr_test::fakeRenderer();
     ASSERT_EQ(1, r.startCalls);
-    EXPECT_EQ(kDefaultRigVertices, r.startDesc.vertexCount);
-    EXPECT_EQ(kDefaultRigIndices, r.startDesc.indexCount);
+    EXPECT_EQ(kBuiltInRigVertices, r.startDesc.vertexCount);
+    EXPECT_EQ(kBuiltInRigIndices, r.startDesc.indexCount);
     EXPECT_EQ(static_cast<uint32_t>(srxr::kMaxMaskVertices), r.startDesc.vertexCapacity);
     EXPECT_EQ(static_cast<uint32_t>(srxr::kMaxMaskIndices), r.startDesc.indexCapacity);
     ASSERT_TRUE(r.startDesc.alphas != nullptr);
-    for (uint32_t k = 0; k < 5; ++k) {
-        for (uint32_t v = 8 * k; v < 8 * k + 8; ++v) EXPECT_NEAR(static_cast<float>(k) / 5.0f, r.meshAlphas[v], 1e-6f) << "vertex " << v;
-    }
+    // One shell, the core: real_world 1, so alpha 0 on every vertex.
+    for (uint32_t v = 0; v < kBuiltInRigVertices; ++v) EXPECT_NEAR(0.0f, r.meshAlphas[v], 1e-6f) << "vertex " << v;
     EXPECT_EQ(0, r.updateMeshCalls) << "the start mesh came with startSession";
     const srxr::FrameHookLayer::MaskStatus st = layer->maskStatus();
     EXPECT_TRUE(st.rigMasks);
     EXPECT_EQ(1u, st.meshPublishes);
     EXPECT_EQ(0u, st.rigReloads);
     EXPECT_EQ(0u, st.meshUploads);
-    EXPECT_EQ(kDefaultRigVertices, st.meshVertices);
-    EXPECT_EQ(kDefaultRigIndices, st.meshIndices);
+    EXPECT_EQ(kBuiltInRigVertices, st.meshVertices);
+    EXPECT_EQ(kBuiltInRigIndices, st.meshIndices);
     EXPECT_EQ(0u, st.boxPublishes) << "no live box with rig.json";
     EXPECT_GE(m_rig->reads(), 1);
     endGame(g);

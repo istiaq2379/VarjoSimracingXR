@@ -165,7 +165,7 @@ TEST(LayerMaskMesh, UT35_SoftRingsAreInflatedShellsWithRisingAlpha)
         float margin, soft, realWorld;
         uint32_t steps;
     };
-    const Case cases[] = {{0.0f, 0.02f, 1.0f, 4}, {0.01f, 0.03f, 0.5f, 3}, {-0.05f, 0.1f, 0.25f, 1}, {0.0f, 0.04f, 0.0f, 8}};
+    const Case cases[] = {{0.0f, 0.02f, 1.0f, 4}, {0.01f, 0.03f, 0.5f, 3}, {-0.05f, 0.1f, 0.25f, 1}, {0.0f, 0.04f, 0.1f, 8}};  // real_world 0 is skipped since 38899e3
     for (const Case& c : cases) {
         SCOPED_TRACE(testing::Message() << "margin " << c.margin << " soft " << c.soft << " steps " << c.steps << " real_world " << c.realWorld);
         const det::Vec3 half{0.3f, 0.175f, 0.2f};
@@ -572,7 +572,7 @@ TEST(RigMaskReading, UT35_MissingFileGivesTheBuiltInDefaultTestBox)
     const srxr::LayerMask& m = load.masks[0];
     EXPECT_EQ("rig rig_a/test_box", m.name);
     EXPECT_EQ(0.0f, m.marginM);
-    EXPECT_FLOAT_EQ(0.02f, m.softM);
+    EXPECT_FLOAT_EQ(0.0f, m.softM) << "the default is hard-edged since 80b6a6b";
     EXPECT_EQ(4u, m.softSteps);
     EXPECT_FLOAT_EQ(1.0f, m.realWorld);
     ASSERT_TRUE(std::holds_alternative<det::Box>(m.primitive));

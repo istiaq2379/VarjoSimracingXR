@@ -305,7 +305,7 @@ TEST_F(ConfigLoaderRig, UT18_MissingRequiredFieldIsNamedAtTheObjectThatLacksIt)
     expectRefused(t1, "/rigs/0/masks/0/size_m", mask, "box without size_m");
     const std::string t2 = replaceOnce(m_shipped, "  \"active_rig\": \"rig_a\",\n", "");
     expectRefused(t2, "/active_rig", positionOf(t2, "{"), "no active_rig at the top level");
-    const std::string t3 = replaceOnce(m_shipped, "\"edges\": { \"soft_m\": 0.02, \"steps\": 4 }", "\"edges\": { \"soft_m\": 0.02 }");
+    const std::string t3 = replaceOnce(m_shipped, "\"edges\": { \"soft_m\": 0.0, \"steps\": 4 }", "\"edges\": { \"soft_m\": 0.0 }");
     expectRefused(t3, "/rigs/0/edges/steps", positionOf(t3, "{ \"soft_m\""), "edges without steps");
 }
 
@@ -373,7 +373,7 @@ TEST_F(ConfigLoaderRig, UT18_CrlfFileNamesTheSameLineAndColumn)
     ASSERT_EQ(std::string::npos, lf.find('\r'));
     expectRefused(srxr_config_test::toCrlf(lf), "/rigs/0/masks/0/size_m/2", at, "CRLF, size 0");
     // A missing field: the object's position.
-    const std::string lf2 = replaceOnce(m_shipped, "\"edges\": { \"soft_m\": 0.02, \"steps\": 4 }", "\"edges\": { \"soft_m\": 0.02 }");
+    const std::string lf2 = replaceOnce(m_shipped, "\"edges\": { \"soft_m\": 0.0, \"steps\": 4 }", "\"edges\": { \"soft_m\": 0.0 }");
     expectRefused(srxr_config_test::toCrlf(lf2), "/rigs/0/edges/steps", positionOf(lf2, "{ \"soft_m\""), "CRLF, edges without steps");
     // Not JSON: the line of the LF file.
     const std::string lf3 = replaceOnce(m_shipped, "\"version\": 1,", "\"version\": 1");

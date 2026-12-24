@@ -523,7 +523,7 @@ TEST(RigConfigActiveMasks, UT01_PrimitivesAreInflatedByTheirMarginWithThePoseFro
     }
 }
 
-TEST(RigConfigActiveMasks, UT01_ShippedDefaultGivesTheM3TestBoxWithItsSoftEdge)
+TEST(RigConfigActiveMasks, UT01_ShippedDefaultGivesTheM3TestBoxHardEdged)
 {
     const srxr::config::json::ParseResult parsed = srxr::config::json::parse(srxr_config_test::shippedRigJson());
     ASSERT_TRUE(parsed.ok);
@@ -544,7 +544,7 @@ TEST(RigConfigActiveMasks, UT01_ShippedDefaultGivesTheM3TestBoxWithItsSoftEdge)
     EXPECT_NEAR(0.175, m.box.halfExtents.y, 1e-6);
     EXPECT_NEAR(0.2, m.box.halfExtents.z, 1e-6);
     EXPECT_FLOAT_EQ(0.0f, m.marginM);
-    EXPECT_FLOAT_EQ(0.02f, m.softM);
+    EXPECT_FLOAT_EQ(0.0f, m.softM) << "the default is hard-edged since 80b6a6b";
     EXPECT_EQ(4u, m.edgeSteps);
     EXPECT_FLOAT_EQ(1.0f, m.realWorld);
 }
