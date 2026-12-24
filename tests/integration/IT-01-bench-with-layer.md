@@ -104,13 +104,15 @@ This checks that the cabin, wheel and button box masks switch separately; it can
 
 ## Part F: the launcher's recenter hotkey (SR-04)
 
-It can be run alone. On this version it moves the rig only in the bench. In a game the layer counts the request, but it has no mask to move until M3.
+It can be run alone, once the layer is registered from this build (step 6). On this version it moves the rig only in the bench. In a game the layer counts the request, but it has no mask to move until M3.
 
 31. Start the launcher. The **Recenter** section shows `Hotkey: Ctrl+Alt+Home` and no red text. Click **Start with layer** and put the headset on.
 32. Sit in your driving position, look straight ahead and press the hotkey. Expect the rig to move to your head; the bench console shows `Recentred at ...`, and the layer log shows `Recenter request 1 received`.
 33. Minimise the launcher, turn about 45 degrees and press again. Expect the rig to follow and stay level. Restore the launcher: **Last request at** shows the time of that press.
 34. Click **Recenter now**. Expect the same result as the hotkey.
-35. In iRacing started with this layer, click into the game and press the hotkey. Nothing moves in the game. Expect one new `Recenter request` line in the layer log for each press; if none comes, iRacing blocks system hotkeys: write that down.
+35. This step does need iRacing: quit the bench first (Esc), then start it with `.\srxr.exe launch iracing` and join a test drive. Click into the game and press the hotkey a few times, a second apart. Nothing moves in the game. Expect one new `Recenter request` line in the layer log for each press.
+    - No line, and **Last request at** in the launcher didn't change: the hotkey never reached the launcher, so iRacing may block system hotkeys. Click **Recenter now** and write down whether that gives a line.
+    - No line, but the time did change: look for `Recenter requests on` in the layer log. If it is missing, an older layer is loaded.
 
 **Pass when:** the hotkey and the button move the rig in the bench, also with the launcher minimised, and each press in iRacing gives one line in the layer log.
 
