@@ -40,6 +40,9 @@ FrameHookSettings bootstrapFrameHookSettings()
     settings.recenterFile = &systemRecenterFile;
     settings.recenterPollMs = 250;            // quick enough for a key press; a check costs microseconds
     settings.recenterThread = true;
+    settings.maskSwitchesFile = &systemMaskSwitchesFile;
+    settings.maskSwitchPollMs = 250;          // as recenter
+    settings.maskSwitchThread = true;
     return settings;
 }
 }  // namespace srxr

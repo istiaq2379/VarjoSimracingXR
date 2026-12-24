@@ -32,3 +32,27 @@ The log then shows:
 Recenter requests on: a change of C:\Users\...\config\recenter.request is one request, checked every 250 ms
 Recenter request 1 received; this layer has no mask to move yet
 ```
+
+### Mask switches (the launcher's on/off switches)
+
+The layer reads which masks the person has switched on, but **it only logs them today**: it draws no mask yet.
+
+- **The file.** The launcher writes `%LOCALAPPDATA%\SimRacingXR\config\mask-switches.cfg`, one `key = value` per line. The keys are `cabin`, `wheel` and `button_box`, and the values are `on` and `off`. `#` starts a comment. A missing file or key means on.
+- **When it is read.** Once when the game creates its OpenXR instance, and again when the file's write time or size changes, checked every 250 ms. If the file is being replaced or can't be read, the last state stays and the next check tries again. If the file is missing at two checks in a row, every mask is on.
+- **What is ignored.** An unknown key, a bad value or a repeated key loses only its own line, with a warning in the log. A file over 4 KiB is refused and the last state stays.
+- **How it runs.** On its own small thread, like recenter, and joined when the instance is destroyed. It adds nothing to the per-frame calls. If it can't start, the log says so and the rest of the layer works as before.
+- **Settings.** The period is `maskSwitchPollMs` in `bootstrapFrameHookSettings` (0: the file is never read and every mask is on).
+
+The log then shows the state at the start, and one line for each change:
+
+```
+Mask switches: cabin on, wheel on, button box on (no file at C:\Users\...\config\mask-switches.cfg)
+Mask switches: cabin off, wheel on, button box on (from C:\Users\...\config\mask-switches.cfg)
+```
+
+#### What M3 and M4 do with this
+
+The frame path calls `FrameHookLayer::maskSwitches()` once per frame. It is one lock-free read.
+
+- **M3:** its single test box belongs to no group, so the switches don't touch it. Recenter moves the box whatever the switches say.
+- **M4:** a mask is drawn only when it is enabled in `rig.json` **and** its group's switch is on. The masks the rig owns are the cabin, the active wheel's masks are the wheel, and the active button box's masks are the button box.

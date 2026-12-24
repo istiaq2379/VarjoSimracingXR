@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <functional>
 
+#include "MaskSwitchWatcher.h"
 #include "RecenterWatcher.h"
 
 namespace srxr
@@ -23,6 +24,15 @@ struct FrameHookSettings {
     // true: the watcher polls on its own thread. false: no thread; a test calls
     // FrameHookLayer::pollRecenter() for one check.
     bool recenterThread = true;
+
+    // The launcher's mask switches (MaskSwitchWatcher.h): called once when the game's
+    // instance is created, for the switches file to read and watch. Empty, or one without
+    // both functions: every mask on (what a test gets unless it sets one).
+    std::function<MaskSwitchesFile()> maskSwitchesFile;
+    uint32_t maskSwitchPollMs = 0;  // how often that file is checked; 0: never read, every mask on
+    // true: the watcher polls on its own thread. false: no thread; a test calls
+    // FrameHookLayer::pollMaskSwitches() for one check.
+    bool maskSwitchThread = true;
 };
 
 // BOOTSTRAP ONLY. ConfigLoader and diagnostics.json don't exist yet (build step 2).
@@ -32,7 +42,8 @@ struct FrameHookSettings {
 // never the working directory), and timing is summarised
 // once a second, the plan's diagnostics row rate. Recenter requests come from
 // systemRecenterFile (%LOCALAPPDATA%\SimRacingXR\config\recenter.request), checked four
-// times a second. Replace with values read
+// times a second, and the mask switches from systemMaskSwitchesFile (mask-switches.cfg in
+// the same folder), checked as often. Replace with values read
 // through IF-06 once frontend-dev's ConfigLoader lands.
 FrameHookSettings bootstrapFrameHookSettings();
 }  // namespace srxr

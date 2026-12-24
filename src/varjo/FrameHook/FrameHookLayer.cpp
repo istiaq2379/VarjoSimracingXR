@@ -151,8 +151,12 @@ FrameHookLayer::FrameHookLayer(std::string layerName, FrameHookSettings settings
 {
 }
 
-// The watcher thread writes to m_log: join it before any member goes.
-FrameHookLayer::~FrameHookLayer() { stopRecenterWatcher(); }
+// The watcher threads write to m_log: join them before any member goes.
+FrameHookLayer::~FrameHookLayer()
+{
+    stopRecenterWatcher();
+    stopMaskSwitchWatcher();
+}
 
 XrResult FrameHookLayer::negotiate(const XrNegotiateLoaderInfo* loaderInfo, const char* layerName, XrNegotiateApiLayerRequest* request)
 {
@@ -262,6 +266,7 @@ XrResult FrameHookLayer::createApiLayerInstance(const XrInstanceCreateInfo* info
             return result;
         }
         startRecenterWatcher();  // never throws: without it there is only no recenter
+        startMaskSwitchWatcher();  // never throws either: at worst every mask counts as on
         m_instance.store(*instance, std::memory_order_release);
     } catch (...) {
         // Everything in here is noexcept: from here the function can only return result.
@@ -340,9 +345,72 @@ void FrameHookLayer::pollRecenter()
     }
 }
 
+void FrameHookLayer::startMaskSwitchWatcher() noexcept
+{
+    try {
+        if (!m_settings.maskSwitchesFile) {
+            return;  // no switches file (unit tests unless they set one)
+        }
+        if (m_settings.maskSwitchPollMs == 0) {
+            m_log.writeOutsideFrame("Mask switches not read (poll period 0): every mask is on");
+            return;
+        }
+        MaskSwitchesFile file = m_settings.maskSwitchesFile();
+        if (!file.stamp || !file.read) {
+            return;
+        }
+        auto watcher = std::make_unique<MaskSwitchWatcher>(std::move(file), m_maskSwitches);
+        // The state the game starts with: read here, so the first frame already has it.
+        for (const std::string& line : watcher->poll()) {
+            m_log.writeOutsideFrame("%s", line.c_str());
+        }
+        if (m_settings.maskSwitchThread) {
+            std::string error;
+            if (!watcher->start(m_settings.maskSwitchPollMs, [this](const std::string& line) { m_log.writeOutsideFrame("%s", line.c_str()); }, error)) {
+                m_log.writeOutsideFrame("Mask switches: changes from now on are not seen (the watcher thread did not start: %s)", error.c_str());
+                return;
+            }
+        }
+        std::lock_guard<std::mutex> lock(m_maskSwitchMutex);
+        m_maskSwitchWatcher = std::move(watcher);
+    } catch (...) {
+        noteCaughtException(EntryPoint::CreateApiLayerInstance);
+        try {
+            m_log.writeOutsideFrame("Mask switches: changes from now on are not seen (setting up the watcher failed with an exception)");
+        } catch (...) {
+        }
+    }
+}
+
+void FrameHookLayer::stopMaskSwitchWatcher() noexcept
+{
+    std::unique_ptr<MaskSwitchWatcher> watcher;
+    try {
+        std::lock_guard<std::mutex> lock(m_maskSwitchMutex);
+        watcher = std::move(m_maskSwitchWatcher);
+    } catch (...) {
+        // Locking failed: nothing to take. The watcher's own destructor still joins it.
+    }
+    if (watcher) {
+        watcher->stop();  // wakes and joins the thread outside m_maskSwitchMutex
+    }
+    m_maskSwitches.store(0, std::memory_order_release);  // the next instance starts from its own read
+}
+
+void FrameHookLayer::pollMaskSwitches()
+{
+    std::lock_guard<std::mutex> lock(m_maskSwitchMutex);
+    if (m_maskSwitchWatcher) {
+        for (const std::string& line : m_maskSwitchWatcher->poll()) {
+            m_log.writeOutsideFrame("%s", line.c_str());
+        }
+    }
+}
+
 void FrameHookLayer::stepAside(const char* cause) noexcept
 {
     stopRecenterWatcher();
+    stopMaskSwitchWatcher();
     m_nextWaitFrame.store(nullptr, std::memory_order_release);
     m_nextEndFrame.store(nullptr, std::memory_order_release);
     m_nextDestroyInstance.store(nullptr, std::memory_order_release);
@@ -581,7 +649,9 @@ void FrameHookLayer::teardown(XrInstance instance, XrResult destroyResult)
             std::lock_guard<std::mutex> timerLock(m_timerMutex);
             m_timer.reset();
         }
-        stopRecenterWatcher();  // before the log stops: the watcher writes to it
+        // Before the log stops: the watchers write to it.
+        stopRecenterWatcher();
+        stopMaskSwitchWatcher();
         // Stop the writer before returning: the loader may unload this DLL right after.
         try {
             m_log.writeOutsideFrame("OpenXR instance destroyed (%s); layer idle", XR_SUCCEEDED(destroyResult) ? "ok" : "the runtime returned an error");

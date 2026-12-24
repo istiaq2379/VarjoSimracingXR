@@ -41,6 +41,8 @@ add_library(srxr_framehook STATIC
     FrameHook/FrameHookSettings.cpp
     FrameHook/FrameTimer.cpp
     FrameHook/LayerLog.cpp
+    FrameHook/MaskSwitches.cpp
+    FrameHook/MaskSwitchWatcher.cpp
     FrameHook/RecenterWatcher.cpp)
 target_include_directories(srxr_framehook PUBLIC
     "${CMAKE_CURRENT_SOURCE_DIR}/FrameHook"
