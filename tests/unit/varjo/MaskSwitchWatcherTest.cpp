@@ -765,6 +765,23 @@ TEST_F(FrameHookMaskSwitches, UT15_ItsThreadFollowsAChangeAndEndsWithTheInstance
     EXPECT_TRUE(layer->maskSwitches() == kEveryMaskOn);
 }
 
+TEST_F(FrameHookMaskSwitches, UT15_WhenTheDllCannotBeKeptLoadedTheSwitchesAreReadOnceWithoutAThread)
+{
+    m_settings.maskSwitchThread = true;
+    m_settings.pinModule = []() noexcept { return false; };
+    m_file.write("cabin = off\n");
+    auto layer = makeLayer();
+    const XrInstance instance = create(*layer);
+    const int reads = m_file.reads();
+    m_file.write("wheel = off\n");
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    EXPECT_EQ(reads, m_file.reads());
+    EXPECT_TRUE(layer->maskSwitches() == (MaskSwitches{false, true, true}));
+
+    EXPECT_EQ(XR_SUCCESS, layer->destroyInstance(instance));
+    EXPECT_EQ(1u, srxr_test::linesContaining(srxr_test::readLines(m_settings.logFile), "can't be kept loaded").size());
+}
+
 TEST_F(FrameHookMaskSwitches, UT15_SwitchedOffOrIncompleteSettingsMeanEveryMaskOn)
 {
     m_file.write("cabin = off\n");
