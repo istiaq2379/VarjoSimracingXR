@@ -27,8 +27,8 @@ MaskSwitchesRead readSwitchesFile(const std::filesystem::path& file)
         return out;
     }
     std::string text(kMaskSwitchesMaxBytes + 1, '\0');  // before the handle, so a throw can't leak it
-    // Delete sharing, which std::ifstream doesn't ask for: without it the launcher can't
-    // replace the file while it is open here.
+    // Full sharing, so other programs can use the file meanwhile. Windows can still refuse
+    // to replace it while it is open here; the launcher tries again (WinUtil's replaceFile).
     const HANDLE handle = CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
         FILE_ATTRIBUTE_NORMAL, nullptr);
     if (handle == INVALID_HANDLE_VALUE) {

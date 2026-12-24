@@ -52,7 +52,8 @@ struct MaskSwitchesFile {
 };
 
 // %LOCALAPPDATA%\SimRacingXR\config\mask-switches.cfg (always missing on other platforms
-// or without LOCALAPPDATA). Reading it never blocks the launcher from replacing it.
+// or without LOCALAPPDATA). A replace can fail while it is
+// being read, for a moment and only after a change; the launcher tries again.
 MaskSwitchesFile systemMaskSwitchesFile();
 
 class MaskSwitchWatcher
