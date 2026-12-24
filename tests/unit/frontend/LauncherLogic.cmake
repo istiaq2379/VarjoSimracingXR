@@ -16,7 +16,8 @@ set(SRXR_FRONTEND_BUILD_APP OFF CACHE BOOL "" FORCE)  # only srxr_launcher_logic
 add_subdirectory("${SRXR_REPO_ROOT}/src/frontend" "${CMAKE_CURRENT_BINARY_DIR}/src-frontend" EXCLUDE_FROM_ALL)
 
 add_executable(ut_frontend_launcherlogic
-    "${CMAKE_CURRENT_LIST_DIR}/LauncherLogicTest.cpp")
+    "${CMAKE_CURRENT_LIST_DIR}/LauncherLogicTest.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/MaskSwitchFileTest.cpp")
 target_link_libraries(ut_frontend_launcherlogic PRIVATE srxr_launcher_logic GTest::gtest_main)
 srxr_unit_test_warnings(ut_frontend_launcherlogic)
 

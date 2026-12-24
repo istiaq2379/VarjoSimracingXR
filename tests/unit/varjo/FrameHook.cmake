@@ -12,6 +12,8 @@ add_executable(ut_varjo_framehook
     "${CMAKE_CURRENT_LIST_DIR}/FrameHookLayerTest.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/FrameTimerTest.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/LayerLogTest.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/MaskSwitchesTest.cpp"
+    "${CMAKE_CURRENT_LIST_DIR}/MaskSwitchWatcherTest.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/FakeNextLayer.cpp"
     "${CMAKE_CURRENT_LIST_DIR}/FrameHookTestSupport.cpp")
 target_link_libraries(ut_varjo_framehook PRIVATE srxr_framehook GTest::gtest_main)
