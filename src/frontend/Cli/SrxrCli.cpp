@@ -482,7 +482,8 @@ GameListResult parseGameList(std::string_view text)
         result.error = check.error();
         return result;
     };
-    if (!check.onlyKnownMembers(root, "", {"$schema", "version", "games"})) {
+    // recenter belongs to SimRacingXR_Launcher (RecenterHotkey), which checks it.
+    if (!check.onlyKnownMembers(root, "", {"$schema", "version", "games", "recenter"})) {
         return done();
     }
     std::string schemaRef;

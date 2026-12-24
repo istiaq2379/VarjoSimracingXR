@@ -1,8 +1,8 @@
 # SimRacingXR_Launcher
 
-Owner: frontend-dev. Milestone M1: the bench runs on the Varjo XR-4 with our OpenXR API layer loaded. Plan IDs: IF-09 (status and run log from diagnostics), IF-10 (layer registration and the per-process enable variable), IT-01 (bench with the layer), and groundwork for the ConfigEditor (same Dear ImGui Win32 + D3D11 setup).
+Owner: frontend-dev. Milestone M1: the bench runs on the Varjo XR-4 with our OpenXR API layer loaded. Plan IDs: IF-09 (status and run log from diagnostics), IF-10 (layer registration and the per-process enable variable), IT-01 (bench with the layer), and groundwork for the ConfigEditor (same Dear ImGui Win32 + D3D11 setup). The recenter hotkey serves SR-04, SR-14 and UT-36.
 
-A small window that shows at a glance whether the **Varjo XR-4** is running and whether **SimRacingXR** is running, registers the layer, starts the bench with or without it, and writes the run log a pull request carries.
+A small window that shows at a glance whether the **Varjo XR-4** is running and whether **SimRacingXR** is running, registers the layer, starts the bench with or without it, recenters with its own hotkey, and writes the run log a pull request carries.
 
 ## Where it looks
 
@@ -23,6 +23,7 @@ Per-user data goes under `%LOCALAPPDATA%\SimRacingXR` (the temp folder when LOCA
 | `logs\bench-console.log` | The bench's stdout and stderr, truncated at each start; the run before is kept as `bench-console.prev.log` (if that move fails twice, 250 ms apart, a warning says the previous log is overwritten) |
 | `logs\SimRacingXR_Layer.log` | The layer's own log (written by the layer, read here) |
 | `logs\run-YYYYMMDD-HHMMSS.log` | Run logs written by the launcher (UTC time stamp) |
+| `config\recenter.request` | One line, replaced at each recenter request (UTC time and a counter); the layer watches it (`.tmp`: a write in progress) |
 
 ## The window, top to bottom
 
@@ -66,7 +67,33 @@ The bench runs in `%LOCALAPPDATA%\SimRacingXR\bench`. Its stdout and stderr go t
 
 Two read-only boxes show the last 30 lines of the bench console log and of the layer log.
 
-### 4. Run log (IF-09, "Proof of a working change")
+### 4. Recenter (SR-04, SR-14, UT-36)
+
+SimRacingXR's own recenter. Its key is separate from the game's recenter key and is meant to work while the game or the bench has focus: the launcher registers it with Windows (`RegisterHotKey`), so no keyboard code runs in the game.
+
+| Control | What it does |
+| --- | --- |
+| **Recenter now** | Sends one recenter request, as the hotkey does. |
+| Hotkey | The active combination, `Ctrl+Alt+Home` by default. In red instead: why there is none. |
+| Last request at | Local time of the last request that was sent, and where it went. The launcher can't see whether it was applied. In red below it: the layer's request file could not be written, or the bench did not get its key, each on its own line. |
+
+**What it does today.** The launcher must stay open (minimised is fine).
+
+- **In a bench started from this launcher:** look straight ahead and press it; the rig moves to your head. The launcher sends the bench its own recentre key (C), and the bench console log shows `Recentred at ...`, or `Recentre ignored: the head is not tracked`. A bench started another way doesn't get the key; press C in its console window.
+- **In a game:** the request reaches the layer (one from this build or later), but the layer has no mask to move until milestone M3.
+
+**The request.** Each one replaces `%LOCALAPPDATA%\SimRacingXR\config\recenter.request` in one step (`recenter.request.tmp`, then `MoveFileExW` with `MOVEFILE_REPLACE_EXISTING`; a sharing violation or access denied is tried again, 3 tries 10 ms apart). Any change of the file's write time or size is a request; the layer ignores the content. A failed write is not tried again later, since a late recenter would surprise. Holding the key down sends one request. In the code, `LauncherApp::requestRecenter()` does all of this and knows nothing about hotkeys; the button calls it, and so does `LauncherApp::onHotkey(id)`, which gets every `WM_HOTKEY`.
+
+**Changing the key.** Set `recenter.hotkey` in `launcher.json` and start the launcher again. The launcher looks in `%LOCALAPPDATA%\SimRacingXR\config\launcher.json` first, then in `config\launcher.json` beside the exe; a file without a `recenter` section is skipped. An srxr from before this setting refuses a `launcher.json` that has it.
+
+- Write names joined by `+`, in any case: `Ctrl`, `Alt`, `Shift`, `Win`, and exactly one key of `A`-`Z`, `0`-`9`, `F1`-`F24`, `Home`, `End`, `PageUp`, `PageDown`, `Insert`, `Delete`, `Up`, `Down`, `Left`, `Right`, `Space`, `Numpad0`-`Numpad9`.
+- At least one of `Ctrl`, `Alt` or `Win` is needed, so a plain driving key can't be taken from the game. `F13`-`F24` can stand alone: ordinary keyboards don't have them, but a Stream Deck or wheel software can send them.
+- `Numpad` keys need NumLock on, and are refused together with `Shift` (Windows then sends the arrow and Home keys instead). `Ctrl+Alt+Delete` is refused.
+- Pick a combination that the game doesn't use: a game that reads the keyboard directly may still see it.
+
+A bad value, or a combination already taken, shows an error that names the file and the field or the combination; only the hotkey is off then, and **Recenter now** still works.
+
+### 5. Run log (IF-09, "Proof of a working change")
 
 | Control | What it does |
 | --- | --- |
@@ -85,9 +112,11 @@ For a pull request, copy the run log to `tests/results/runs/<branch with / as ->
 | File | What | Platform |
 | --- | --- | --- |
 | `LauncherLogic.{h,cpp}` | Bundle paths, the bench's environment block, command line and console header, headlines, run log checks and header | Portable C++17, unit-testable (`srxr_launcher_logic`) |
+| `FileAccess.{h,cpp}` | Reading a file and replacing one in one step, behind seams | Portable C++17, unit-testable (`srxr_launcher_logic`) |
+| `RecenterHotkey.{h,cpp}` | The recenter request file's path and text, the hotkey's text, and the `recenter` section of launcher.json with its lookup | Portable C++17, unit-testable (`srxr_recenter_logic`) |
 | `StatusWorker.{h,cpp}` | The once-a-second status query on its own thread | Windows |
 | `BenchProcess.{h,cpp}` | Starting, quitting and force-stopping the bench | Windows |
-| `WinUtil.{h,cpp}` | UTF-8/UTF-16, environment, file times, Explorer, clipboard | Windows |
+| `WinUtil.{h,cpp}` | UTF-8/UTF-16, environment, file times, atomic file replace, the system hotkey, Explorer, clipboard | Windows |
 | `LauncherApp.{h,cpp}` | The ImGui window | Windows |
 | `main.cpp` | Win32 window, D3D11 device, ImGui loop | Windows |
 
@@ -100,6 +129,6 @@ cmake -S src/frontend -B build/frontend -A x64 -DSRXR_BUILD_COMMIT=<short sha> -
 cmake --build build/frontend --config Release --target SimRacingXR_Launcher srxr_runlog
 ```
 
-The exe is `build/frontend/Release/SimRacingXR_Launcher.exe`; `srxr_runlog.exe` is in `build/frontend/diagnostics/Release/`. On other platforms the project builds only `srxr_launcher_logic`.
+The exe is `build/frontend/Release/SimRacingXR_Launcher.exe`, with `config\launcher.json` beside it (copied by srxr's build, which the launcher's build runs first); `srxr_runlog.exe` is in `build/frontend/diagnostics/Release/`. On other platforms the project builds only the portable libraries (`srxr_launcher_logic`, `srxr_cli_logic`, `srxr_recenter_logic`).
 
 Built this way (src/frontend as the top-level project), every target uses the static C++ runtime (`/MT`, `/MTd` in Debug), so both exes run on a rig whatever `msvcp140.dll` it has: a VS 17.10 or later build against the DLL runtime crashes in `std::mutex` with an older one. When tests/unit adds this folder, the runtime is left to it (`/MD`, matching GoogleTest).

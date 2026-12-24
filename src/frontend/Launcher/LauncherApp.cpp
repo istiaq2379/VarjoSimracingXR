@@ -90,6 +90,16 @@ void logBox(const char* id, const std::string& text, bool exists, const std::fil
     ImGui::EndChild();
 }
 
+std::string localTimeText(std::time_t time)
+{
+    std::tm local{};
+    char text[16] = {};
+    if (localtime_s(&local, &time) != 0 || std::strftime(text, sizeof(text), "%H:%M:%S", &local) == 0) {
+        return "unknown time";
+    }
+    return text;
+}
+
 bool writeFile(const std::filesystem::path& file, const std::string& text)
 {
     std::ofstream out(file, std::ios::out | std::ios::trunc | std::ios::binary);
@@ -114,6 +124,26 @@ LauncherApp::LauncherApp(void* hwnd, LauncherPaths paths)
       worker_(StatusInputs{paths.layerManifest, paths.benchConsoleLog, paths.layerLog})
 {
     applyPaths();
+
+    const std::filesystem::path root = win::dataRoot();
+    recenterFile_ = recenter::requestFilePath(root);
+    recenterConfig_ = recenter::loadRecenterConfig(root, paths_.launcherDir, isFileStd, readTextFileStd);
+    if (!recenterConfig_.ok) {
+        recenterHotkeyError_ = "No recenter hotkey: " + recenterConfig_.error;
+    } else {
+        std::string error;
+        recenterHotkeyActive_ = win::registerHotkey(hwnd_, kRecenterHotkeyId, recenterConfig_.hotkey, error);
+        if (!recenterHotkeyActive_) {
+            recenterHotkeyError_ = "Can't use the recenter hotkey " + recenter::toString(recenterConfig_.hotkey) + ": " + error +
+                                   ". Change recenter.hotkey in " + pathToUtf8(recenterConfig_.source) +
+                                   " and start the launcher again.";
+        }
+    }
+}
+
+LauncherApp::~LauncherApp()
+{
+    releaseRecenterHotkey();
 }
 
 void LauncherApp::applyPaths()
@@ -142,6 +172,7 @@ void LauncherApp::draw()
     drawStatus(s);
     drawRegistration(s);
     drawBench(s);
+    drawRecenter();
     drawRunLog(s);
 
     ImGui::Separator();
@@ -435,7 +466,101 @@ void LauncherApp::drawBench(const StatusSnapshot& s)
     logBox("Layer log", s.layerLogTail, s.layerLogExists, paths_.layerLog);
 }
 
-// ---- 4. Run log ---------------------------------------------------------------
+// ---- 4. Recenter ----------------------------------------------------------------
+//
+// SimRacingXR's own recenter, separate from the game's. The launcher only sends requests:
+// recenter.request for the layer, and the recentre key for a bench it started. It can't
+// see whether either was applied.
+
+bool LauncherApp::onHotkey(int id)
+{
+    switch (id) {
+    case kRecenterHotkeyId:
+        requestRecenter();
+        return true;
+    default:
+        return false;
+    }
+}
+
+void LauncherApp::requestRecenter()
+{
+    constexpr char kBenchRecentreKey = 'c';  // the bench's own key (varjo-openxr/simracingxr/main.cpp)
+
+    const std::time_t now = std::time(nullptr);
+    const std::string at = localTimeText(now);
+    ++recenterCounter_;
+    recenterWriteError_.clear();
+    recenterBenchError_.clear();
+    std::string sentTo;
+
+    // The layer. A failed write is not tried again later: a recenter long after the key
+    // press would surprise.
+    std::string error;
+    if (recenterFile_.empty()) {
+        recenterWriteError_ = "Recenter request at " + at + " not written for the layer: LOCALAPPDATA and the temp folder are both unset.";
+    } else if (!writeFileAtomic(recenterFile_, recenter::requestText(now, recenterCounter_), win::replaceFile, error)) {
+        recenterWriteError_ = "Recenter request at " + at + " not written for the layer (" + pathToUtf8(recenterFile_) + "): " +
+                              error + ". Try again.";
+    } else {
+        sentTo = "request file written for the layer";
+    }
+
+    // The bench, when this launcher started one and it still runs.
+    bench_.poll();
+    if (bench_.running()) {
+        std::string benchError;
+        if (!bench_.sendKey(kBenchRecentreKey, benchError)) {
+            recenterBenchError_ = "Recenter request at " + at + " not sent to the bench: " + benchError;
+        } else {
+            sentTo += std::string(sentTo.empty() ? "" : "; ") + "C sent to the bench (the bench console shows the result)";
+        }
+    }
+    if (!sentTo.empty()) {
+        recenterInfo_ = "Last request at " + at + ": " + sentTo + ".";
+    }
+}
+
+void LauncherApp::releaseRecenterHotkey()
+{
+    if (recenterHotkeyActive_) {
+        win::unregisterHotkey(hwnd_, kRecenterHotkeyId);
+        recenterHotkeyActive_ = false;
+    }
+}
+
+void LauncherApp::drawRecenter()
+{
+    if (!ImGui::CollapsingHeader("Recenter", ImGuiTreeNodeFlags_DefaultOpen)) {
+        return;
+    }
+    if (ImGui::Button("Recenter now")) {
+        requestRecenter();
+    }
+    if (recenterHotkeyActive_) {
+        ImGui::SameLine();
+        ImGui::Text("Hotkey: %s", recenter::toString(recenterConfig_.hotkey).c_str());
+    } else if (!recenterHotkeyError_.empty()) {
+        wrappedColored(kRed, recenterHotkeyError_);
+        for (const std::string& note : recenterConfig_.notes) {
+            wrappedColored(kGrey, note);
+        }
+    }
+    if (!recenterInfo_.empty()) {
+        wrapped(recenterInfo_);
+    }
+    if (!recenterWriteError_.empty()) {
+        wrappedColored(kRed, recenterWriteError_);
+    }
+    if (!recenterBenchError_.empty()) {
+        wrappedColored(kRed, recenterBenchError_);
+    }
+    wrappedColored(kGrey, "The launcher must stay open (minimised is fine). In a bench started from this launcher: look straight "
+                          "ahead, and the rig moves to your head. In a game the request reaches the layer (from this build or "
+                          "later), but the layer has no mask to move until milestone M3.");
+}
+
+// ---- 5. Run log ---------------------------------------------------------------
 
 void LauncherApp::writeRunLog(const StatusSnapshot& s, const std::vector<std::string>& acceptedWarnings)
 {

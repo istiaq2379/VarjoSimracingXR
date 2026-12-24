@@ -14,5 +14,8 @@
       "mustNotBeRunning": ["iRacingUI.exe", "iRacingSim64DX11.exe"],
       "note": "srxr starts the iRacing UI, which starts the sim; the sim inherits the layer's variable. Choose OpenXR as the VR mode in iRacing. Paths unverified until the rig test (IT-02)."
     }
-  ]
+  ],
+  "recenter": {
+    "hotkey": "Ctrl+Alt+Home"
+  }
 }
