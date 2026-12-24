@@ -5,7 +5,7 @@
 // disable variables are set only in the bench's own environment block, never in the
 // launcher's, never user-wide. stdout and stderr go to bench-console.log through one
 // inherited file handle (the only handle the bench inherits, apart from its console
-// input). The bench reads its keys (Esc quits, V, P, A, D, M, 1 to 3) from a console, so the
+// input). The bench reads its keys (Esc quits, V, P, A, D, C, M, 1 to 3) from a console, so the
 // launcher gives it one: a console window that shows where the output goes and
 // passes keys to the bench; it closes when the bench exits. When that console can't
 // be made, the bench starts with a console of its own and no redirection (its keys

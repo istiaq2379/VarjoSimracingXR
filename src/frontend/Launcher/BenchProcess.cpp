@@ -55,7 +55,7 @@ HANDLE allocateKeyConsole(const std::filesystem::path& consoleLog, std::vector<s
         warnings.push_back("Can't allocate a console for the bench's keys: " + win::errorText(GetLastError()));
         return nullptr;
     }
-    SetConsoleTitleW(L"SimRacingXR bench - keys: Esc quits, V view offset, P passthrough, A anchor, D delete anchors, "
+    SetConsoleTitleW(L"SimRacingXR bench - keys: Esc quits, V view offset, P passthrough, A anchor, D delete anchors, C recentre, "
                      L"M masks, 1 cabin, 2 wheel, 3 button box");
     {
         ScopedHandle out(CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
@@ -63,7 +63,7 @@ HANDLE allocateKeyConsole(const std::filesystem::path& consoleLog, std::vector<s
         if (out.h) {
             const std::wstring note =
                 L"SimRacingXR bench (started by SimRacingXR_Launcher)\r\n"
-                L"Click here and press keys for the bench: Esc quits cleanly; V, P, A, D as in the bench.\r\n"
+                L"Click here and press keys for the bench: Esc quits cleanly; V, P, A, D and C (recentre) as in the bench.\r\n"
                 L"M switches all masks between see-through and solid; 1 cabin, 2 wheel, 3 button box mask on or off.\r\n"
                 L"Its output goes to " + consoleLog.wstring() + L" and the launcher shows it.\r\n"
                 L"Closing this window ends the bench without a clean shutdown.\r\n";
