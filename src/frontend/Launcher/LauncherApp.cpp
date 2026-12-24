@@ -123,6 +123,7 @@ LauncherApp::LauncherApp(void* hwnd, LauncherPaths paths)
         testMaskThrottle_.setInterval(testMaskConfig_.config.writeIntervalMs);
         readTestMaskFile();
     }
+
 }
 
 void LauncherApp::applyPaths()
@@ -152,6 +153,7 @@ void LauncherApp::draw()
     drawRegistration(s);
     drawBench(s);
     drawTestMask();
+
     drawRunLog(s);
 
     ImGui::Separator();
@@ -419,6 +421,7 @@ void LauncherApp::drawBench(const StatusSnapshot& s)
     logBox("Bench console", s.benchConsoleTail, s.benchConsoleExists, paths_.benchConsoleLog);
     logBox("Layer log", s.layerLogTail, s.layerLogExists, paths_.layerLog);
 }
+
 
 // ---- 4. Test mask (M3) ------------------------------------------------------------
 //

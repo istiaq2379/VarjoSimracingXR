@@ -27,6 +27,7 @@ Per-user data goes under `%LOCALAPPDATA%\SimRacingXR` (the temp folder when LOCA
 
 It reads the Test mask panel's ranges and defaults from `launcher.json`, looked for where srxr looks: `%LOCALAPPDATA%\SimRacingXR\config\launcher.json`, then `config\launcher.json` beside the exe (the build puts srxr's copy there). A copy without a `testMaskPanel` section is skipped for the next, so an older personal copy doesn't hide the bundled one; a broken copy is refused, not skipped.
 
+
 ## The window, top to bottom
 
 ### 1. Status
@@ -95,6 +96,7 @@ Below the sliders, grey lines show the exact values written (`box_size_m = ...`)
 
 ### 5. Run log (IF-09, "Proof of a working change")
 
+
 | Control | What it does |
 | --- | --- |
 | Varjo Base version | Prefilled from the status (`n/a` when unknown); edit it if needed ("Use detected" puts the detected one back). |
@@ -117,6 +119,7 @@ For a pull request, copy the run log to `tests/results/runs/<branch with / as ->
 | `StatusWorker.{h,cpp}` | The once-a-second status query on its own thread | Windows |
 | `BenchProcess.{h,cpp}` | Starting, quitting and force-stopping the bench | Windows |
 | `WinUtil.{h,cpp}` | UTF-8/UTF-16, environment, file times, atomic file replace, Explorer, clipboard | Windows |
+
 | `LauncherApp.{h,cpp}` | The ImGui window | Windows |
 | `main.cpp` | Win32 window, D3D11 device, ImGui loop | Windows |
 
@@ -130,5 +133,6 @@ cmake --build build/frontend --config Release --target SimRacingXR_Launcher srxr
 ```
 
 The exe is `build/frontend/Release/SimRacingXR_Launcher.exe`, with `config\launcher.json` beside it (copied by srxr's build, which the launcher's build runs first); `srxr_runlog.exe` is in `build/frontend/diagnostics/Release/`. On other platforms the project builds only the portable libraries (`srxr_launcher_logic`, `srxr_cli_logic`, `srxr_test_mask_logic`).
+
 
 Built this way (src/frontend as the top-level project), every target uses the static C++ runtime (`/MT`, `/MTd` in Debug), so both exes run on a rig whatever `msvcp140.dll` it has: a VS 17.10 or later build against the DLL runtime crashes in `std::mutex` with an older one. When tests/unit adds this folder, the runtime is left to it (`/MD`, matching GoogleTest).

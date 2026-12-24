@@ -17,6 +17,7 @@ project(SimRacingXRFrontend VERSION 0.1.0 LANGUAGES CXX)
 # Static C++ runtime (/MT, /MTd in Debug) for every target of a standalone build:
 # srxr_openxr, srxr_diagnostics, srxr_diagnostics_win, srxr_runlog, srxr_launcher_logic,
 # srxr_cli_logic, srxr_test_mask_logic, srxr_imgui, SimRacingXR_Launcher and srxr. A launcher built with VS 17.10 or later against
+
 # the DLL runtime crashes in std::mutex when the rig has an older msvcp140.dll. Set
 # before any add_subdirectory or FetchContent, since each target takes the value it
 # sees when it is created. Left alone when a parent project (tests/unit, whose
@@ -84,6 +85,7 @@ srxr_frontend_warnings(srxr_test_mask_logic)
 
 if(NOT SRXR_FRONTEND_BUILD_APP)
     message(STATUS "SimRacingXR front end: SRXR_FRONTEND_BUILD_APP is OFF; only srxr_launcher_logic, srxr_cli_logic and srxr_test_mask_logic are built.")
+
     return()
 endif()
 if(NOT WIN32)
@@ -147,6 +149,7 @@ add_executable(SimRacingXR_Launcher WIN32
     Launcher/WinUtil.cpp)
 target_link_libraries(SimRacingXR_Launcher PRIVATE
     srxr_test_mask_logic srxr_cli_logic srxr_launcher_logic srxr_openxr srxr_diagnostics srxr_diagnostics_win srxr_imgui shell32 user32 advapi32)
+
 target_compile_definitions(SimRacingXR_Launcher PRIVATE
     UNICODE _UNICODE NOMINMAX WIN32_LEAN_AND_MEAN
     SRXR_LAUNCHER_VERSION="${SimRacingXRFrontend_VERSION}"

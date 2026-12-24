@@ -3,6 +3,7 @@
   "$id": "https://simracingxr.local/schemas/launcher.schema.json",
   "title": "SimRacingXR launcher settings and game list (launcher.json)",
   "description": "The games srxr can start with the SimRacingXR OpenXR layer (milestone M2, M8d; SR-14). Read from %LOCALAPPDATA%\\SimRacingXR\\config\\launcher.json, else from config\\launcher.json beside srxr.exe. games.json and GameProfiles (M13, UT-17) replace this list later. testMaskPanel holds the slider ranges and defaults of SimRacingXR_Launcher's Test mask (M3) panel, read from the first of the same two files that has the section.",
+
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "games"],
@@ -21,6 +22,7 @@
       "minItems": 1,
       "description": "One entry per game. Ids must be unique (srxr checks this; JSON Schema can't).",
       "items": { "$ref": "#/$defs/game" }
+
     },
     "testMaskPanel": {
       "$ref": "#/$defs/testMaskPanel",
@@ -104,6 +106,7 @@
         }
       }
     },
+
     "fileName": {
       "type": "string",
       "minLength": 1,

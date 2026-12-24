@@ -1,5 +1,6 @@
 SimRacingXR rig bundle, commit @COMMIT@, branch @BRANCH@ (milestones M1 to M3, tests IT-01 to IT-03)
 
+
 SimRacingXR_Launcher.exe  status lights, layer registration, bench start, run log
 srxr.exe                  command-line launcher: srxr list, srxr launch iracing (M2)
 config\launcher.json      srxr's game list (schema in schemas\launcher.schema.json) (copy to %LOCALAPPDATA%\SimRacingXR\config to change a path)
@@ -63,3 +64,4 @@ IT-03 in brief (M3, after IT-02 passes; close iRacing fully, including its tray 
    Send a short clip or before/after screenshots of the Hole size change.
 Full checklist and what to send back:
 @REPO_URL@/blob/@COMMIT_FULL@/tests/integration/IT-03-first-hole-in-iracing.md
+

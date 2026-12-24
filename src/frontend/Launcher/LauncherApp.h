@@ -13,6 +13,7 @@
 #include "TestMaskFile.h"
 #include "TestMaskPanelConfig.h"
 
+
 #include <memory>
 #include <optional>
 #include <string>
@@ -46,12 +47,12 @@ private:
     void drawBench(const StatusSnapshot& s);
     void drawTestMask();
     void drawRunLog(const StatusSnapshot& s);
-
     void startBench(const StatusSnapshot& s, LayerMode mode);
     void writeRunLog(const StatusSnapshot& s, const std::vector<std::string>& acceptedWarnings);
     void applyPaths();
     void readTestMaskFile();   // (re)reads test-mask.cfg into the sliders, dropping unwritten changes
     bool writeTestMaskFile();  // merges the sliders' values into test-mask.cfg now; false when it failed
+
 
     void* hwnd_;
     LauncherPaths paths_;
