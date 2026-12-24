@@ -304,6 +304,10 @@ void FrameHookLayer::startRecenterWatcher() noexcept
         }
         auto watcher = std::make_unique<RecenterWatcher>(file.stamp, m_recenterRequests);
         if (m_settings.recenterThread) {
+            if (!m_settings.pinModule()) {
+                m_log.writeOutsideFrame("Recenter off (the layer's DLL can't be kept loaded, so the watcher thread is not started)");
+                return;
+            }
             std::string error;
             if (!watcher->start(m_settings.recenterPollMs, [this](const std::string& line) { m_log.writeOutsideFrame("%s", line.c_str()); }, error)) {
                 m_log.writeOutsideFrame("Recenter unavailable (the watcher thread did not start: %s)", error.c_str());
@@ -365,6 +369,10 @@ void FrameHookLayer::startMaskSwitchWatcher() noexcept
             m_log.writeOutsideFrame("%s", line.c_str());
         }
         if (m_settings.maskSwitchThread) {
+            if (!m_settings.pinModule()) {
+                m_log.writeOutsideFrame("Mask switches: changes from now on are not seen (the layer's DLL can't be kept loaded, so the watcher thread is not started)");
+                return;
+            }
             std::string error;
             if (!watcher->start(m_settings.maskSwitchPollMs, [this](const std::string& line) { m_log.writeOutsideFrame("%s", line.c_str()); }, error)) {
                 m_log.writeOutsideFrame("Mask switches: changes from now on are not seen (the watcher thread did not start: %s)", error.c_str());

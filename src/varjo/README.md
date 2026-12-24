@@ -17,6 +17,8 @@ Registration is openxr-integration-dev's (IF-10). For build step 3 the manifest 
 
 If the layer's setup fails, it hooks nothing for that run and every call goes straight through. It does this when it can't open its log (normally `%LOCALAPPDATA%\SimRacingXR\logs\SimRacingXR_Layer.log`), when the next layer or runtime has no `xrDestroyInstance`, or when its setup throws. The cause and the log path go to the debugger output, which DebugView shows. An exception caught in any call is reported once in the log (and in the debugger output, except from xrWaitFrame and xrEndFrame, where that could stall a frame), then counted in the log's summary line; the game always gets the downstream result.
 
+Once a watcher thread (recenter or mask switches, below) is about to start, the DLL stays loaded until the game's process ends, even if the OpenXR loader unloads it. This keeps a thread from waking in unloaded code, which would crash the game, when OpenXR is dropped without `xrDestroyInstance`. If the DLL can't be kept loaded, neither thread starts and the log says so: recenter is off, and the mask switches are read only when the game creates its OpenXR instance.
+
 ### Recenter requests (the launcher's hotkey)
 
 The layer receives the launcher's recenter requests, but **it doesn't move anything yet**: it draws no mask today. Moving a mask in front of the driver comes with M3. For now the layer counts each request and logs it, so you can check that the launcher's hotkey reaches the game.

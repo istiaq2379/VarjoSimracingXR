@@ -41,6 +41,11 @@
 // switch until M3 and M4. If it can't be set up, only later changes, or at worst all the
 // switches, are lost (every mask then counts as on); the game and recenter go on.
 //
+// The DLL stays loaded until the process ends once a watcher thread is about to start: it
+// is pinned first (ModulePin.h), so it can't be unloaded under a running thread when the
+// xrDestroyInstance hook that joins the threads never runs. If it can't be pinned, neither thread
+// starts: recenter is off, and the mask switches are read only when the instance is created.
+//
 // SR-11: the game's calls and results always pass through unchanged. If the
 // layer's own setup fails (the log can't be opened, xrDestroyInstance can't be
 // found downstream, or anything throws), it steps aside for that instance and

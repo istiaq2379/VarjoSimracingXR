@@ -5,6 +5,7 @@
 #include <functional>
 
 #include "MaskSwitchWatcher.h"
+#include "ModulePin.h"
 #include "RecenterWatcher.h"
 
 namespace srxr
@@ -33,6 +34,10 @@ struct FrameHookSettings {
     // true: the watcher polls on its own thread. false: no thread; a test calls
     // FrameHookLayer::pollMaskSwitches() for one check.
     bool maskSwitchThread = true;
+
+    // Called before either watcher thread starts; false: neither starts (ModulePin.h).
+    // Not called for a watcher without a thread. A test sets its own to make it fail.
+    bool (*pinModule)() noexcept = &pinThisModule;
 };
 
 // BOOTSTRAP ONLY. ConfigLoader and diagnostics.json don't exist yet (build step 2).
