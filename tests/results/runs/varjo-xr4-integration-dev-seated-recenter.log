@@ -1,0 +1,907 @@
+﻿SimRacingXR local run log (Windows PC Gunner2379, local build, not CI)
+commit=1b8f1e5 (rebased onto main 911de14) branch=varjo-xr4-integration-dev/seated-recenter date=2026-12-24T15:23:13Z
+toolchain: VS 2022 Build Tools msvc_tools=14.44.35207 cmake=4.4.4
+
+--- API layer check (Release) ---
+layer Release: SimRacingXR_Layer.dll (288768 bytes), manifest XR_APILAYER_SIMRACINGXR_framehook -> .\SimRacingXR_Layer.dll, enable_environment=ENABLE_XR_APILAYER_SIMRACINGXR_FRAMEHOOK, disable_environment=DISABLE_XR_APILAYER_SIMRACINGXR_FRAMEHOOK
+layer Release: exports xrNegotiateLoaderApiLayerInterface
+layer Release: loads KERNEL32.dll
+layer_check=PASS
+
+--- Builds (Release) ---
+bench SimRacingXR.exe: built
+layer SimRacingXR_Layer.dll: built
+launcher SimRacingXR_Launcher.exe, srxr.exe, srxr_runlog.exe: built
+
+--- Unit tests, Release (ctest) ---
+Test project E:/Repo/VarjoSimracingXR/build/unit
+        Start   1: LayerDispatch.UT24_NegotiationWithMockLoaderSucceeds
+  1/431 Test   #1: LayerDispatch.UT24_NegotiationWithMockLoaderSucceeds .................................   Passed    0.05 sec
+        Start   2: LayerDispatch.UT24_CreateInstancePassesNextLinkOnAndCreateInfoUnchanged
+  2/431 Test   #2: LayerDispatch.UT24_CreateInstancePassesNextLinkOnAndCreateInfoUnchanged ..............   Passed    0.05 sec
+        Start   3: LayerDispatch.UT24_UnhookedCallReachesNextLayerUnchanged
+  3/431 Test   #3: LayerDispatch.UT24_UnhookedCallReachesNextLayerUnchanged .............................   Passed    0.06 sec
+        Start   4: LayerDispatch.UT24_MissingExtensionIsNotEnabledAndIsLogged
+  4/431 Test   #4: LayerDispatch.UT24_MissingExtensionIsNotEnabledAndIsLogged ...........................***Skipped   0.07 sec
+        Start   5: LayerDispatch.UT24_AfterSetupFailureEveryCallPassesStraightThrough
+  5/431 Test   #5: LayerDispatch.UT24_AfterSetupFailureEveryCallPassesStraightThrough ...................   Passed    0.06 sec
+        Start   6: LayerDispatch.UT24_StepsAsideWhenNextLayerLacksDestroyInstance
+  6/431 Test   #6: LayerDispatch.UT24_StepsAsideWhenNextLayerLacksDestroyInstance .......................   Passed    0.06 sec
+        Start   7: LayerDispatch.UT24_StepsAsideWhenSetupThrows
+  7/431 Test   #7: LayerDispatch.UT24_StepsAsideWhenSetupThrows .........................................   Passed    0.05 sec
+        Start   8: LayerDispatch.UT27_RefusesWrongLayerName
+  8/431 Test   #8: LayerDispatch.UT27_RefusesWrongLayerName .............................................   Passed    0.05 sec
+        Start   9: LayerDispatch.UT27_RefusesWrongLoaderInfoStruct
+  9/431 Test   #9: LayerDispatch.UT27_RefusesWrongLoaderInfoStruct ......................................   Passed    0.06 sec
+        Start  10: LayerDispatch.UT27_RefusesWrongRequestStruct
+ 10/431 Test  #10: LayerDispatch.UT27_RefusesWrongRequestStruct .........................................   Passed    0.06 sec
+        Start  11: LayerDispatch.UT27_RefusesInterfaceRangeWithoutVersion1
+ 11/431 Test  #11: LayerDispatch.UT27_RefusesInterfaceRangeWithoutVersion1 ..............................   Passed    0.05 sec
+        Start  12: LayerDispatch.UT27_ClampsLayerApiVersionToLoaderOnFullVersion
+ 12/431 Test  #12: LayerDispatch.UT27_ClampsLayerApiVersionToLoaderOnFullVersion ........................   Passed    0.05 sec
+        Start  13: LayerDispatch.UT27_AcceptsNewerLargerCreateInfoAndChainsIt
+ 13/431 Test  #13: LayerDispatch.UT27_AcceptsNewerLargerCreateInfoAndChainsIt ...........................   Passed    0.06 sec
+        Start  14: LayerDispatch.UT27_NextLayerGetsWholeLargerCreateInfo
+ 14/431 Test  #14: LayerDispatch.UT27_NextLayerGetsWholeLargerCreateInfo ................................   Passed    0.06 sec
+        Start  15: LayerDispatch.UT27_NextLayerGetsWholeCreateInfoBeyondTheStackCopy
+ 15/431 Test  #15: LayerDispatch.UT27_NextLayerGetsWholeCreateInfoBeyondTheStackCopy ....................   Passed    0.06 sec
+        Start  16: LayerDispatch.UT27_LookupBeforeAnyInstanceIsHandleInvalid
+ 16/431 Test  #16: LayerDispatch.UT27_LookupBeforeAnyInstanceIsHandleInvalid ............................   Passed    0.05 sec
+        Start  17: LayerDispatch.UT27_NoExceptionLeavesTheLayer
+ 17/431 Test  #17: LayerDispatch.UT27_NoExceptionLeavesTheLayer .........................................   Passed    0.06 sec
+        Start  18: LayerDispatch.UT27_CaughtExceptionsAreCountedAndFirstPerEntryPointLoggedOnce
+ 18/431 Test  #18: LayerDispatch.UT27_CaughtExceptionsAreCountedAndFirstPerEntryPointLoggedOnce .........   Passed    0.29 sec
+        Start  19: LayerDispatch.UT27_RefusesBadLayerCreateInfo
+ 19/431 Test  #19: LayerDispatch.UT27_RefusesBadLayerCreateInfo .........................................   Passed    0.05 sec
+        Start  20: LayerDispatch.UT27_SecondInstancePassesThroughUntouched
+ 20/431 Test  #20: LayerDispatch.UT27_SecondInstancePassesThroughUntouched ..............................   Passed    0.05 sec
+        Start  21: LayerDispatch.UT27_SetupFailureOnSecondInstanceLeavesFirstHooked
+ 21/431 Test  #21: LayerDispatch.UT27_SetupFailureOnSecondInstanceLeavesFirstHooked .....................   Passed    0.05 sec
+        Start  22: LayerDispatch.UT27_EachInstanceKeepsItsOwnNextChain
+ 22/431 Test  #22: LayerDispatch.UT27_EachInstanceKeepsItsOwnNextChain ..................................   Passed    0.06 sec
+        Start  23: LayerDispatch.UT27_ReusedHandleGetsTheNewInstancesChain
+ 23/431 Test  #23: LayerDispatch.UT27_ReusedHandleGetsTheNewInstancesChain ..............................   Passed    0.05 sec
+        Start  24: LayerDispatch.UT27_DestroyPassesThroughThenNextInstanceIsHookedAgain
+ 24/431 Test  #24: LayerDispatch.UT27_DestroyPassesThroughThenNextInstanceIsHookedAgain .................   Passed    0.06 sec
+        Start  25: LayerDispatch.UT27_FailedCreatePassesErrorAndTracksNothing
+ 25/431 Test  #25: LayerDispatch.UT27_FailedCreatePassesErrorAndTracksNothing ...........................   Passed    0.05 sec
+        Start  26: FrameHook.UT15_HookedFramePassesThroughUnchanged
+ 26/431 Test  #26: FrameHook.UT15_HookedFramePassesThroughUnchanged .....................................   Passed    0.06 sec
+        Start  27: FrameHook.UT15_SteppedAsideFrameGoesStraightToRuntime
+ 27/431 Test  #27: FrameHook.UT15_SteppedAsideFrameGoesStraightToRuntime ................................   Passed    0.06 sec
+        Start  28: FrameHook.UT15_RendererErrorFallsBackToPassThrough
+ 28/431 Test  #28: FrameHook.UT15_RendererErrorFallsBackToPassThrough ...................................***Skipped   0.05 sec
+        Start  29: FrameHook.UT28_LogsOneSummaryPerClosedWindowAndKeepsSetupLines
+ 29/431 Test  #29: FrameHook.UT28_LogsOneSummaryPerClosedWindowAndKeepsSetupLines .......................   Passed    0.69 sec
+        Start  30: FrameHook.UT28_LayerTimePerFrameIncludesTheWaitCall
+ 30/431 Test  #30: FrameHook.UT28_LayerTimePerFrameIncludesTheWaitCall ..................................   Passed    0.64 sec
+        Start  31: FrameHook.UT28_WaitAndEndFrameOnTwoThreadsAddUp
+ 31/431 Test  #31: FrameHook.UT28_WaitAndEndFrameOnTwoThreadsAddUp ......................................   Passed    0.08 sec
+        Start  32: FrameHook.UT28_HookedFramesDontAllocateAfterWarmUp
+ 32/431 Test  #32: FrameHook.UT28_HookedFramesDontAllocateAfterWarmUp ...................................   Passed    0.06 sec
+        Start  33: FrameTimer.UT25_WindowClosesWhenDisplaySpanReachesWindow
+ 33/431 Test  #33: FrameTimer.UT25_WindowClosesWhenDisplaySpanReachesWindow .............................   Passed    0.05 sec
+        Start  34: FrameTimer.UT25_WindowClosesWhenFullWithoutDroppingSamples
+ 34/431 Test  #34: FrameTimer.UT25_WindowClosesWhenFullWithoutDroppingSamples ...........................   Passed    0.05 sec
+        Start  35: FrameTimer.UT25_SamplesBeyondABufferAreDroppedAndCounted
+ 35/431 Test  #35: FrameTimer.UT25_SamplesBeyondABufferAreDroppedAndCounted .............................   Passed    0.05 sec
+        Start  36: FrameTimer.UT25_StatsAreMeanNearestRankP99AndMax
+ 36/431 Test  #36: FrameTimer.UT25_StatsAreMeanNearestRankP99AndMax .....................................   Passed    0.05 sec
+        Start  37: FrameTimer.UT25_PerFrameOwnTimeIsEndPlusItsWaitWithNearestRankP99
+ 37/431 Test  #37: FrameTimer.UT25_PerFrameOwnTimeIsEndPlusItsWaitWithNearestRankP99 ....................   Passed    0.05 sec
+        Start  38: FrameTimer.UT25_ClosingFramesOwnTimeCountsInTheNextWindow
+ 38/431 Test  #38: FrameTimer.UT25_ClosingFramesOwnTimeCountsInTheNextWindow ............................   Passed    0.05 sec
+        Start  39: FrameTimer.UT25_UnpairedWaitIsReplacedByTheNextWait
+ 39/431 Test  #39: FrameTimer.UT25_UnpairedWaitIsReplacedByTheNextWait ..................................   Passed    0.05 sec
+        Start  40: FrameTimer.UT25_EndWithoutWaitCountsOnlyItsOwnTime
+ 40/431 Test  #40: FrameTimer.UT25_EndWithoutWaitCountsOnlyItsOwnTime ...................................   Passed    0.05 sec
+        Start  41: FrameTimer.UT25_FullPerFrameBufferClosesTheWindow
+ 41/431 Test  #41: FrameTimer.UT25_FullPerFrameBufferClosesTheWindow ....................................   Passed    0.05 sec
+        Start  42: FrameTimer.UT25_StatsWithNoSamplesAreZero
+ 42/431 Test  #42: FrameTimer.UT25_StatsWithNoSamplesAreZero ............................................   Passed    0.05 sec
+        Start  43: FrameTimer.UT25_NegativeDurationsCountAsZero
+ 43/431 Test  #43: FrameTimer.UT25_NegativeDurationsCountAsZero .........................................   Passed    0.05 sec
+        Start  44: FrameTimer.UT25_CountsMissedFramesBetweenDisplayTimes
+ 44/431 Test  #44: FrameTimer.UT25_CountsMissedFramesBetweenDisplayTimes ................................   Passed    0.05 sec
+        Start  45: FrameTimer.UT25_MissedFramesCarryAcrossWindows
+ 45/431 Test  #45: FrameTimer.UT25_MissedFramesCarryAcrossWindows .......................................   Passed    0.05 sec
+        Start  46: FrameTimer.UT25_ResetClearsWindowAndMissedHistory
+ 46/431 Test  #46: FrameTimer.UT25_ResetClearsWindowAndMissedHistory ....................................   Passed    0.05 sec
+        Start  47: FrameTimer.UT25_AddCallsDontAllocate
+ 47/431 Test  #47: FrameTimer.UT25_AddCallsDontAllocate .................................................   Passed    0.05 sec
+        Start  48: LayerLog.UT26_WritesFormattedLinesInOrder
+ 48/431 Test  #48: LayerLog.UT26_WritesFormattedLinesInOrder ............................................   Passed    0.06 sec
+        Start  49: LayerLog.UT26_StopWritesEveryQueuedLine
+ 49/431 Test  #49: LayerLog.UT26_StopWritesEveryQueuedLine ..............................................   Passed    0.07 sec
+        Start  50: LayerLog.UT26_WriteOutsideFrameNeverDropsWhileTheQueueHasRoom
+ 50/431 Test  #50: LayerLog.UT26_WriteOutsideFrameNeverDropsWhileTheQueueHasRoom ........................   Passed    0.16 sec
+        Start  51: LayerLog.UT26_WriteOutsideFrameDropsAndCountsWhenStoppedOrFull
+ 51/431 Test  #51: LayerLog.UT26_WriteOutsideFrameDropsAndCountsWhenStoppedOrFull .......................   Passed    0.08 sec
+        Start  52: LayerLog.UT26_LineArrivingDuringStopIsWrittenOrCounted
+ 52/431 Test  #52: LayerLog.UT26_LineArrivingDuringStopIsWrittenOrCounted ...............................   Passed   14.84 sec
+        Start  53: LayerLog.UT26_DropsAndCountsLinesWhenStopped
+ 53/431 Test  #53: LayerLog.UT26_DropsAndCountsLinesWhenStopped .........................................   Passed    0.05 sec
+        Start  54: LayerLog.UT26_DropsAndCountsLinesWhenQueueFull
+ 54/431 Test  #54: LayerLog.UT26_DropsAndCountsLinesWhenQueueFull .......................................   Passed    0.07 sec
+        Start  55: LayerLog.UT26_StopIsSafeTwiceAndWhenNeverStarted
+ 55/431 Test  #55: LayerLog.UT26_StopIsSafeTwiceAndWhenNeverStarted .....................................   Passed    0.05 sec
+        Start  56: LayerLog.UT26_StartFailsAndStaysStoppedWhenFileCantBeOpened
+ 56/431 Test  #56: LayerLog.UT26_StartFailsAndStaysStoppedWhenFileCantBeOpened ..........................   Passed    0.05 sec
+        Start  57: LayerLog.UT26_StartCreatesFolderAndTruncatesFile
+ 57/431 Test  #57: LayerLog.UT26_StartCreatesFolderAndTruncatesFile .....................................   Passed    0.06 sec
+        Start  58: LayerLog.UT26_RestartsAfterStop
+ 58/431 Test  #58: LayerLog.UT26_RestartsAfterStop ......................................................   Passed    0.06 sec
+        Start  59: LayerLog.UT26_LongLineIsCutNotSplit
+ 59/431 Test  #59: LayerLog.UT26_LongLineIsCutNotSplit ..................................................   Passed    0.06 sec
+        Start  60: LayerLog.UT26_ZeroQueueLinesIsTreatedAsOne
+ 60/431 Test  #60: LayerLog.UT26_ZeroQueueLinesIsTreatedAsOne ...........................................   Passed    0.06 sec
+        Start  61: LayerLog.UT26_WriteDoesntAllocate
+ 61/431 Test  #61: LayerLog.UT26_WriteDoesntAllocate ....................................................   Passed    0.05 sec
+        Start  62: SeatedAnchor.UT11_IdentityHeadGivesIdentityOrientation
+ 62/431 Test  #62: SeatedAnchor.UT11_IdentityHeadGivesIdentityOrientation ...............................   Passed    0.05 sec
+        Start  63: SeatedAnchor.UT11_YawIsKept
+ 63/431 Test  #63: SeatedAnchor.UT11_YawIsKept ..........................................................   Passed    0.05 sec
+        Start  64: SeatedAnchor.UT11_PitchAndRollAreDropped
+ 64/431 Test  #64: SeatedAnchor.UT11_PitchAndRollAreDropped .............................................   Passed    0.05 sec
+        Start  65: SeatedAnchor.UT11_LookingStraightDownGivesYawZero
+ 65/431 Test  #65: SeatedAnchor.UT11_LookingStraightDownGivesYawZero ....................................   Passed    0.05 sec
+        Start  66: SeatedAnchor.UT11_ComposeWithIdentityIsUnchanged
+ 66/431 Test  #66: SeatedAnchor.UT11_ComposeWithIdentityIsUnchanged .....................................   Passed    0.06 sec
+        Start  67: SeatedAnchor.UT11_ComposeRotatesThenTranslates
+ 67/431 Test  #67: SeatedAnchor.UT11_ComposeRotatesThenTranslates .......................................   Passed    0.05 sec
+        Start  68: SeatedAnchor.UT11_InverseUndoesPose
+ 68/431 Test  #68: SeatedAnchor.UT11_InverseUndoesPose ..................................................   Passed    0.05 sec
+        Start  69: SeatedAnchor.UT11_RigStaysPutWhenOnlyTheHeadMoves
+ 69/431 Test  #69: SeatedAnchor.UT11_RigStaysPutWhenOnlyTheHeadMoves ....................................   Passed    0.05 sec
+        Start  70: SeatedAnchor.UT11_HubSitsBelowAndInFrontOfTheHead
+ 70/431 Test  #70: SeatedAnchor.UT11_HubSitsBelowAndInFrontOfTheHead ....................................   Passed    0.05 sec
+        Start  71: KeyQueue.UT10_KeysComeOutInOrder
+ 71/431 Test  #71: KeyQueue.UT10_KeysComeOutInOrder .....................................................   Passed    0.05 sec
+        Start  72: KeyQueue.UT10_FullQueueDropsExtraKeys
+ 72/431 Test  #72: KeyQueue.UT10_FullQueueDropsExtraKeys ................................................   Passed    0.06 sec
+        Start  73: LayerManifest.UT29_ValidManifestGivesEveryField
+ 73/431 Test  #73: LayerManifest.UT29_ValidManifestGivesEveryField ......................................   Passed    0.05 sec
+        Start  74: LayerManifest.UT29_EnableEnvironmentAndDescriptionAreOptional
+ 74/431 Test  #74: LayerManifest.UT29_EnableEnvironmentAndDescriptionAreOptional ........................   Passed    0.05 sec
+        Start  75: LayerManifest.UT29_EachRequiredFieldMissingIsRefused
+ 75/431 Test  #75: LayerManifest.UT29_EachRequiredFieldMissingIsRefused .................................   Passed    0.05 sec
+        Start  76: LayerManifest.UT29_RequiredFieldThatIsNotAStringIsRefused
+ 76/431 Test  #76: LayerManifest.UT29_RequiredFieldThatIsNotAStringIsRefused ............................   Passed    0.06 sec
+        Start  77: LayerManifest.UT29_MissingApiLayerObjectIsRefused
+ 77/431 Test  #77: LayerManifest.UT29_MissingApiLayerObjectIsRefused ....................................   Passed    0.06 sec
+        Start  78: LayerManifest.UT29_TextThatIsNotValidJsonIsRefusedWithoutThrowing
+ 78/431 Test  #78: LayerManifest.UT29_TextThatIsNotValidJsonIsRefusedWithoutThrowing ....................   Passed    0.06 sec
+        Start  79: LayerManifest.UT29_JsonEscapesAreDecoded
+ 79/431 Test  #79: LayerManifest.UT29_JsonEscapesAreDecoded .............................................   Passed    0.06 sec
+        Start  80: LayerRegistrationTest.UT29_ReadManifestFromFile
+ 80/431 Test  #80: LayerRegistrationTest.UT29_ReadManifestFromFile ......................................   Passed    0.07 sec
+        Start  81: LayerRegistrationTest.UT29_ReadMissingManifestIsRefusedWithoutThrowing
+ 81/431 Test  #81: LayerRegistrationTest.UT29_ReadMissingManifestIsRefusedWithoutThrowing ...............   Passed    0.06 sec
+        Start  82: LayerRegistrationTest.UT29_RelativeLibraryPathResolvesBesideTheManifest
+ 82/431 Test  #82: LayerRegistrationTest.UT29_RelativeLibraryPathResolvesBesideTheManifest ..............   Passed    0.08 sec
+        Start  83: LayerRegistrationTest.UT29_AbsoluteLibraryPathIsKeptAsWritten
+ 83/431 Test  #83: LayerRegistrationTest.UT29_AbsoluteLibraryPathIsKeptAsWritten ........................   Passed    0.06 sec
+        Start  84: LayerRegistrationTest.UT29_BareLibraryFileNameIsRefused
+ 84/431 Test  #84: LayerRegistrationTest.UT29_BareLibraryFileNameIsRefused ..............................   Passed    0.06 sec
+        Start  85: LayerRegistrationTest.UT29_LibraryFileIsResolvedEvenWhenItDoesNotExist
+ 85/431 Test  #85: LayerRegistrationTest.UT29_LibraryFileIsResolvedEvenWhenItDoesNotExist ...............   Passed    0.05 sec
+        Start  86: LayerRegistrationTest.UT29_WindowsBackslashLibraryPathResolvesBesideTheManifest
+ 86/431 Test  #86: LayerRegistrationTest.UT29_WindowsBackslashLibraryPathResolvesBesideTheManifest ......   Passed    0.05 sec
+        Start  87: LayerRegistrationTest.UT29_EmptyKeyIsNotRegistered
+ 87/431 Test  #87: LayerRegistrationTest.UT29_EmptyKeyIsNotRegistered ...................................   Passed    0.05 sec
+        Start  88: LayerRegistrationTest.UT29_OtherLayersDoNotCount
+ 88/431 Test  #88: LayerRegistrationTest.UT29_OtherLayersDoNotCount .....................................   Passed    0.05 sec
+        Start  89: LayerRegistrationTest.UT29_ThisManifestWithDwordZeroIsRegisteredHere
+ 89/431 Test  #89: LayerRegistrationTest.UT29_ThisManifestWithDwordZeroIsRegisteredHere .................   Passed    0.06 sec
+        Start  90: LayerRegistrationTest.UT29_QueryDoesNotNeedTheManifestFile
+ 90/431 Test  #90: LayerRegistrationTest.UT29_QueryDoesNotNeedTheManifestFile ...........................   Passed    0.06 sec
+        Start  91: LayerRegistrationTest.UT29_EntryNameDifferingOnlyInCaseIsRegisteredHere
+ 91/431 Test  #91: LayerRegistrationTest.UT29_EntryNameDifferingOnlyInCaseIsRegisteredHere ..............   Passed    0.05 sec
+        Start  92: LayerRegistrationTest.UT29_RelativeManifestPathMatchesTheAbsoluteEntry
+ 92/431 Test  #92: LayerRegistrationTest.UT29_RelativeManifestPathMatchesTheAbsoluteEntry ...............   Passed    0.06 sec
+        Start  93: LayerRegistrationTest.UT29_NonZeroDataIsRegisteredDisabled
+ 93/431 Test  #93: LayerRegistrationTest.UT29_NonZeroDataIsRegisteredDisabled ...........................   Passed    0.06 sec
+        Start  94: LayerRegistrationTest.UT29_NonDwordValueIsRegisteredDisabled
+ 94/431 Test  #94: LayerRegistrationTest.UT29_NonDwordValueIsRegisteredDisabled .........................   Passed    0.06 sec
+        Start  95: LayerRegistrationTest.UT29_AnotherCopyOnlyIsRegisteredElsewhere
+ 95/431 Test  #95: LayerRegistrationTest.UT29_AnotherCopyOnlyIsRegisteredElsewhere ......................   Passed    0.05 sec
+        Start  96: LayerRegistrationTest.UT29_OtherCopiesAreListedNextToRegisteredHere
+ 96/431 Test  #96: LayerRegistrationTest.UT29_OtherCopiesAreListedNextToRegisteredHere ..................   Passed    0.05 sec
+        Start  97: LayerRegistrationTest.UT29_OtherCopiesAreListedNextToRegisteredDisabled
+ 97/431 Test  #97: LayerRegistrationTest.UT29_OtherCopiesAreListedNextToRegisteredDisabled ..............   Passed    0.05 sec
+        Start  98: LayerRegistrationTest.UT29_UnreadableKeyIsQueryFailedWithItsError
+ 98/431 Test  #98: LayerRegistrationTest.UT29_UnreadableKeyIsQueryFailedWithItsError ....................   Passed    0.05 sec
+        Start  99: LayerRegistrationTest.UT29_RegisterAddsThisManifestEnabled
+ 99/431 Test  #99: LayerRegistrationTest.UT29_RegisterAddsThisManifestEnabled ...........................   Passed    0.06 sec
+        Start 100: LayerRegistrationTest.UT29_RegisterEnablesADisabledEntry
+100/431 Test #100: LayerRegistrationTest.UT29_RegisterEnablesADisabledEntry .............................   Passed    0.06 sec
+        Start 101: LayerRegistrationTest.UT29_RegisterRemovesEveryOtherCopyAndKeepsOtherLayers
+101/431 Test #101: LayerRegistrationTest.UT29_RegisterRemovesEveryOtherCopyAndKeepsOtherLayers ..........   Passed    0.07 sec
+        Start 102: LayerRegistrationTest.UT29_RegisterOverAnEntryInAnotherCaseLeavesOneEnabledEntry
+102/431 Test #102: LayerRegistrationTest.UT29_RegisterOverAnEntryInAnotherCaseLeavesOneEnabledEntry .....   Passed    0.06 sec
+        Start 103: LayerRegistrationTest.UT29_RegisterTwiceIsTheSameAsOnce
+103/431 Test #103: LayerRegistrationTest.UT29_RegisterTwiceIsTheSameAsOnce ..............................   Passed    0.05 sec
+        Start 104: LayerRegistrationTest.UT29_RegisterRefusesAMissingManifest
+104/431 Test #104: LayerRegistrationTest.UT29_RegisterRefusesAMissingManifest ...........................   Passed    0.05 sec
+        Start 105: LayerRegistrationTest.UT29_RegisterRefusesAnInvalidManifest
+105/431 Test #105: LayerRegistrationTest.UT29_RegisterRefusesAnInvalidManifest ..........................   Passed    0.06 sec
+        Start 106: LayerRegistrationTest.UT29_RegisterRefusesWhenTheLibraryIsMissing
+106/431 Test #106: LayerRegistrationTest.UT29_RegisterRefusesWhenTheLibraryIsMissing ....................   Passed    0.06 sec
+        Start 107: LayerRegistrationTest.UT29_RegisterRefusesABareLibraryFileName
+107/431 Test #107: LayerRegistrationTest.UT29_RegisterRefusesABareLibraryFileName .......................   Passed    0.06 sec
+        Start 108: LayerRegistrationTest.UT29_RegisterRefusesAManifestWithoutEnableEnvironment
+108/431 Test #108: LayerRegistrationTest.UT29_RegisterRefusesAManifestWithoutEnableEnvironment ..........   Passed    0.06 sec
+        Start 109: LayerRegistrationTest.UT29_RegisterWithoutEnableEnvironmentWhenAsked
+109/431 Test #109: LayerRegistrationTest.UT29_RegisterWithoutEnableEnvironmentWhenAsked .................   Passed    0.06 sec
+        Start 110: LayerRegistrationTest.UT29_RegisterReportsAFailedWrite
+110/431 Test #110: LayerRegistrationTest.UT29_RegisterReportsAFailedWrite ...............................   Passed    0.06 sec
+        Start 111: LayerRegistrationTest.UT29_RegisterReportsAnUnreadableKey
+111/431 Test #111: LayerRegistrationTest.UT29_RegisterReportsAnUnreadableKey ............................   Passed    0.06 sec
+        Start 112: LayerRegistrationTest.UT29_UnregisterRemovesThisEntryOnly
+112/431 Test #112: LayerRegistrationTest.UT29_UnregisterRemovesThisEntryOnly ............................   Passed    0.05 sec
+        Start 113: LayerRegistrationTest.UT29_UnregisterAllRemovesEverySimRacingXREntry
+113/431 Test #113: LayerRegistrationTest.UT29_UnregisterAllRemovesEverySimRacingXREntry .................   Passed    0.06 sec
+        Start 114: LayerRegistrationTest.UT29_UnregisterRemovesAnEntryInAnotherCase
+114/431 Test #114: LayerRegistrationTest.UT29_UnregisterRemovesAnEntryInAnotherCase .....................   Passed    0.05 sec
+        Start 115: LayerRegistrationTest.UT29_UnregisterWorksWhenTheManifestIsGone
+115/431 Test #115: LayerRegistrationTest.UT29_UnregisterWorksWhenTheManifestIsGone ......................   Passed    0.06 sec
+        Start 116: LayerRegistrationTest.UT29_UnregisterWithNothingToRemoveSucceeds
+116/431 Test #116: LayerRegistrationTest.UT29_UnregisterWithNothingToRemoveSucceeds .....................   Passed    0.05 sec
+        Start 117: LayerRegistrationTest.UT29_UnregisterReportsAFailedDelete
+117/431 Test #117: LayerRegistrationTest.UT29_UnregisterReportsAFailedDelete ............................   Passed    0.06 sec
+        Start 118: LayerRegistrationPath.UT29_RegistrationPathIsAbsoluteAndLexicallyNormal
+118/431 Test #118: LayerRegistrationPath.UT29_RegistrationPathIsAbsoluteAndLexicallyNormal ..............   Passed    0.05 sec
+        Start 119: LayerRegistrationPath.UT29_EveryStateHasItsOwnName
+119/431 Test #119: LayerRegistrationPath.UT29_EveryStateHasItsOwnName ...................................   Passed    0.06 sec
+        Start 120: LayerLogParser.UT16_StartLineGivesLayerAppEngineAndVersion
+120/431 Test #120: LayerLogParser.UT16_StartLineGivesLayerAppEngineAndVersion ...........................   Passed    0.05 sec
+        Start 121: LayerLogParser.UT16_StartLineWithEmptyEngineName
+121/431 Test #121: LayerLogParser.UT16_StartLineWithEmptyEngineName .....................................   Passed    0.05 sec
+        Start 122: LayerLogParser.UT16_HooksLineAllOn
+122/431 Test #122: LayerLogParser.UT16_HooksLineAllOn ...................................................   Passed    0.06 sec
+        Start 123: LayerLogParser.UT16_HooksLineOffNotFoundDownstream
+123/431 Test #123: LayerLogParser.UT16_HooksLineOffNotFoundDownstream ...................................   Passed    0.05 sec
+        Start 124: LayerLogParser.UT16_WindowLineGivesEveryField
+124/431 Test #124: LayerLogParser.UT16_WindowLineGivesEveryField ........................................   Passed    0.06 sec
+        Start 125: LayerLogParser.UT16_WindowLineWithLargeCounts
+125/431 Test #125: LayerLogParser.UT16_WindowLineWithLargeCounts ........................................   Passed    0.06 sec
+        Start 126: LayerLogParser.UT16_ExceptionOtherInstanceAndDestroyedLines
+126/431 Test #126: LayerLogParser.UT16_ExceptionOtherInstanceAndDestroyedLines ..........................   Passed    0.05 sec
+        Start 127: LayerLogParser.UT16_DestroyedWithRuntimeErrorIsNotOk
+127/431 Test #127: LayerLogParser.UT16_DestroyedWithRuntimeErrorIsNotOk .................................   Passed    0.05 sec
+        Start 128: LayerLogParser.UT16_LastTimeIsTheLastStampedLine
+128/431 Test #128: LayerLogParser.UT16_LastTimeIsTheLastStampedLine .....................................   Passed    0.06 sec
+        Start 129: LayerLogParser.UT16_TimeStampsWiderThanTheFieldAreRead
+129/431 Test #129: LayerLogParser.UT16_TimeStampsWiderThanTheFieldAreRead ...............................   Passed    0.05 sec
+        Start 130: LayerLogParser.UT16_UnknownLinesAreCountedNotThrown
+130/431 Test #130: LayerLogParser.UT16_UnknownLinesAreCountedNotThrown ..................................   Passed    0.05 sec
+        Start 131: LayerLogParser.UT16_BinaryGarbageDoesNotThrow
+131/431 Test #131: LayerLogParser.UT16_BinaryGarbageDoesNotThrow ........................................   Passed    0.05 sec
+        Start 132: LayerLogParser.UT16_TotalLinesCountsNonEmptyLines
+132/431 Test #132: LayerLogParser.UT16_TotalLinesCountsNonEmptyLines ....................................   Passed    0.05 sec
+        Start 133: LayerLogParser.UT16_EmptyLogHasNoSession
+133/431 Test #133: LayerLogParser.UT16_EmptyLogHasNoSession .............................................   Passed    0.05 sec
+        Start 134: LayerLogParser.UT16_EachStartLineBeginsASession
+134/431 Test #134: LayerLogParser.UT16_EachStartLineBeginsASession ......................................   Passed    0.05 sec
+        Start 135: LayerLogParser.UT16_LinesBeforeTheFirstStartLineGoInASessionWithoutStart
+135/431 Test #135: LayerLogParser.UT16_LinesBeforeTheFirstStartLineGoInASessionWithoutStart .............   Passed    0.05 sec
+        Start 136: LayerLogParser.UT16_UnparsedCountedPerSessionAndInTotal
+136/431 Test #136: LayerLogParser.UT16_UnparsedCountedPerSessionAndInTotal ..............................   Passed    0.05 sec
+        Start 137: LayerLogFileTest.UT16_ParseFileReadsTheLayerLog
+137/431 Test #137: LayerLogFileTest.UT16_ParseFileReadsTheLayerLog ......................................   Passed    0.06 sec
+        Start 138: LayerLogFileTest.UT16_ParseMissingFileIsNotRead
+138/431 Test #138: LayerLogFileTest.UT16_ParseMissingFileIsNotRead ......................................   Passed    0.06 sec
+        Start 139: RunHealthEvaluate.UT16_HealthyRunPasses
+139/431 Test #139: RunHealthEvaluate.UT16_HealthyRunPasses ..............................................   Passed    0.05 sec
+        Start 140: RunHealthEvaluate.UT16_IndicatorsWithoutASourceAreNotApplicable
+140/431 Test #140: RunHealthEvaluate.UT16_IndicatorsWithoutASourceAreNotApplicable ......................   Passed    0.05 sec
+        Start 141: RunHealthEvaluate.UT16_WindowsBeforeTheWarmupAreSkipped
+141/431 Test #141: RunHealthEvaluate.UT16_WindowsBeforeTheWarmupAreSkipped ..............................   Passed    0.06 sec
+        Start 142: RunHealthEvaluate.UT16_HookP99IsTheHighestWindowP99AfterWarmup
+142/431 Test #142: RunHealthEvaluate.UT16_HookP99IsTheHighestWindowP99AfterWarmup .......................   Passed    0.05 sec
+        Start 143: RunHealthEvaluate.UT16_HookP99OverBudgetFails
+143/431 Test #143: RunHealthEvaluate.UT16_HookP99OverBudgetFails ........................................   Passed    0.06 sec
+        Start 144: RunHealthEvaluate.UT16_HookBudgetIsAnInput
+144/431 Test #144: RunHealthEvaluate.UT16_HookBudgetIsAnInput ...........................................   Passed    0.06 sec
+        Start 145: RunHealthEvaluate.UT16_MissedFramesWithoutBaselineAreNotApplicable
+145/431 Test #145: RunHealthEvaluate.UT16_MissedFramesWithoutBaselineAreNotApplicable ...................   Passed    0.05 sec
+        Start 146: RunHealthEvaluate.UT16_MissedFramesAgainstBaseline
+146/431 Test #146: RunHealthEvaluate.UT16_MissedFramesAgainstBaseline ...................................   Passed    0.06 sec
+        Start 147: RunHealthEvaluate.UT16_ErrorsAreTheLargerOfExceptionLinesAndRunningTotal
+147/431 Test #147: RunHealthEvaluate.UT16_ErrorsAreTheLargerOfExceptionLinesAndRunningTotal .............   Passed    0.06 sec
+        Start 148: RunHealthEvaluate.UT16_ErrorsFailTheRun
+148/431 Test #148: RunHealthEvaluate.UT16_ErrorsFailTheRun ..............................................   Passed    0.06 sec
+        Start 149: RunHealthEvaluate.UT16_DestroyWithRuntimeErrorIsNotACleanShutdown
+149/431 Test #149: RunHealthEvaluate.UT16_DestroyWithRuntimeErrorIsNotACleanShutdown ....................   Passed    0.06 sec
+        Start 150: RunHealthEvaluate.UT16_NoDestroyLineIsNotACleanShutdown
+150/431 Test #150: RunHealthEvaluate.UT16_NoDestroyLineIsNotACleanShutdown ..............................   Passed    0.06 sec
+        Start 151: RunHealthEvaluate.UT16_LayerNotLoadedFails
+151/431 Test #151: RunHealthEvaluate.UT16_LayerNotLoadedFails ...........................................   Passed    0.06 sec
+        Start 152: RunHealthEvaluate.UT16_LoadedWithoutEndFrameHookIsStateLoaded
+152/431 Test #152: RunHealthEvaluate.UT16_LoadedWithoutEndFrameHookIsStateLoaded ........................   Passed    0.06 sec
+        Start 153: RunHealthEvaluate.UT16_HookedWithoutWindowsIsStateLoaded
+153/431 Test #153: RunHealthEvaluate.UT16_HookedWithoutWindowsIsStateLoaded .............................   Passed    0.05 sec
+        Start 154: RunHealthEvaluate.UT16_NoWindowAfterWarmupFails
+154/431 Test #154: RunHealthEvaluate.UT16_NoWindowAfterWarmupFails ......................................   Passed    0.05 sec
+        Start 155: RunHealthEvaluate.UT16_WarmupIsAnInput
+155/431 Test #155: RunHealthEvaluate.UT16_WarmupIsAnInput ...............................................   Passed    0.06 sec
+        Start 156: RunHealthFormat.UT16_BlockHasThePlanLinesInOrder
+156/431 Test #156: RunHealthFormat.UT16_BlockHasThePlanLinesInOrder .....................................   Passed    0.05 sec
+        Start 157: RunHealthFormat.UT16_BlockValuesForAHealthyBenchRun
+157/431 Test #157: RunHealthFormat.UT16_BlockValuesForAHealthyBenchRun ..................................   Passed    0.05 sec
+        Start 158: RunHealthFormat.UT16_MissedFramesWithoutBaselinePrintsNotApplicable
+158/431 Test #158: RunHealthFormat.UT16_MissedFramesWithoutBaselinePrintsNotApplicable ..................   Passed    0.06 sec
+        Start 159: RunHealthFormat.UT16_FailingRunPrintsFailVerdicts
+159/431 Test #159: RunHealthFormat.UT16_FailingRunPrintsFailVerdicts ....................................   Passed    0.06 sec
+        Start 160: RunHealthFormat.UT16_LayerNotLoadedPrintsNoAndNotApplicable
+160/431 Test #160: RunHealthFormat.UT16_LayerNotLoadedPrintsNoAndNotApplicable ..........................   Passed    0.06 sec
+        Start 161: RunHealthFormat.UT16_FailReasonsStayOutOfTheBlock
+161/431 Test #161: RunHealthFormat.UT16_FailReasonsStayOutOfTheBlock ....................................   Passed    0.06 sec
+        Start 162: RunLogFormat.UT16_RunLogOrderWithTheSummaryLast
+162/431 Test #162: RunLogFormat.UT16_RunLogOrderWithTheSummaryLast ......................................   Passed    0.06 sec
+        Start 163: RunLogFormat.UT16_EmptyConsoleAndLayerLogPrintNone
+163/431 Test #163: RunLogFormat.UT16_EmptyConsoleAndLayerLogPrintNone ...................................   Passed    0.06 sec
+        Start 164: RunLogFormat.UT16_ConsoleWithoutFinalNewlineStillLeavesTheSummaryOnItsOwnLines
+164/431 Test #164: RunLogFormat.UT16_ConsoleWithoutFinalNewlineStillLeavesTheSummaryOnItsOwnLines .......   Passed    0.06 sec
+        Start 165: RunHealthEndToEnd.UT16_SummaryValuesMatchTheLayerLogWindows
+165/431 Test #165: RunHealthEndToEnd.UT16_SummaryValuesMatchTheLayerLogWindows ..........................   Passed    0.05 sec
+        Start 166: RunHealthEndToEnd.UT16_SamplerCsvAndLoggerLines
+166/431 Test #166: RunHealthEndToEnd.UT16_SamplerCsvAndLoggerLines ......................................***Skipped   0.05 sec
+        Start 167: SystemStatusHelpers.UT30_ManifestStringValueReadsNameAndLibraryPath
+167/431 Test #167: SystemStatusHelpers.UT30_ManifestStringValueReadsNameAndLibraryPath ..................   Passed    0.05 sec
+        Start 168: SystemStatusHelpers.UT30_ManifestStringValueAbsentKeyIsEmpty
+168/431 Test #168: SystemStatusHelpers.UT30_ManifestStringValueAbsentKeyIsEmpty .........................   Passed    0.05 sec
+        Start 169: SystemStatusHelpers.UT30_ManifestStringValueAllowsAnySpacing
+169/431 Test #169: SystemStatusHelpers.UT30_ManifestStringValueAllowsAnySpacing .........................   Passed    0.05 sec
+        Start 170: SystemStatusHelpers.UT30_VarjoBaseVersionFromTheUninstallEntry
+170/431 Test #170: SystemStatusHelpers.UT30_VarjoBaseVersionFromTheUninstallEntry .......................   Passed    0.05 sec
+        Start 171: SystemStatusHelpers.UT30_VarjoBaseNameMatchesCaseInsensitivelyAndInsideALongerName
+171/431 Test #171: SystemStatusHelpers.UT30_VarjoBaseNameMatchesCaseInsensitivelyAndInsideALongerName ...   Passed    0.05 sec
+        Start 172: SystemStatusHelpers.UT30_VarjoBaseFirstMatchingEntryWins
+172/431 Test #172: SystemStatusHelpers.UT30_VarjoBaseFirstMatchingEntryWins .............................   Passed    0.05 sec
+        Start 173: SystemStatusHelpers.UT30_VarjoBaseVersionEmptyWithoutAnEntry
+173/431 Test #173: SystemStatusHelpers.UT30_VarjoBaseVersionEmptyWithoutAnEntry .........................   Passed    0.05 sec
+        Start 174: SystemStatusGather.UT30_HealthyMachineFacts
+174/431 Test #174: SystemStatusGather.UT30_HealthyMachineFacts ..........................................   Passed    0.05 sec
+        Start 175: SystemStatusGather.UT30_VarjoProcessesMatchCaseInsensitively
+175/431 Test #175: SystemStatusGather.UT30_VarjoProcessesMatchCaseInsensitively .........................   Passed    0.05 sec
+        Start 176: SystemStatusGather.UT30_UnreadableProcessListStaysUnknown
+176/431 Test #176: SystemStatusGather.UT30_UnreadableProcessListStaysUnknown ............................   Passed    0.05 sec
+        Start 177: SystemStatusGather.UT30_RelativeRuntimeLibraryPathIsMadeAbsolute
+177/431 Test #177: SystemStatusGather.UT30_RelativeRuntimeLibraryPathIsMadeAbsolute .....................   Passed    0.05 sec
+        Start 178: SystemStatusGather.UT30_AbsoluteRuntimeLibraryPathIsKept
+178/431 Test #178: SystemStatusGather.UT30_AbsoluteRuntimeLibraryPathIsKept .............................   Passed    0.05 sec
+        Start 179: SystemStatusGather.UT30_NoActiveRuntime
+179/431 Test #179: SystemStatusGather.UT30_NoActiveRuntime ..............................................   Passed    0.05 sec
+        Start 180: SystemStatusGather.UT30_UnreadableRuntimeManifest
+180/431 Test #180: SystemStatusGather.UT30_UnreadableRuntimeManifest ....................................   Passed    0.05 sec
+        Start 181: SystemStatusGather.UT30_VarjoLibInTheRuntimeFolderIsAsked
+181/431 Test #181: SystemStatusGather.UT30_VarjoLibInTheRuntimeFolderIsAsked ............................   Passed    0.05 sec
+        Start 182: SystemStatusGather.UT30_VarjoLibInAVarjoProcessFolderIsAsked
+182/431 Test #182: SystemStatusGather.UT30_VarjoLibInAVarjoProcessFolderIsAsked .........................   Passed    0.06 sec
+        Start 183: SystemStatusGather.UT30_RuntimeFolderIsSearchedBeforeProcessFolders
+183/431 Test #183: SystemStatusGather.UT30_RuntimeFolderIsSearchedBeforeProcessFolders ..................   Passed    0.05 sec
+        Start 184: SystemStatusGather.UT30_SearchFoldersRuntimeThenVarjoProcesses
+184/431 Test #184: SystemStatusGather.UT30_SearchFoldersRuntimeThenVarjoProcesses .......................   Passed    0.05 sec
+        Start 185: SystemStatusGather.UT30_NoVarjoLibLeavesTheHeadsetUnknown
+185/431 Test #185: SystemStatusGather.UT30_NoVarjoLibLeavesTheHeadsetUnknown ............................   Passed    0.05 sec
+        Start 186: SystemStatusGather.UT30_HeadsetNotAvailableIsPassedOn
+186/431 Test #186: SystemStatusGather.UT30_HeadsetNotAvailableIsPassedOn ................................   Passed    0.05 sec
+        Start 187: SystemStatusGather.UT30_VarjoBaseVersionFromUninstallEntryFirst
+187/431 Test #187: SystemStatusGather.UT30_VarjoBaseVersionFromUninstallEntryFirst ......................   Passed    0.05 sec
+        Start 188: SystemStatusGather.UT30_VarjoBaseVersionFromARunningProcessFileVersion
+188/431 Test #188: SystemStatusGather.UT30_VarjoBaseVersionFromARunningProcessFileVersion ...............   Passed    0.05 sec
+        Start 189: SystemStatusGather.UT30_VarjoBaseVersionUnknownWithoutEither
+189/431 Test #189: SystemStatusGather.UT30_VarjoBaseVersionUnknownWithoutEither .........................   Passed    0.06 sec
+        Start 190: SystemStatusGather.UT30_LayerLogLastSessionIsTaken
+190/431 Test #190: SystemStatusGather.UT30_LayerLogLastSessionIsTaken ...................................   Passed    0.05 sec
+        Start 191: SystemStatusGather.UT30_NoLayerLogPathMeansNoLog
+191/431 Test #191: SystemStatusGather.UT30_NoLayerLogPathMeansNoLog .....................................   Passed    0.05 sec
+        Start 192: SystemStatusGather.UT30_MissingLayerLogFile
+192/431 Test #192: SystemStatusGather.UT30_MissingLayerLogFile ..........................................   Passed    0.05 sec
+        Start 193: SystemStatusGather.UT30_ProbeThatKnowsNothingDoesNotThrow
+193/431 Test #193: SystemStatusGather.UT30_ProbeThatKnowsNothingDoesNotThrow ............................   Passed    0.06 sec
+        Start 194: SystemStatusEvaluate.UT30_FiveLinesInDisplayOrder
+194/431 Test #194: SystemStatusEvaluate.UT30_FiveLinesInDisplayOrder ....................................   Passed    0.05 sec
+        Start 195: SystemStatusEvaluate.UT30_HealthyMachineIsAllGreen
+195/431 Test #195: SystemStatusEvaluate.UT30_HealthyMachineIsAllGreen ...................................   Passed    0.05 sec
+        Start 196: SystemStatusEvaluate.UT30_VarjoBaseRunningSentenceGivesTheVersion
+196/431 Test #196: SystemStatusEvaluate.UT30_VarjoBaseRunningSentenceGivesTheVersion ....................   Passed    0.05 sec
+        Start 197: SystemStatusEvaluate.UT30_VarjoBaseNotRunningIsRed
+197/431 Test #197: SystemStatusEvaluate.UT30_VarjoBaseNotRunningIsRed ...................................   Passed    0.05 sec
+        Start 198: SystemStatusEvaluate.UT30_UnreadableProcessListIsAmberForVarjoBaseAndBench
+198/431 Test #198: SystemStatusEvaluate.UT30_UnreadableProcessListIsAmberForVarjoBaseAndBench ...........   Passed    0.05 sec
+        Start 199: SystemStatusEvaluate.UT30_RuntimeIsVarjoByPathOrByName
+199/431 Test #199: SystemStatusEvaluate.UT30_RuntimeIsVarjoByPathOrByName ...............................   Passed    0.06 sec
+        Start 200: SystemStatusEvaluate.UT30_AnotherRuntimeIsAmber
+200/431 Test #200: SystemStatusEvaluate.UT30_AnotherRuntimeIsAmber ......................................   Passed    0.05 sec
+        Start 201: SystemStatusEvaluate.UT30_NoRuntimeIsRed
+201/431 Test #201: SystemStatusEvaluate.UT30_NoRuntimeIsRed .............................................   Passed    0.05 sec
+        Start 202: SystemStatusEvaluate.UT30_HeadsetStates
+202/431 Test #202: SystemStatusEvaluate.UT30_HeadsetStates ..............................................   Passed    0.06 sec
+        Start 203: SystemStatusEvaluate.UT30_BenchNotRunningIsRed
+203/431 Test #203: SystemStatusEvaluate.UT30_BenchNotRunningIsRed .......................................   Passed    0.06 sec
+        Start 204: SystemStatusEvaluate.UT30_BenchExeNameIsAnInput
+204/431 Test #204: SystemStatusEvaluate.UT30_BenchExeNameIsAnInput ......................................   Passed    0.06 sec
+        Start 205: SystemStatusEvaluate.UT30_ActiveLayerGivesTheLatestWindow
+205/431 Test #205: SystemStatusEvaluate.UT30_ActiveLayerGivesTheLatestWindow ............................   Passed    0.05 sec
+        Start 206: SystemStatusEvaluate.UT30_StaleLogIsIdle
+206/431 Test #206: SystemStatusEvaluate.UT30_StaleLogIsIdle .............................................   Passed    0.06 sec
+        Start 207: SystemStatusEvaluate.UT30_UnknownLogAgeIsNotActive
+207/431 Test #207: SystemStatusEvaluate.UT30_UnknownLogAgeIsNotActive ...................................   Passed    0.06 sec
+        Start 208: SystemStatusEvaluate.UT30_ActiveWindowIsAnInput
+208/431 Test #208: SystemStatusEvaluate.UT30_ActiveWindowIsAnInput ......................................   Passed    0.05 sec
+        Start 209: SystemStatusEvaluate.UT30_DestroyedInstanceIsIdle
+209/431 Test #209: SystemStatusEvaluate.UT30_DestroyedInstanceIsIdle ....................................   Passed    0.06 sec
+        Start 210: SystemStatusEvaluate.UT30_LogWithoutWindowsIsIdleWithNoActivity
+210/431 Test #210: SystemStatusEvaluate.UT30_LogWithoutWindowsIsIdleWithNoActivity ......................   Passed    0.06 sec
+        Start 211: SystemStatusEvaluate.UT30_NoLogIsNotSeen
+211/431 Test #211: SystemStatusEvaluate.UT30_NoLogIsNotSeen .............................................   Passed    0.05 sec
+        Start 212: SystemStatusEvaluate.UT30_LogWithoutStartLineIsNotSeen
+212/431 Test #212: SystemStatusEvaluate.UT30_LogWithoutStartLineIsNotSeen ...............................   Passed    0.05 sec
+        Start 213: SystemStatusQuery.UT30_QueryIsGatherThenEvaluate
+213/431 Test #213: SystemStatusQuery.UT30_QueryIsGatherThenEvaluate .....................................   Passed    0.05 sec
+        Start 214: MaskGeometryInflate.UT08_Box10mmGrowsEverySize20mmPoseUnchanged
+214/431 Test #214: MaskGeometryInflate.UT08_Box10mmGrowsEverySize20mmPoseUnchanged ......................   Passed    0.06 sec
+        Start 215: MaskGeometryInflate.UT08_Cylinder10mmGrowsDiameterAndHeight20mmPoseUnchanged
+215/431 Test #215: MaskGeometryInflate.UT08_Cylinder10mmGrowsDiameterAndHeight20mmPoseUnchanged .........   Passed    0.06 sec
+        Start 216: MaskGeometryInflate.UT08_Torus10mmGrowsTubeOnlyMajorRadiusUnchanged
+216/431 Test #216: MaskGeometryInflate.UT08_Torus10mmGrowsTubeOnlyMajorRadiusUnchanged ..................   Passed    0.06 sec
+        Start 217: MaskGeometryInflate.UT08_InflatedBoxMeshBoundsGrow20mm
+217/431 Test #217: MaskGeometryInflate.UT08_InflatedBoxMeshBoundsGrow20mm ...............................   Passed    0.05 sec
+        Start 218: MaskGeometryInflate.UT08_InflatedCylinderMeshBoundsGrow20mm
+218/431 Test #218: MaskGeometryInflate.UT08_InflatedCylinderMeshBoundsGrow20mm ..........................   Passed    0.05 sec
+        Start 219: MaskGeometryInflate.UT08_InflatedTorusMeshOuterGrowsInnerShrinks20mm
+219/431 Test #219: MaskGeometryInflate.UT08_InflatedTorusMeshOuterGrowsInnerShrinks20mm .................   Passed    0.05 sec
+        Start 220: MaskGeometryInflate.UT08_NegativeMarginShrinks
+220/431 Test #220: MaskGeometryInflate.UT08_NegativeMarginShrinks .......................................   Passed    0.05 sec
+        Start 221: MaskGeometryInflate.UT08_ZeroMarginIsIdentity
+221/431 Test #221: MaskGeometryInflate.UT08_ZeroMarginIsIdentity ........................................   Passed    0.05 sec
+        Start 222: MaskGeometryInflate.UT08_RejectsNonFiniteMargin
+222/431 Test #222: MaskGeometryInflate.UT08_RejectsNonFiniteMargin ......................................   Passed    0.05 sec
+        Start 223: MaskGeometryInflate.UT08_RejectsShrinkToZeroOrBelowInsteadOfClamping
+223/431 Test #223: MaskGeometryInflate.UT08_RejectsShrinkToZeroOrBelowInsteadOfClamping .................   Passed    0.05 sec
+        Start 224: MaskGeometryInflate.UT08_RejectsTorusTubeReachingItsAxis
+224/431 Test #224: MaskGeometryInflate.UT08_RejectsTorusTubeReachingItsAxis .............................   Passed    0.05 sec
+        Start 225: MaskGeometryInflate.UT08_RejectsInvalidPrimitives
+225/431 Test #225: MaskGeometryInflate.UT08_RejectsInvalidPrimitives ....................................   Passed    0.05 sec
+        Start 226: MaskGeometryMesh.UT08_AppendRejectsInvalidInputAndLeavesMeshUnchanged
+226/431 Test #226: MaskGeometryMesh.UT08_AppendRejectsInvalidInputAndLeavesMeshUnchanged ................   Passed    0.05 sec
+        Start 227: MaskGeometryMesh.UT08_MeshSizesMatchDesign
+227/431 Test #227: MaskGeometryMesh.UT08_MeshSizesMatchDesign ...........................................   Passed    0.05 sec
+        Start 228: MaskGeometryMesh.UT08_InflatedBoxMeshClosedOutwardNoGaps
+228/431 Test #228: MaskGeometryMesh.UT08_InflatedBoxMeshClosedOutwardNoGaps .............................   Passed    0.05 sec
+        Start 229: MaskGeometryMesh.UT08_InflatedCylinderMeshClosedOutwardNoGaps
+229/431 Test #229: MaskGeometryMesh.UT08_InflatedCylinderMeshClosedOutwardNoGaps ........................   Passed    0.05 sec
+        Start 230: MaskGeometryMesh.UT08_InflatedTorusMeshClosedOutwardNoGaps
+230/431 Test #230: MaskGeometryMesh.UT08_InflatedTorusMeshClosedOutwardNoGaps ...........................   Passed    0.05 sec
+        Start 231: MaskGeometryMesh.UT08_InflatedMeshHoldsOriginalWithFullMarginAtEdgesAndCorners
+231/431 Test #231: MaskGeometryMesh.UT08_InflatedMeshHoldsOriginalWithFullMarginAtEdgesAndCorners .......   Passed    0.05 sec
+        Start 232: MaskGeometryMesh.UT08_IsClosedDetectsHoleFlipAndSeam
+232/431 Test #232: MaskGeometryMesh.UT08_IsClosedDetectsHoleFlipAndSeam .................................   Passed    0.05 sec
+        Start 233: MaskGeometryMesh.UT08_RotatedPoseAndRigPosePlaceEveryVertexOnTheSurface
+233/431 Test #233: MaskGeometryMesh.UT08_RotatedPoseAndRigPosePlaceEveryVertexOnTheSurface ..............   Passed    0.05 sec
+        Start 234: MaskGeometryMesh.UT08_NonUnitQuaternionsAreNormalised
+234/431 Test #234: MaskGeometryMesh.UT08_NonUnitQuaternionsAreNormalised ................................   Passed    0.05 sec
+        Start 235: MaskGeometryMesh.UT08_SeveralPrimitivesInOneMeshOffsetIndices
+235/431 Test #235: MaskGeometryMesh.UT08_SeveralPrimitivesInOneMeshOffsetIndices ........................   Passed    0.05 sec
+        Start 236: MaskGeometryMesh.UT08_RebuildIntoReservedMeshDoesNotAllocate
+236/431 Test #236: MaskGeometryMesh.UT08_RebuildIntoReservedMeshDoesNotAllocate .........................   Passed    0.05 sec
+        Start 237: MaskGeometryMesh.UT08_ReserveAddsOnTopOfExistingContent
+237/431 Test #237: MaskGeometryMesh.UT08_ReserveAddsOnTopOfExistingContent ..............................   Passed    0.05 sec
+        Start 238: MaskGeometryMesh.UT08_ChordSagMatchesFacetGap
+238/431 Test #238: MaskGeometryMesh.UT08_ChordSagMatchesFacetGap ........................................   Passed    0.05 sec
+        Start 239: LauncherPaths.UT31_Utf8PathRoundTripsAscii
+239/431 Test #239: LauncherPaths.UT31_Utf8PathRoundTripsAscii ...........................................   Passed    0.05 sec
+        Start 240: LauncherPaths.UT31_Utf8PathRoundTripsNonAscii
+240/431 Test #240: LauncherPaths.UT31_Utf8PathRoundTripsNonAscii ........................................   Passed    0.05 sec
+        Start 241: LauncherPaths.UT31_Utf8ToPathGivesTheSameElements
+241/431 Test #241: LauncherPaths.UT31_Utf8ToPathGivesTheSameElements ....................................   Passed    0.05 sec
+        Start 242: LauncherPaths.UT31_BundleLayoutBesideTheLauncher
+242/431 Test #242: LauncherPaths.UT31_BundleLayoutBesideTheLauncher .....................................   Passed    0.05 sec
+        Start 243: LauncherPaths.UT31_PerUserFilesUnderDataRoot
+243/431 Test #243: LauncherPaths.UT31_PerUserFilesUnderDataRoot .........................................   Passed    0.05 sec
+        Start 244: LauncherPaths.UT31_LayerLogKeptAsGiven
+244/431 Test #244: LauncherPaths.UT31_LayerLogKeptAsGiven ...............................................   Passed    0.05 sec
+        Start 245: LauncherPaths.UT31_PathsAreLexicallyNormal
+245/431 Test #245: LauncherPaths.UT31_PathsAreLexicallyNormal ...........................................   Passed    0.05 sec
+        Start 246: LauncherPaths.UT31_EmptyDataRootLeavesPerUserPathsEmpty
+246/431 Test #246: LauncherPaths.UT31_EmptyDataRootLeavesPerUserPathsEmpty ..............................   Passed    0.05 sec
+        Start 247: LauncherEnvironment.UT31_LayerModeNames
+247/431 Test #247: LauncherEnvironment.UT31_LayerModeNames ..............................................   Passed    0.05 sec
+        Start 248: LauncherEnvironment.UT31_EnvironmentNameIsUpToTheFirstEquals
+248/431 Test #248: LauncherEnvironment.UT31_EnvironmentNameIsUpToTheFirstEquals .........................   Passed    0.05 sec
+        Start 249: LauncherEnvironment.UT31_HiddenDriveEntryNameKeepsLeadingEquals
+249/431 Test #249: LauncherEnvironment.UT31_HiddenDriveEntryNameKeepsLeadingEquals ......................   Passed    0.05 sec
+        Start 250: LauncherEnvironment.UT31_EntryWithoutEqualsIsAllName
+250/431 Test #250: LauncherEnvironment.UT31_EntryWithoutEqualsIsAllName .................................   Passed    0.05 sec
+        Start 251: LauncherEnvironment.UT31_NamesCompareCaseInsensitively
+251/431 Test #251: LauncherEnvironment.UT31_NamesCompareCaseInsensitively ...............................   Passed    0.05 sec
+        Start 252: LauncherEnvironment.UT31_NonAsciiBytesCompareAsTheyAre
+252/431 Test #252: LauncherEnvironment.UT31_NonAsciiBytesCompareAsTheyAre ...............................   Passed    0.05 sec
+        Start 253: LauncherEnvironment.UT31_OrderUpperCasesSoUnderscoreSortsAfterLetters
+253/431 Test #253: LauncherEnvironment.UT31_OrderUpperCasesSoUnderscoreSortsAfterLetters ................   Passed    0.05 sec
+        Start 254: LauncherEnvironment.UT31_OrderIsCaseInsensitive
+254/431 Test #254: LauncherEnvironment.UT31_OrderIsCaseInsensitive ......................................   Passed    0.05 sec
+        Start 255: LauncherEnvironment.UT31_OrderShorterPrefixFirstAndHiddenEntriesFirst
+255/431 Test #255: LauncherEnvironment.UT31_OrderShorterPrefixFirstAndHiddenEntriesFirst ................   Passed    0.05 sec
+        Start 256: LauncherEnvironment.UT31_OrderOfUtf8IsCodePointOrder
+256/431 Test #256: LauncherEnvironment.UT31_OrderOfUtf8IsCodePointOrder .................................   Passed    0.05 sec
+        Start 257: LauncherEnvironment.UT31_WithLayerSetsEnableAndRemovesDisable
+257/431 Test #257: LauncherEnvironment.UT31_WithLayerSetsEnableAndRemovesDisable ........................   Passed    0.05 sec
+        Start 258: LauncherEnvironment.UT31_WithoutLayerRemovesEnableAndSetsDisable
+258/431 Test #258: LauncherEnvironment.UT31_WithoutLayerRemovesEnableAndSetsDisable .....................   Passed    0.05 sec
+        Start 259: LauncherEnvironment.UT31_ExistingLowerCaseEnableIsReplacedNotDoubled
+259/431 Test #259: LauncherEnvironment.UT31_ExistingLowerCaseEnableIsReplacedNotDoubled .................   Passed    0.05 sec
+        Start 260: LauncherEnvironment.UT31_ExistingLowerCaseDisableIsReplacedWithoutLayer
+260/431 Test #260: LauncherEnvironment.UT31_ExistingLowerCaseDisableIsReplacedWithoutLayer ..............   Passed    0.05 sec
+        Start 261: LauncherEnvironment.UT31_HiddenDriveEntriesAreKept
+261/431 Test #261: LauncherEnvironment.UT31_HiddenDriveEntriesAreKept ...................................   Passed    0.06 sec
+        Start 262: LauncherEnvironment.UT31_ResultIsSortedAsWindowsWants
+262/431 Test #262: LauncherEnvironment.UT31_ResultIsSortedAsWindowsWants ................................   Passed    0.05 sec
+        Start 263: LauncherEnvironment.UT31_ResultIsSortedWithAddedVariables
+263/431 Test #263: LauncherEnvironment.UT31_ResultIsSortedWithAddedVariables ............................   Passed    0.05 sec
+        Start 264: LauncherEnvironment.UT31_LoaderDebugOnlyWhenAsked
+264/431 Test #264: LauncherEnvironment.UT31_LoaderDebugOnlyWhenAsked ....................................   Passed    0.06 sec
+        Start 265: LauncherEnvironment.UT31_LoaderDebugReplacesAnExistingSpelling
+265/431 Test #265: LauncherEnvironment.UT31_LoaderDebugReplacesAnExistingSpelling .......................   Passed    0.06 sec
+        Start 266: LauncherEnvironment.UT31_DuplicateNameKeepsFirstEntry
+266/431 Test #266: LauncherEnvironment.UT31_DuplicateNameKeepsFirstEntry ................................   Passed    0.06 sec
+        Start 267: LauncherEnvironment.UT31_EmptyEntriesAreDropped
+267/431 Test #267: LauncherEnvironment.UT31_EmptyEntriesAreDropped ......................................   Passed    0.06 sec
+        Start 268: LauncherEnvironment.UT31_ValuesAreKeptByteForByte
+268/431 Test #268: LauncherEnvironment.UT31_ValuesAreKeptByteForByte ....................................   Passed    0.06 sec
+        Start 269: LauncherEnvironment.UT31_EmptyVariableNamesAreLeftAlone
+269/431 Test #269: LauncherEnvironment.UT31_EmptyVariableNamesAreLeftAlone ..............................   Passed    0.05 sec
+        Start 270: LauncherEnvironment.UT31_EmptyParentGivesOnlyTheLayerVariable
+270/431 Test #270: LauncherEnvironment.UT31_EmptyParentGivesOnlyTheLayerVariable ........................   Passed    0.06 sec
+        Start 271: LauncherCommandLine.UT31_PlainArgumentIsNotQuoted
+271/431 Test #271: LauncherCommandLine.UT31_PlainArgumentIsNotQuoted ....................................   Passed    0.05 sec
+        Start 272: LauncherCommandLine.UT31_TrailingBackslashDoubledInsideQuotes
+272/431 Test #272: LauncherCommandLine.UT31_TrailingBackslashDoubledInsideQuotes ........................   Passed    0.05 sec
+        Start 273: LauncherCommandLine.UT31_SpaceAndTabAreQuoted
+273/431 Test #273: LauncherCommandLine.UT31_SpaceAndTabAreQuoted ........................................   Passed    0.05 sec
+        Start 274: LauncherCommandLine.UT31_EmptyArgumentIsAPairOfQuotes
+274/431 Test #274: LauncherCommandLine.UT31_EmptyArgumentIsAPairOfQuotes ................................   Passed    0.05 sec
+        Start 275: LauncherCommandLine.UT31_ArgumentsReadBackUnchanged
+275/431 Test #275: LauncherCommandLine.UT31_ArgumentsReadBackUnchanged ..................................   Passed    0.05 sec
+        Start 276: LauncherCommandLine.UT31_ExeWithSpacesIsQuotedAndReadsBack
+276/431 Test #276: LauncherCommandLine.UT31_ExeWithSpacesIsQuotedAndReadsBack ...........................   Passed    0.05 sec
+        Start 277: LauncherCommandLine.UT31_ExtraArgumentsFollowAsTyped
+277/431 Test #277: LauncherCommandLine.UT31_ExtraArgumentsFollowAsTyped .................................   Passed    0.05 sec
+        Start 278: LauncherCommandLine.UT31_NonAsciiExeStaysUtf8
+278/431 Test #278: LauncherCommandLine.UT31_NonAsciiExeStaysUtf8 ........................................   Passed    0.05 sec
+        Start 279: LauncherConsoleHeader.UT31_EveryLineIsAComment
+279/431 Test #279: LauncherConsoleHeader.UT31_EveryLineIsAComment .......................................   Passed    0.05 sec
+        Start 280: LauncherConsoleHeader.UT31_LinesOfTheStartScript
+280/431 Test #280: LauncherConsoleHeader.UT31_LinesOfTheStartScript .....................................   Passed    0.05 sec
+        Start 281: LauncherConsoleHeader.UT31_WithoutLayerAndLoaderDebug
+281/431 Test #281: LauncherConsoleHeader.UT31_WithoutLayerAndLoaderDebug ................................   Passed    0.05 sec
+        Start 282: LauncherFiles.UT31_GoodManifestHasNoWarnings
+282/431 Test #282: LauncherFiles.UT31_GoodManifestHasNoWarnings .........................................   Passed    0.06 sec
+        Start 283: LauncherFiles.UT31_GoodManifestFromDiskHasNoWarnings
+283/431 Test #283: LauncherFiles.UT31_GoodManifestFromDiskHasNoWarnings .................................   Passed    0.06 sec
+        Start 284: LauncherFiles.UT31_InvalidManifestWarns
+284/431 Test #284: LauncherFiles.UT31_InvalidManifestWarns ..............................................   Passed    0.05 sec
+        Start 285: LauncherFiles.UT31_MissingEnableEnvironmentWarns
+285/431 Test #285: LauncherFiles.UT31_MissingEnableEnvironmentWarns .....................................   Passed    0.05 sec
+        Start 286: LauncherFiles.UT31_MissingDllWarns
+286/431 Test #286: LauncherFiles.UT31_MissingDllWarns ...................................................   Passed    0.05 sec
+        Start 287: LauncherFiles.UT31_BareLibraryFileNameWarnsEvenWithTheDllBeside
+287/431 Test #287: LauncherFiles.UT31_BareLibraryFileNameWarnsEvenWithTheDllBeside ......................   Passed    0.05 sec
+        Start 288: LauncherFiles.UT31_TwoProblemsGiveTwoWarnings
+288/431 Test #288: LauncherFiles.UT31_TwoProblemsGiveTwoWarnings ........................................   Passed    0.05 sec
+        Start 289: LauncherFiles.UT31_ReadWholeFileIsByteForByte
+289/431 Test #289: LauncherFiles.UT31_ReadWholeFileIsByteForByte ........................................   Passed    0.05 sec
+        Start 290: LauncherFiles.UT31_ReadWholeFileEmptyAndMissing
+290/431 Test #290: LauncherFiles.UT31_ReadWholeFileEmptyAndMissing ......................................   Passed    0.05 sec
+        Start 291: LauncherFiles.UT31_ReadFileTailWholeWhenShort
+291/431 Test #291: LauncherFiles.UT31_ReadFileTailWholeWhenShort ........................................   Passed    0.06 sec
+        Start 292: LauncherFiles.UT31_ReadFileTailStartsAfterACutLine
+292/431 Test #292: LauncherFiles.UT31_ReadFileTailStartsAfterACutLine ...................................   Passed    0.05 sec
+        Start 293: LauncherFiles.UT31_ReadFileTailNeverLongerThanAsked
+293/431 Test #293: LauncherFiles.UT31_ReadFileTailNeverLongerThanAsked ..................................   Passed    0.06 sec
+        Start 294: LauncherFiles.UT31_ReadFileTailMissingFile
+294/431 Test #294: LauncherFiles.UT31_ReadFileTailMissingFile ...........................................   Passed    0.05 sec
+        Start 295: LauncherHeadline.UT31_VarjoRunningOnlyWithBaseRunningAndHeadsetConnected
+295/431 Test #295: LauncherHeadline.UT31_VarjoRunningOnlyWithBaseRunningAndHeadsetConnected .............   Passed    0.05 sec
+        Start 296: LauncherHeadline.UT31_VarjoNotRunningWhenBaseNotRunningOrHeadsetNotFound
+296/431 Test #296: LauncherHeadline.UT31_VarjoNotRunningWhenBaseNotRunningOrHeadsetNotFound .............   Passed    0.05 sec
+        Start 297: LauncherHeadline.UT31_VarjoCantConfirmWhenPartlyKnown
+297/431 Test #297: LauncherHeadline.UT31_VarjoCantConfirmWhenPartlyKnown ................................   Passed    0.05 sec
+        Start 298: LauncherHeadline.UT31_AppGreenWithBenchRunningAndLayerActive
+298/431 Test #298: LauncherHeadline.UT31_AppGreenWithBenchRunningAndLayerActive .........................   Passed    0.05 sec
+        Start 299: LauncherHeadline.UT31_AppAmberWhenBenchRunsWithoutTheLayerSeen
+299/431 Test #299: LauncherHeadline.UT31_AppAmberWhenBenchRunsWithoutTheLayerSeen .......................   Passed    0.05 sec
+        Start 300: LauncherHeadline.UT31_AppRedWhenNothingRuns
+300/431 Test #300: LauncherHeadline.UT31_AppRedWhenNothingRuns ..........................................   Passed    0.05 sec
+        Start 301: LauncherHeadline.UT31_AppAmberWhenLayerActiveInAnotherApp
+301/431 Test #301: LauncherHeadline.UT31_AppAmberWhenLayerActiveInAnotherApp ............................   Passed    0.05 sec
+        Start 302: LauncherHeadline.UT31_AppCantTellWhenProcessListUnreadable
+302/431 Test #302: LauncherHeadline.UT31_AppCantTellWhenProcessListUnreadable ...........................   Passed    0.05 sec
+        Start 303: LauncherHeadline.UT31_HeadlinesDependOnlyOnTheirOwnLines
+303/431 Test #303: LauncherHeadline.UT31_HeadlinesDependOnlyOnTheirOwnLines .............................   Passed    0.05 sec
+        Start 304: LauncherLogText.UT31_LastLinesWithLf
+304/431 Test #304: LauncherLogText.UT31_LastLinesWithLf .................................................   Passed    0.05 sec
+        Start 305: LauncherLogText.UT31_LastLinesWithCrLf
+305/431 Test #305: LauncherLogText.UT31_LastLinesWithCrLf ...............................................   Passed    0.05 sec
+        Start 306: LauncherLogText.UT31_LastLinesMixedEndings
+306/431 Test #306: LauncherLogText.UT31_LastLinesMixedEndings ...........................................   Passed    0.05 sec
+        Start 307: LauncherLogText.UT31_LastLinesFewerThanAsked
+307/431 Test #307: LauncherLogText.UT31_LastLinesFewerThanAsked .........................................   Passed    0.05 sec
+        Start 308: LauncherLogText.UT31_LastLinesEmptyCases
+308/431 Test #308: LauncherLogText.UT31_LastLinesEmptyCases .............................................   Passed    0.05 sec
+        Start 309: LauncherLogText.UT31_LastLinesCountsBlankLinesInside
+309/431 Test #309: LauncherLogText.UT31_LastLinesCountsBlankLinesInside .................................   Passed    0.05 sec
+        Start 310: LauncherRunLog.UT31_UtcIsoFormat
+310/431 Test #310: LauncherRunLog.UT31_UtcIsoFormat .....................................................   Passed    0.05 sec
+        Start 311: LauncherRunLog.UT31_RunLogFileNameFormat
+311/431 Test #311: LauncherRunLog.UT31_RunLogFileNameFormat .............................................   Passed    0.05 sec
+        Start 312: LauncherRunLog.UT31_TimesAreUtcWhateverTheLocalZone
+312/431 Test #312: LauncherRunLog.UT31_TimesAreUtcWhateverTheLocalZone ..................................   Passed    0.05 sec
+        Start 313: LauncherRunLog.UT31_CleanRunWithLayerHasNoWarnings
+313/431 Test #313: LauncherRunLog.UT31_CleanRunWithLayerHasNoWarnings ...................................   Passed    0.05 sec
+        Start 314: LauncherRunLog.UT31_StartedWithoutLayerWarns
+314/431 Test #314: LauncherRunLog.UT31_StartedWithoutLayerWarns .........................................   Passed    0.05 sec
+        Start 315: LauncherRunLog.UT31_LauncherDidNotStartTheBenchWarns
+315/431 Test #315: LauncherRunLog.UT31_LauncherDidNotStartTheBenchWarns .................................   Passed    0.06 sec
+        Start 316: LauncherRunLog.UT31_BenchStillRunningWarns
+316/431 Test #316: LauncherRunLog.UT31_BenchStillRunningWarns ...........................................   Passed    0.05 sec
+        Start 317: LauncherRunLog.UT31_MissingLayerLogWarns
+317/431 Test #317: LauncherRunLog.UT31_MissingLayerLogWarns .............................................   Passed    0.05 sec
+        Start 318: LauncherRunLog.UT31_LayerLogOlderThanTheStartWarns
+318/431 Test #318: LauncherRunLog.UT31_LayerLogOlderThanTheStartWarns ...................................   Passed    0.05 sec
+        Start 319: LauncherRunLog.UT31_LayerLogWithinOneSecondOfTheStartIsFine
+319/431 Test #319: LauncherRunLog.UT31_LayerLogWithinOneSecondOfTheStartIsFine ..........................   Passed    0.05 sec
+        Start 320: LauncherRunLog.UT31_EachReasonIsItsOwnWarning
+320/431 Test #320: LauncherRunLog.UT31_EachReasonIsItsOwnWarning ........................................   Passed    0.05 sec
+        Start 321: LauncherRunLog.UT31_WarningsAreNonEmptySentences
+321/431 Test #321: LauncherRunLog.UT31_WarningsAreNonEmptySentences .....................................   Passed    0.05 sec
+        Start 322: LauncherRunLog.UT31_HeaderCarriesVersionModeWarningsAndFailReasons
+322/431 Test #322: LauncherRunLog.UT31_HeaderCarriesVersionModeWarningsAndFailReasons ...................   Passed    0.05 sec
+        Start 323: SrxrArguments.UT34_NoArgumentsIsAUsageError
+323/431 Test #323: SrxrArguments.UT34_NoArgumentsIsAUsageError ..........................................   Passed    0.05 sec
+        Start 324: SrxrArguments.UT34_HelpInAllThreeSpellings
+324/431 Test #324: SrxrArguments.UT34_HelpInAllThreeSpellings ...........................................   Passed    0.05 sec
+        Start 325: SrxrArguments.UT34_Version
+325/431 Test #325: SrxrArguments.UT34_Version ...........................................................   Passed    0.05 sec
+        Start 326: SrxrArguments.UT34_ListWithAndWithoutConfig
+326/431 Test #326: SrxrArguments.UT34_ListWithAndWithoutConfig ..........................................   Passed    0.05 sec
+        Start 327: SrxrArguments.UT34_LaunchDefaults
+327/431 Test #327: SrxrArguments.UT34_LaunchDefaults ....................................................   Passed    0.05 sec
+        Start 328: SrxrArguments.UT34_GameIdIsCaseInsensitiveAndStoredLowerCase
+328/431 Test #328: SrxrArguments.UT34_GameIdIsCaseInsensitiveAndStoredLowerCase .........................   Passed    0.06 sec
+        Start 329: SrxrArguments.UT34_EveryOptionWithSeparateValues
+329/431 Test #329: SrxrArguments.UT34_EveryOptionWithSeparateValues .....................................   Passed    0.05 sec
+        Start 330: SrxrArguments.UT34_EveryValueOptionWithEquals
+330/431 Test #330: SrxrArguments.UT34_EveryValueOptionWithEquals ........................................   Passed    0.05 sec
+        Start 331: SrxrArguments.UT34_EqualsValueMayContainEquals
+331/431 Test #331: SrxrArguments.UT34_EqualsValueMayContainEquals .......................................   Passed    0.05 sec
+        Start 332: SrxrArguments.UT34_OptionsBeforeTheGameId
+332/431 Test #332: SrxrArguments.UT34_OptionsBeforeTheGameId ............................................   Passed    0.06 sec
+        Start 333: SrxrArguments.UT34_EveryLoaderLevelAnyCase
+333/431 Test #333: SrxrArguments.UT34_EveryLoaderLevelAnyCase ...........................................   Passed    0.05 sec
+        Start 334: SrxrArguments.UT34_EverythingAfterDoubleDashIsAGameArgument
+334/431 Test #334: SrxrArguments.UT34_EverythingAfterDoubleDashIsAGameArgument ..........................   Passed    0.05 sec
+        Start 335: SrxrArguments.UT34_UnknownCommandIsNamed
+335/431 Test #335: SrxrArguments.UT34_UnknownCommandIsNamed .............................................   Passed    0.06 sec
+        Start 336: SrxrArguments.UT34_UnknownOptionIsNamed
+336/431 Test #336: SrxrArguments.UT34_UnknownOptionIsNamed ..............................................   Passed    0.06 sec
+        Start 337: SrxrArguments.UT34_OptionNamesAreCaseSensitive
+337/431 Test #337: SrxrArguments.UT34_OptionNamesAreCaseSensitive .......................................   Passed    0.05 sec
+        Start 338: SrxrArguments.UT34_MissingValueIsNamed
+338/431 Test #338: SrxrArguments.UT34_MissingValueIsNamed ...............................................   Passed    0.05 sec
+        Start 339: SrxrArguments.UT34_OptionGivenTwiceIsNamed
+339/431 Test #339: SrxrArguments.UT34_OptionGivenTwiceIsNamed ...........................................   Passed    0.05 sec
+        Start 340: SrxrArguments.UT34_FlagGivenAValueIsNamed
+340/431 Test #340: SrxrArguments.UT34_FlagGivenAValueIsNamed ............................................   Passed    0.05 sec
+        Start 341: SrxrArguments.UT34_BadLoaderLevelIsNamed
+341/431 Test #341: SrxrArguments.UT34_BadLoaderLevelIsNamed .............................................   Passed    0.05 sec
+        Start 342: SrxrArguments.UT34_StrayPositionalArgumentIsNamed
+342/431 Test #342: SrxrArguments.UT34_StrayPositionalArgumentIsNamed ....................................   Passed    0.05 sec
+        Start 343: SrxrArguments.UT34_LaunchWithoutAGameIdIsAUsageError
+343/431 Test #343: SrxrArguments.UT34_LaunchWithoutAGameIdIsAUsageError .................................   Passed    0.05 sec
+        Start 344: SrxrArguments.UT34_HelpTextNamesEveryCommandAndOption
+344/431 Test #344: SrxrArguments.UT34_HelpTextNamesEveryCommandAndOption ................................   Passed    0.05 sec
+        Start 345: SrxrArguments.UT34_VersionTextCarriesVersionCommitAndBranch
+345/431 Test #345: SrxrArguments.UT34_VersionTextCarriesVersionCommitAndBranch ..........................   Passed    0.06 sec
+        Start 346: SrxrGameList.UT34_ShippedLauncherJsonParses
+346/431 Test #346: SrxrGameList.UT34_ShippedLauncherJsonParses ..........................................   Passed    0.05 sec
+        Start 347: SrxrGameList.UT34_ShippedLauncherJsonHasNoComments
+347/431 Test #347: SrxrGameList.UT34_ShippedLauncherJsonHasNoComments ...................................   Passed    0.06 sec
+        Start 348: SrxrGameList.UT34_MinimalGameHasEmptyOptionalFields
+348/431 Test #348: SrxrGameList.UT34_MinimalGameHasEmptyOptionalFields ..................................   Passed    0.05 sec
+        Start 349: SrxrGameList.UT34_SeveralGamesKeepFileOrderAndSchemaFieldIsAccepted
+349/431 Test #349: SrxrGameList.UT34_SeveralGamesKeepFileOrderAndSchemaFieldIsAccepted ..................   Passed    0.05 sec
+        Start 350: SrxrGameList.UT34_CommentsAndByteOrderMarkAreAccepted
+350/431 Test #350: SrxrGameList.UT34_CommentsAndByteOrderMarkAreAccepted ................................   Passed    0.05 sec
+        Start 351: SrxrGameList.UT34_NotJsonIsRefused
+351/431 Test #351: SrxrGameList.UT34_NotJsonIsRefused ...................................................   Passed    0.05 sec
+        Start 352: SrxrGameList.UT34_RootMustBeAnObject
+352/431 Test #352: SrxrGameList.UT34_RootMustBeAnObject .................................................   Passed    0.05 sec
+        Start 353: SrxrGameList.UT34_VersionRules
+353/431 Test #353: SrxrGameList.UT34_VersionRules .......................................................   Passed    0.05 sec
+        Start 354: SrxrGameList.UT34_NewerVersionIsRefusedAsNewer
+354/431 Test #354: SrxrGameList.UT34_NewerVersionIsRefusedAsNewer .......................................   Passed    0.05 sec
+        Start 355: SrxrGameList.UT34_GamesRules
+355/431 Test #355: SrxrGameList.UT34_GamesRules .........................................................   Passed    0.05 sec
+        Start 356: SrxrGameList.UT34_UnknownFieldsAreRefusedAndNamed
+356/431 Test #356: SrxrGameList.UT34_UnknownFieldsAreRefusedAndNamed ....................................   Passed    0.05 sec
+        Start 357: SrxrGameList.UT34_SchemaFieldMustBeAString
+357/431 Test #357: SrxrGameList.UT34_SchemaFieldMustBeAString ...........................................   Passed    0.05 sec
+        Start 358: SrxrGameList.UT34_RequiredGameFieldsAreNamed
+358/431 Test #358: SrxrGameList.UT34_RequiredGameFieldsAreNamed .........................................   Passed    0.05 sec
+        Start 359: SrxrGameList.UT34_IdPatternIsChecked
+359/431 Test #359: SrxrGameList.UT34_IdPatternIsChecked .................................................   Passed    0.05 sec
+        Start 360: SrxrGameList.UT34_IdsMustBeUnique
+360/431 Test #360: SrxrGameList.UT34_IdsMustBeUnique ....................................................   Passed    0.06 sec
+        Start 361: SrxrGameList.UT34_NameRules
+361/431 Test #361: SrxrGameList.UT34_NameRules ..........................................................   Passed    0.05 sec
+        Start 362: SrxrGameList.UT34_ExeCandidatesRules
+362/431 Test #362: SrxrGameList.UT34_ExeCandidatesRules .................................................   Passed    0.05 sec
+        Start 363: SrxrGameList.UT34_BadFieldNamesLineColumnAndType
+363/431 Test #363: SrxrGameList.UT34_BadFieldNamesLineColumnAndType .....................................   Passed    0.05 sec
+        Start 364: SrxrGameList.UT34_SecondGameIsNamedByIndex
+364/431 Test #364: SrxrGameList.UT34_SecondGameIsNamedByIndex ...........................................   Passed    0.05 sec
+        Start 365: SrxrGameList.UT34_ArgumentsRules
+365/431 Test #365: SrxrGameList.UT34_ArgumentsRules .....................................................   Passed    0.05 sec
+        Start 366: SrxrGameList.UT34_LayerProcessIsAFileNameWithoutFolder
+366/431 Test #366: SrxrGameList.UT34_LayerProcessIsAFileNameWithoutFolder ...............................   Passed    0.05 sec
+        Start 367: SrxrGameList.UT34_MustNotBeRunningRules
+367/431 Test #367: SrxrGameList.UT34_MustNotBeRunningRules ..............................................   Passed    0.05 sec
+        Start 368: SrxrGameList.UT34_NoteMustBeAString
+368/431 Test #368: SrxrGameList.UT34_NoteMustBeAString ..................................................   Passed    0.05 sec
+        Start 369: SrxrGameList.UT34_DuplicateMemberNamesAreRefused
+369/431 Test #369: SrxrGameList.UT34_DuplicateMemberNamesAreRefused .....................................   Passed    0.05 sec
+        Start 370: SrxrGameList.UT34_SearchPathsUserCopyFirstThenBundled
+370/431 Test #370: SrxrGameList.UT34_SearchPathsUserCopyFirstThenBundled ................................   Passed    0.05 sec
+        Start 371: SrxrGameList.UT34_FindGameIsCaseInsensitive
+371/431 Test #371: SrxrGameList.UT34_FindGameIsCaseInsensitive ..........................................   Passed    0.05 sec
+        Start 372: SrxrGameList.UT34_DefaultManifestAndLogPaths
+372/431 Test #372: SrxrGameList.UT34_DefaultManifestAndLogPaths .........................................   Passed    0.05 sec
+        Start 373: SrxrJson.UT34_ValuesKeepLineAndColumn
+373/431 Test #373: SrxrJson.UT34_ValuesKeepLineAndColumn ................................................   Passed    0.05 sec
+        Start 374: SrxrJson.UT34_NumbersStringsAndBooleans
+374/431 Test #374: SrxrJson.UT34_NumbersStringsAndBooleans ..............................................   Passed    0.05 sec
+        Start 375: SrxrJson.UT34_TypeNames
+375/431 Test #375: SrxrJson.UT34_TypeNames ..............................................................   Passed    0.05 sec
+        Start 376: SrxrJson.UT34_ErrorsCarryLineAndColumn
+376/431 Test #376: SrxrJson.UT34_ErrorsCarryLineAndColumn ...............................................   Passed    0.05 sec
+        Start 377: SrxrJson.UT34_RefusesDuplicatesTrailingTextDepthAndSize
+377/431 Test #377: SrxrJson.UT34_RefusesDuplicatesTrailingTextDepthAndSize ..............................   Passed    0.05 sec
+        Start 378: SrxrJson.UT34_UnterminatedCommentAndStringAreRefused
+378/431 Test #378: SrxrJson.UT34_UnterminatedCommentAndStringAreRefused .................................   Passed    0.06 sec
+        Start 379: SrxrExpand.UT34_ReplacesVariablesCaseInsensitively
+379/431 Test #379: SrxrExpand.UT34_ReplacesVariablesCaseInsensitively ...................................   Passed    0.06 sec
+        Start 380: SrxrExpand.UT34_TextWithoutVariablesIsUnchanged
+380/431 Test #380: SrxrExpand.UT34_TextWithoutVariablesIsUnchanged ......................................   Passed    0.05 sec
+        Start 381: SrxrExpand.UT34_UnsetVariableIsNotOkAndNamed
+381/431 Test #381: SrxrExpand.UT34_UnsetVariableIsNotOkAndNamed .........................................   Passed    0.05 sec
+        Start 382: SrxrExpand.UT34_FirstMissingVariableIsNamed
+382/431 Test #382: SrxrExpand.UT34_FirstMissingVariableIsNamed ..........................................   Passed    0.05 sec
+        Start 383: SrxrExpand.UT34_LonePercentStays
+383/431 Test #383: SrxrExpand.UT34_LonePercentStays .....................................................   Passed    0.05 sec
+        Start 384: SrxrPlan.UT34_IracingWithLayerCanStart
+384/431 Test #384: SrxrPlan.UT34_IracingWithLayerCanStart ...............................................   Passed    0.05 sec
+        Start 385: SrxrPlan.UT34_CommandLineIsQuotedExeThenListArgumentsThenGameArguments
+385/431 Test #385: SrxrPlan.UT34_CommandLineIsQuotedExeThenListArgumentsThenGameArguments ...............   Passed    0.05 sec
+        Start 386: SrxrPlan.UT34_WithLayerOnlyLayerVariablesChangeAndSorted
+386/431 Test #386: SrxrPlan.UT34_WithLayerOnlyLayerVariablesChangeAndSorted .............................   Passed    0.05 sec
+        Start 387: SrxrPlan.UT34_OtherEntriesAreNeverTruncatedOrChanged
+387/431 Test #387: SrxrPlan.UT34_OtherEntriesAreNeverTruncatedOrChanged .................................   Passed    0.05 sec
+        Start 388: SrxrPlan.UT34_EnvironmentChangesNameOnlyLayerAndLoaderVariables
+388/431 Test #388: SrxrPlan.UT34_EnvironmentChangesNameOnlyLayerAndLoaderVariables ......................   Passed    0.05 sec
+        Start 389: SrxrPlan.UT34_WithoutLayerSetsDisableAndRemovesEnable
+389/431 Test #389: SrxrPlan.UT34_WithoutLayerSetsDisableAndRemovesEnable ................................   Passed    0.05 sec
+        Start 390: SrxrPlan.UT34_LoaderDebugOnlyWhenAsked
+390/431 Test #390: SrxrPlan.UT34_LoaderDebugOnlyWhenAsked ...............................................   Passed    0.05 sec
+        Start 391: SrxrPlan.UT34_SecondCandidateUsedWhenFirstMissing
+391/431 Test #391: SrxrPlan.UT34_SecondCandidateUsedWhenFirstMissing ....................................   Passed    0.05 sec
+        Start 392: SrxrPlan.UT34_CandidateWithUnsetVariableIsSkippedAndShown
+392/431 Test #392: SrxrPlan.UT34_CandidateWithUnsetVariableIsSkippedAndShown ............................   Passed    0.05 sec
+        Start 393: SrxrPlan.UT34_NoExeFoundIsRefused
+393/431 Test #393: SrxrPlan.UT34_NoExeFoundIsRefused ....................................................   Passed    0.05 sec
+        Start 394: SrxrPlan.UT34_EmptyFileExistsFindsNothing
+394/431 Test #394: SrxrPlan.UT34_EmptyFileExistsFindsNothing ............................................   Passed    0.05 sec
+        Start 395: SrxrPlan.UT34_ExeOptionReplacesCandidates
+395/431 Test #395: SrxrPlan.UT34_ExeOptionReplacesCandidates ............................................   Passed    0.05 sec
+        Start 396: SrxrPlan.UT34_RunningIracingRefusesUnlessForce
+396/431 Test #396: SrxrPlan.UT34_RunningIracingRefusesUnlessForce .......................................   Passed    0.06 sec
+        Start 397: SrxrPlan.UT34_OtherProcessesDoNotRefuse
+397/431 Test #397: SrxrPlan.UT34_OtherProcessesDoNotRefuse ..............................................   Passed    0.05 sec
+        Start 398: SrxrPlan.UT34_UnreadableProcessListWarns
+398/431 Test #398: SrxrPlan.UT34_UnreadableProcessListWarns .............................................   Passed    0.05 sec
+        Start 399: SrxrPlan.UT34_BrokenManifestRefusesWithLayer
+399/431 Test #399: SrxrPlan.UT34_BrokenManifestRefusesWithLayer .........................................   Passed    0.05 sec
+        Start 400: SrxrPlan.UT34_BrokenManifestOnlyWarnsWithoutLayer
+400/431 Test #400: SrxrPlan.UT34_BrokenManifestOnlyWarnsWithoutLayer ....................................   Passed    0.05 sec
+        Start 401: SrxrPlan.UT34_MissingDllRefusesWithLayerOnly
+401/431 Test #401: SrxrPlan.UT34_MissingDllRefusesWithLayerOnly .........................................   Passed    0.05 sec
+        Start 402: SrxrPlan.UT34_ManifestWithoutEnableEnvironmentWarns
+402/431 Test #402: SrxrPlan.UT34_ManifestWithoutEnableEnvironmentWarns ..................................   Passed    0.05 sec
+        Start 403: SrxrPlan.UT34_LayerTheLoaderWontLoadRefusesUnlessForce
+403/431 Test #403: SrxrPlan.UT34_LayerTheLoaderWontLoadRefusesUnlessForce ...............................   Passed    0.05 sec
+        Start 404: SrxrPlan.UT34_UnreadableRegistrationOnlyWarns
+404/431 Test #404: SrxrPlan.UT34_UnreadableRegistrationOnlyWarns ........................................   Passed    0.05 sec
+        Start 405: SrxrPlan.UT34_AnotherRegisteredCopyWarnsEvenWhenRegisteredHere
+405/431 Test #405: SrxrPlan.UT34_AnotherRegisteredCopyWarnsEvenWhenRegisteredHere .......................   Passed    0.05 sec
+        Start 406: SrxrPlan.UT34_RegistrationNotLookedAtWithoutLayer
+406/431 Test #406: SrxrPlan.UT34_RegistrationNotLookedAtWithoutLayer ....................................   Passed    0.05 sec
+        Start 407: SrxrPlan.UT34_PlanTextOrderAndNoOtherEnvironment
+407/431 Test #407: SrxrPlan.UT34_PlanTextOrderAndNoOtherEnvironment .....................................   Passed    0.05 sec
+        Start 408: SrxrPlan.UT34_ListTextShowsGamesFoundAndNotFound
+408/431 Test #408: SrxrPlan.UT34_ListTextShowsGamesFoundAndNotFound .....................................   Passed    0.05 sec
+        Start 409: SrxrRun.UT34_HelpAndVersionExitZero
+409/431 Test #409: SrxrRun.UT34_HelpAndVersionExitZero ..................................................   Passed    0.05 sec
+        Start 410: SrxrRun.UT34_ListExitsZero
+410/431 Test #410: SrxrRun.UT34_ListExitsZero ...........................................................   Passed    0.05 sec
+        Start 411: SrxrRun.UT34_DryRunStartsNothingAndWritesNoLog
+411/431 Test #411: SrxrRun.UT34_DryRunStartsNothingAndWritesNoLog .......................................   Passed    0.05 sec
+        Start 412: SrxrRun.UT34_DryRunWithRefusalExitsOneAndStartsNothing
+412/431 Test #412: SrxrRun.UT34_DryRunWithRefusalExitsOneAndStartsNothing ...............................   Passed    0.05 sec
+        Start 413: SrxrRun.UT34_LaunchStartsWithLayerAndWritesLog
+413/431 Test #413: SrxrRun.UT34_LaunchStartsWithLayerAndWritesLog .......................................   Passed    0.05 sec
+        Start 414: SrxrRun.UT34_NoLayerStartsWithDisableVariable
+414/431 Test #414: SrxrRun.UT34_NoLayerStartsWithDisableVariable ........................................   Passed    0.05 sec
+        Start 415: SrxrRun.UT34_RunningIracingRefusesUnlessForce
+415/431 Test #415: SrxrRun.UT34_RunningIracingRefusesUnlessForce ........................................   Passed    0.05 sec
+        Start 416: SrxrRun.UT34_BrokenManifestRefusesWithLayer
+416/431 Test #416: SrxrRun.UT34_BrokenManifestRefusesWithLayer ..........................................   Passed    0.05 sec
+        Start 417: SrxrRun.UT34_BrokenManifestWarnsWithoutLayer
+417/431 Test #417: SrxrRun.UT34_BrokenManifestWarnsWithoutLayer .........................................   Passed    0.06 sec
+        Start 418: SrxrRun.UT34_UnregisteredLayerRefusesUnlessForce
+418/431 Test #418: SrxrRun.UT34_UnregisteredLayerRefusesUnlessForce .....................................   Passed    0.05 sec
+        Start 419: SrxrRun.UT34_UnreadableRegistrationWarnsAndStarts
+419/431 Test #419: SrxrRun.UT34_UnreadableRegistrationWarnsAndStarts ....................................   Passed    0.05 sec
+        Start 420: SrxrRun.UT34_StartedEnvironmentKeepsOtherEntriesWhole
+420/431 Test #420: SrxrRun.UT34_StartedEnvironmentKeepsOtherEntriesWhole ................................   Passed    0.05 sec
+        Start 421: SrxrRun.UT34_GlobalVariableWarningsAreShown
+421/431 Test #421: SrxrRun.UT34_GlobalVariableWarningsAreShown ..........................................   Passed    0.05 sec
+        Start 422: SrxrRun.UT34_ManifestOptionIsMadeAbsoluteAndItsVariablesUsed
+422/431 Test #422: SrxrRun.UT34_ManifestOptionIsMadeAbsoluteAndItsVariablesUsed .........................   Passed    0.05 sec
+        Start 423: SrxrRun.UT34_ExeOptionStartsThatExe
+423/431 Test #423: SrxrRun.UT34_ExeOptionStartsThatExe ..................................................   Passed    0.05 sec
+        Start 424: SrxrRun.UT34_NoExeRefuses
+424/431 Test #424: SrxrRun.UT34_NoExeRefuses ............................................................   Passed    0.05 sec
+        Start 425: SrxrRun.UT34_FailedStartExitsOneAndStillLogs
+425/431 Test #425: SrxrRun.UT34_FailedStartExitsOneAndStillLogs .........................................   Passed    0.07 sec
+        Start 426: SrxrRun.UT34_LogWriteFailureOnlyWarns
+426/431 Test #426: SrxrRun.UT34_LogWriteFailureOnlyWarns ................................................   Passed    0.05 sec
+        Start 427: SrxrRun.UT34_UnknownGameIsAUsageErrorNamingIt
+427/431 Test #427: SrxrRun.UT34_UnknownGameIsAUsageErrorNamingIt ........................................   Passed    0.05 sec
+        Start 428: SrxrRun.UT34_UserCopyOfGameListWinsOverBundled
+428/431 Test #428: SrxrRun.UT34_UserCopyOfGameListWinsOverBundled .......................................   Passed    0.05 sec
+        Start 429: SrxrRun.UT34_BrokenUserCopyIsRefusedNamingTheFieldNeverFallsBack
+429/431 Test #429: SrxrRun.UT34_BrokenUserCopyIsRefusedNamingTheFieldNeverFallsBack .....................   Passed    0.05 sec
+        Start 430: SrxrRun.UT34_NoGameListAnywhereExitsOne
+430/431 Test #430: SrxrRun.UT34_NoGameListAnywhereExitsOne ..............................................   Passed    0.05 sec
+        Start 431: SrxrRun.UT34_ConfigOptionReplacesTheLookup
+431/431 Test #431: SrxrRun.UT34_ConfigOptionReplacesTheLookup ...........................................   Passed    0.05 sec
+
+100% tests passed out of 431
+
+Total Test time (real) =  40.65 sec
+
+The following tests did not run:
+	  4 - LayerDispatch.UT24_MissingExtensionIsNotEnabledAndIsLogged (Skipped)
+	 28 - FrameHook.UT15_RendererErrorFallsBackToPassThrough (Skipped)
+	166 - RunHealthEndToEnd.UT16_SamplerCsvAndLoggerLines (Skipped)
+
+The following tests did not run:
+	  4 - LayerDispatch.UT24_MissingExtensionIsNotEnabledAndIsLogged (Skipped)
+	 28 - FrameHook.UT15_RendererErrorFallsBackToPassThrough (Skipped)
+	166 - RunHealthEndToEnd.UT16_SamplerCsvAndLoggerLines (Skipped)
+
+=== SimRacingXR run health ===
+commit=1b8f1e5 branch=varjo-xr4-integration-dev/seated-recenter
+target=unit (rig run with the XR-4 still to do: IT-05 recentre, keys, blend mode line)
+layer_loaded=n/a state=n/a
+errors=0 passthrough_fallbacks=n/a crash=n/a clean_shutdown=n/a
+hook_cpu_ms_p99=n/a budget=0.30 n/a
+mask_gpu_ms_p99=n/a budget=0.50 n/a
+missed_frames=n/a baseline=n/a n/a
+cpu_private_growth_mb_per_h=n/a budget=2 n/a
+gpu_dedicated_growth_mb=n/a budget=0 n/a
+unit_tests=100% tests passed out of 431
+openxr_validation_errors=n/a
+result=PASS (unit and build only)

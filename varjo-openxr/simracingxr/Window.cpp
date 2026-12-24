@@ -1,9 +1,15 @@
 
 #include <Windows.h>
 #include "Window.h"
+#include "KeyQueue.hpp"
 
 static LRESULT CALLBACK WinProc(HWND handle, UINT msg, WPARAM wparam, LPARAM lparam)
 {
+    // Keys typed into the mirror window reach the calibration keys too (TAB, g, +, c, ...).
+    if (msg == WM_CHAR && wparam > 0 && wparam < 128) {
+        pushKeyChar(static_cast<char>(wparam));
+        return 0;
+    }
     if (msg == WM_DESTROY || msg == WM_CLOSE) {
         PostQuitMessage(0);
         return 0;
