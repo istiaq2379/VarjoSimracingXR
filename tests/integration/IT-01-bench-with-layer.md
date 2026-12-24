@@ -116,6 +116,62 @@ It can be run alone, once the layer is registered from this build (step 6). On t
 
 **Pass when:** the hotkey and the button move the rig in the bench, also with the launcher minimised, and each press in iRacing gives one line in the layer log.
 
+## Part G: mask switches in a game (bug fix)
+
+This checks the launcher hotkeys `Ctrl+Shift+1` (cabin), `Ctrl+Shift+2` (wheel) and `Ctrl+Shift+3` (button box). It can be run alone, once the layer is registered from this build (step 6).
+
+**In iRacing nothing changes in the headset, and that is correct.** The layer reads and logs the switches, but it draws no masks until M3 and M4 are rebased onto this version. In the game you check only the layer log.
+
+**The bench, with another window in front**
+
+36. Start the launcher, but not the bench. Expect the **Masks in games** section to show three ticked boxes, their three hotkeys and no red text. If a box isn't ticked, tick it.
+37. Click **Start without layer**.
+38. Click **All masks (M)** and put the headset on. Expect see-through cutouts and `Masks: cabin ON, wheel ON, button box ON` in the bench log. If one is OFF, see step 24.
+39. Open Notepad and click in it, so it has the focus.
+40. Press `Ctrl+Shift+1`. Expect the cabin mask to close, and the bench log to show `Masks: cabin OFF, wheel ON, button box ON`.
+41. Press `Ctrl+Shift+1` again. Expect the cabin mask to come back.
+42. Press `Ctrl+Shift+2` twice, about two seconds apart. Expect only the wheel to go and come back.
+43. Press `Ctrl+Shift+3` twice, about two seconds apart. Expect only the button box to go and come back.
+
+**The bench, with the launcher minimised**
+
+44. Minimise the launcher.
+45. Click in Notepad again.
+46. Press each of the three hotkeys once, about two seconds apart. Expect the three masks to go one by one.
+47. Press each of them once more. Expect the three masks to come back.
+48. Restore the launcher. Expect three ticked boxes, and `Button box switched on for games at ...` below them.
+49. Quit the bench with `Esc` in its console window.
+
+**iRacing, with the layer**
+
+50. Start iRacing with `.\srxr.exe launch iracing`. Leave the launcher open.
+51. Join a test drive and click into the game.
+52. Press `Ctrl+Shift+1`, `Ctrl+Shift+2`, `Ctrl+Shift+3`, then `Ctrl+Shift+2` again, about two seconds apart. Expect no change in the headset.
+53. In the launcher, click **Open logs folder** and open `SimRacingXR_Layer.log`. Search for `Mask switches:`. Expect one line from the game start, then one line for each press, in this order:
+
+    ```
+    Mask switches: cabin off, wheel on, button box on (from ...mask-switches.cfg)
+    Mask switches: cabin off, wheel off, button box on (from ...mask-switches.cfg)
+    Mask switches: cabin off, wheel off, button box off (from ...mask-switches.cfg)
+    Mask switches: cabin off, wheel on, button box off (from ...mask-switches.cfg)
+    ```
+
+    - Lines are missing and the boxes in the launcher didn't change: the hotkey never reached the launcher. Click a box instead and write down whether that gives a line.
+    - The boxes changed, but there is no `Mask switches:` line at all: an older layer is loaded.
+54. Quit iRacing normally.
+55. Copy `SimRacingXR_Layer.log` to `C:\SimRacingXR\it01\mask-switches\`.
+
+**The launcher remembers**
+
+56. Close the launcher.
+57. Start the launcher again. Expect **Wheel** ticked, **Cabin** and **Button box** not ticked. Take a screenshot.
+
+**Clean up**
+
+58. Do this even if a step failed: tick every box that isn't ticked. Expect three ticked boxes. Otherwise those masks stay off in later runs.
+
+**Pass when:** each hotkey switches only its own mask in the bench, also with the launcher minimised; each press in iRacing gives the right line in the layer log; and the launcher shows the same boxes after a restart.
+
 ## Fallback: the scripts, if the launcher fails
 
 Use these if the launcher won't start, crashes, or a button does nothing. Write down what failed and the exact error text. Run them in PowerShell from the unzipped folder (`cd C:\SimRacingXR\rig`).
