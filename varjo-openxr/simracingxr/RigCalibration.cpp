@@ -27,6 +27,43 @@ float primitiveReach(const MaskPrimitive& p)
         default: return (std::max)(p.size.x, (std::max)(p.size.y, p.size.z));
     }
 }
+
+// The masks switched together by one key, matched by primitive name.
+struct MaskGroup
+{
+    const char* label;
+    const char* members[2];
+};
+
+const MaskGroup kMaskGroups[] = {
+    {"cabin", {"seat", nullptr}},
+    {"wheel", {"wheel_rim", "wheel_hub"}},
+    {"button box", {"button_box", nullptr}},
+};
+
+bool inGroup(const MaskPrimitive& p, const MaskGroup& group)
+{
+    for (const char* member : group.members) {
+        if (member && p.name == member) return true;
+    }
+    return false;
+}
+
+enum class GroupState { Missing, Off, On };
+
+// On when any member is enabled.
+GroupState groupState(const RigConfig& config, const MaskGroup& group)
+{
+    GroupState state = GroupState::Missing;
+    for (const MaskPrimitive& p : config.primitives) {
+        if (!inGroup(p, group)) continue;
+        if (p.enabled) return GroupState::On;
+        state = GroupState::Off;
+    }
+    return state;
+}
+
+const char* groupStateName(GroupState state) { return state == GroupState::On ? "ON" : (state == GroupState::Off ? "OFF" : "none"); }
 }  // namespace
 
 RigCalibration::RigCalibration(const std::string& configPath)
@@ -55,6 +92,36 @@ void RigCalibration::printSelection() const
         p.center.x, p.center.y, p.center.z, p.size.x, p.size.y, p.size.z, p.enabled ? "" : "  [disabled]");
 }
 
+void RigCalibration::printMaskStates() const
+{
+    printf("Masks: cabin %s, wheel %s, button box %s\n", groupStateName(groupState(m_config, kMaskGroups[0])),
+        groupStateName(groupState(m_config, kMaskGroups[1])), groupStateName(groupState(m_config, kMaskGroups[2])));
+}
+
+void RigCalibration::toggleMaskGroup(int index)
+{
+    const MaskGroup& group = kMaskGroups[index];
+    const GroupState state = groupState(m_config, group);
+    if (state == GroupState::Missing) {
+        printf("This calibration has no %s mask\n", group.label);
+        return;
+    }
+
+    const bool enable = state == GroupState::Off;
+    for (size_t i = 0; i < m_config.primitives.size(); i++) {
+        MaskPrimitive& p = m_config.primitives[i];
+        if (!inGroup(p, group)) continue;
+        p.enabled = enable;
+        // A hidden mask must not keep following the hand.
+        if (!enable && m_dragPrimitive == static_cast<int>(i)) {
+            m_dragPrimitive = -1;
+            m_dragStartHandSpan = 0.0f;
+        }
+    }
+    m_configDirty = true;  // the renderer draws from its own copy
+    printMaskStates();
+}
+
 bool RigCalibration::handleKey(char key)
 {
     MaskPrimitive* p = selected();
@@ -79,6 +146,7 @@ bool RigCalibration::handleKey(char key)
             // Calibration needs to see the real rig, so the void follows mask mode by default.
             m_virtualEnvironment = m_maskMode;
             printf("Mask mode: %s\n", m_maskMode ? "ON (passthrough cutout)" : "OFF (solid calibration shapes)");
+            printMaskStates();
             return true;
         case 'v':
             m_virtualEnvironment = !m_virtualEnvironment;
@@ -89,6 +157,9 @@ bool RigCalibration::handleKey(char key)
             m_dragPrimitive = -1;
             printf("Hand gesture editing: %s\n", m_gestureEnabled ? "ON" : "OFF");
             return true;
+        case '1': toggleMaskGroup(0); return true;
+        case '2': toggleMaskGroup(1); return true;
+        case '3': toggleMaskGroup(2); return true;
         case 'h': printHelp(); return true;
         case 'w':
             if (m_config.save(m_configPath)) {
@@ -105,10 +176,12 @@ bool RigCalibration::handleKey(char key)
     switch (key) {
         case 'n':
             p->enabled = !p->enabled;
+            m_configDirty = true;
             printSelection();
             return true;
         case 'k':
             p->rotatesWithSteering = !p->rotatesWithSteering;
+            m_configDirty = true;
             printf("[%d] %s rotatesWithSteering: %s\n", m_selected, p->name.c_str(), p->rotatesWithSteering ? "yes" : "no");
             return true;
         case '+':
@@ -234,6 +307,7 @@ void RigCalibration::printHelp() const
         "  +/-    move, turn or resize the selected primitive by one step\n"
         "  [/]    halve / double the step size\n"
         "  n      enable or disable the selected primitive\n"
+        "  1/2/3  switch the cabin / wheel / button box mask on or off\n"
         "  k      toggle whether it follows the steering angle\n"
         "  m      toggle mask mode (passthrough cutout) vs solid shapes\n"
         "  v      toggle virtual environment (opaque void) on/off\n"
